@@ -200,17 +200,22 @@ def check_ui(size, display, language):
             wait(lambda: tether_state.read_text().strip()=="on", "Tether requested")
             wait(lambda: tether_log.read_text().splitlines().count("status")>=2, "Confirmed tether recheck")
             capture("network-tether-on")
-            key("Escape")
+            key("Menu")
             # Power & Battery is the ninth settings row. Select deep sleep
             # via the real settings UI and check the exact adapter contract.
             assert per>=9
             run("xdotool", "mousemove", str(x0+24+(8%cols)*(cw+8)+cw//2),
                 str(y0+88+(8//cols)*step+32), "click", "1")
-            time.sleep(.3)
+            capture("sleep-settings-before")
             mode_width=(w0-64)//3
             run("xdotool", "mousemove", str(x0+24+2*(mode_width+8)+mode_width//2),
                 str(y0+168), "click", "1")
-            wait(lambda: "sleep_mode=2\n" in config.read_text(), "Deep sleep preference")
+            try:
+                wait(lambda: "sleep_mode=2\n" in config.read_text(), "Deep sleep preference")
+            except AssertionError:
+                capture("sleep-settings-failed")
+                print(config.read_text(), flush=True)
+                raise
             capture("sleep-settings")
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick power")

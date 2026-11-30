@@ -573,7 +573,7 @@ static void windows(Shell *s){
     pagination(s,s->body_h-68,s->app_page,pages);
 }
 static int can_sleep(void){
-    if(access("/usr/bin/systemctl",X_OK)!=0&&access("/bin/systemctl",X_OK)!=0)return 0;
+    if(!custom_platform&&access("/usr/bin/systemctl",X_OK)!=0&&access("/bin/systemctl",X_OK)!=0)return 0;
     char path[768];snprintf(path,sizeof path,"%s/power/state",sysfs_root());
     FILE *f=fopen(path,"r");if(!f)return 0;
     char mode[32];int found=0;
@@ -738,7 +738,7 @@ static void network_settings(Shell *s){
 static void power_settings(Shell *s){
     int y=heading(s,_("Power & Battery"),1);
     unsigned modes=sleep_modes();
-    if(modes){
+    if(modes||s->sleep_mode){
         text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,_("Memory sleep mode"));y+=48;
         int cols=s->w>=700?3:s->w>=440?2:1;
         int width=(s->w-48-(cols-1)*8)/cols,shown=0;
