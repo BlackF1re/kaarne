@@ -85,6 +85,7 @@ jobs:
           triplet='${{ matrix.triplet }}'
           if [ '${{ matrix.arch }}' = armhf ]; then qemu=qemu-arm; else qemu=qemu-aarch64; fi
           "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-input
+          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-battery
           "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/kaarne --version
           xvfb-run -a -s '-screen 0 758x1024x16' "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-render
       - name: Native checks

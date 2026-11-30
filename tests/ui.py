@@ -44,6 +44,9 @@ def check_ui(size, display, language):
             time.sleep(.15)
             subprocess.run(["import", "-window", "root", str(PREVIEWS / (size + "-" + name + ".png"))],
                            env=env, check=True, timeout=15)
+        def signature(name, crop):
+            return run("convert", str(PREVIEWS / (size + "-" + name + ".png")),
+                       "-crop", crop, "+repage", "-format", "%[signature]", "info:")
         def visible(name):
             return bool(run("xdotool", "search", "--onlyvisible", "--name", "^" + name + "$"))
         def active(wid):
@@ -87,6 +90,8 @@ def check_ui(size, display, language):
             wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open")
             key("Escape")
             capture("battery-full")
+            battery_crop = "74x62+%d+0" % (width-98)
+            assert signature("home", battery_crop) != signature("battery-full", battery_crop)
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open again")
             key("Shift+Tab")
@@ -106,6 +111,10 @@ def check_ui(size, display, language):
             key("Escape")
             wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Kaarne Dialog$"], env=env, stdout=subprocess.DEVNULL).returncode != 0, "Modal dismissed")
             capture("modal-restored")
+            nav_crop = "%dx72+0+%d" % (width, height-72)
+            assert signature("power", nav_crop) != signature("modal", nav_crop), "Backdrop includes navigation panel"
+            assert signature("modal", nav_crop) == signature("modal-focus", nav_crop), "Focus must not re-filter backdrop"
+            assert signature("power", nav_crop) == signature("modal-restored", nav_crop), "Backdrop released on close"
             key("Super+F1")
             capture("applications")
             key("Tab")

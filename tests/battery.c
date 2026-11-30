@@ -33,6 +33,10 @@ int main(void){
         assert(modal_gray(white,4,4,x,y)==15);
         unsigned v=modal_gray(black,4,4,x,y);assert(v>=6&&v<=9);
     }
+    /* Golden result of pb626-sleep.h on an even logical image. */
+    const uint8_t gradient[]={0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15};
+    const uint8_t expected[]={9,8,10,9,9,10,10,11,12,11,13,11,12,13,13,13};
+    for(int y=0;y<4;y++)for(int x=0;x<4;x++)assert(modal_gray(gradient,4,4,x,y)==expected[y*4+x]);
     const uint8_t odd[]={0,1,2,3,4,5,6,7,8};
     for(int y=0;y<3;y++)for(int x=0;x<3;x++)assert(modal_gray(odd,3,3,x,y)<=15);
     assert(modal_gray(white,1,1,0,0)==15);

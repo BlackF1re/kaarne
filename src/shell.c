@@ -174,7 +174,7 @@ static bool sample_battery(Shell *s){
     const char *root=getenv("KAARNE_POWER_SUPPLY_ROOT");
     Battery next=battery_read(root&&root[0]=='/'?root:"/sys/class/power_supply");
     bool changed=!battery_equal(next,s->battery_state);
-    s->battery_state=next;s->battery=next.percent;
+    s->battery_state=next;s->battery=next.status==BAT_FULL?100:next.percent;
     return changed;
 }
 static int battery_watch(void){
@@ -1395,6 +1395,7 @@ int main(int argc,char **argv){
     s->battery_state=(Battery){-1,BAT_UNKNOWN};
     battery_fd=battery_watch();sample(s);sample_resources();s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
     panels(s);
+    unsigned long battery_last=monotonic_ms();
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
         if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;go(s,APPS);}
@@ -1416,10 +1417,16 @@ int main(int argc,char **argv){
         
         if(config_changed){config_changed=0;config_save(s);}
         XFlush(s->d);
+        /* X11 round trips can queue events internally before poll. */
+        if(XPending(s->d))continue;
         struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0}};
         int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
-        /* Periodic verification covers drivers that omit a uevent. */
-        if(!panel_mode&&!fullscreen_active&&(timeout<0||timeout>15000))timeout=15000;
+        /* Keep the fallback deadline independent of unrelated input or jobs. */
+        if(!panel_mode&&!fullscreen_active){
+            unsigned long elapsed=monotonic_ms()-battery_last;
+            int remain=elapsed>=15000?0:(int)(15000-elapsed);
+            if(timeout<0||timeout>remain)timeout=remain;
+        }
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
         int rc=poll(p,5,timeout);
         if(rc<0){if(errno==EINTR)continue;break;}
@@ -1437,7 +1444,10 @@ int main(int argc,char **argv){
         }
         job_timeout(s);
         if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}
-        if((battery_fd>=0&&(p[4].revents&POLLIN)&&battery_event(battery_fd))||rc==0)battery_changed(s);
+        bool power_event=battery_fd>=0&&(p[4].revents&POLLIN)&&battery_event(battery_fd);
+        if(power_event||(!panel_mode&&!fullscreen_active&&monotonic_ms()-battery_last>=15000)){
+            battery_changed(s);battery_last=monotonic_ms();
+        }
         int minute=(int)(time(NULL)/60);
         if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
     }
