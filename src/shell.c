@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #define _GNU_SOURCE
 #include "shell.h"
-#include "modal-filter.h"
+#include "visual.h"
 #include <sys/socket.h>
 #include <linux/netlink.h>
 #include <X11/Xatom.h>
@@ -39,7 +39,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS
+    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,modal,modal_previous_focus;
@@ -626,6 +626,8 @@ static void appearance(Shell *s){
     target(s,(KuRect){96,y,s->w-192,64},FONT_SCALE,0);
     icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,FONT_SCALE,5);y+=72;
     row(s,(KuRect){24,y,s->w-48,80},_("Desktop layout"),_("Grid and labels"),GO,DESKTOP);
+    if(access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
+        row(s,(KuRect){24,y+88,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
 }
 static void panel_settings(Shell *s){
     int y=heading(s,_("Panels"),1);
@@ -788,36 +790,6 @@ static void body(Shell *s){
 }
 /* One immutable screenshot for the lifetime of a modal. Do not filter
  * the already filtered backdrop on focus changes or Expose events. */
-static unsigned channel(unsigned long pixel,unsigned long mask){
-    if(!mask)return 0;
-    unsigned long v=pixel&mask;
-    while(!(mask&1)){mask>>=1;v>>=1;}
-    return (unsigned)((v*255ull+mask/2)/mask);
-}
-static Pixmap modal_backdrop(Shell *s,int w,int h){
-    /* Bound transient memory on unusually large virtual desktops.
-       The target reader is 758x1024 (under one million pixels). */
-    if(w<1||h<1||(size_t)w*h>4u*1024*1024||s->ui.visual->class!=TrueColor)return None;
-    XImage *im=XGetImage(s->d,s->root,0,0,(unsigned)w,(unsigned)h,AllPlanes,ZPixmap);
-    if(!im)return None;
-    uint8_t *src=malloc((size_t)w*h);
-    if(!src){XDestroyImage(im);return None;}
-    for(int y=0;y<h;y++)for(int x=0;x<w;x++){
-        unsigned long p=XGetPixel(im,x,y);
-        unsigned red=channel(p,im->red_mask),green=channel(p,im->green_mask),blue=channel(p,im->blue_mask);
-        unsigned v=(77*red+150*green+29*blue+128)>>8;
-        src[(size_t)y*w+x]=(uint8_t)((v*15+127)/255);
-    }
-    for(int y=0;y<h;y++)for(int x=0;x<w;x++)
-        XPutPixel(im,x,y,gray[modal_gray(src,w,h,x,y)]);
-    free(src);
-    Pixmap p=XCreatePixmap(s->d,s->root,(unsigned)w,(unsigned)h,(unsigned)im->depth);
-    if(p){
-        ku_unclip(&s->ui);
-        XPutImage(s->d,p,s->ui.gc,im,0,0,0,0,(unsigned)w,(unsigned)h);
-    }
-    XDestroyImage(im);return p;
-}
 static void modal_draw(Shell *s){
     if(!modal)return;
     ku_target(&s->ui,modal);
@@ -834,7 +806,7 @@ static void modal_draw(Shell *s){
 }
 static void modal_open(Shell *s){
     modal_w=root_w;modal_h=root_h;
-    Pixmap background=modal_backdrop(s,modal_w,modal_h);
+    Pixmap background=kv_screen_backdrop(s->d,s->root);
     modal=create_window(s,1,modal_w,modal_h);
     if(!modal){if(background)XFreePixmap(s->d,background);return;}
     XStoreName(s->d,modal,"Kaarne Dialog");
@@ -1090,6 +1062,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case QUICK_OPEN:show_quick(s);break;
     case DISMISS:s->confirm=0;s->message[0]=0;break;
     case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
+    case POWEROFF_IMAGE:spawn_command(s,"/usr/bin/kaarne-poweroff-picker",NULL);break;
     case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else s->confirm=arg-1;break;
     case CONFIRM:
         if(s->confirm==1)platform(s,"reboot",NULL);

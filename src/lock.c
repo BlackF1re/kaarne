@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #define _GNU_SOURCE
 #include "kaarne/ui.h"
+#include "visual.h"
 #include <X11/Xutil.h>
 #include <X11/Xatom.h>
 #include <X11/keysym.h>
@@ -25,7 +26,7 @@
 #define LIMIT 36
 typedef struct { int pattern,rows,cols,shuffle,reveal,lines,points; char hash[CRYPT_OUTPUT_SIZE]; } Config;
 typedef struct {
-    Display *d; Window win,parent; KuCanvas ui; Config cfg;
+    Display *d; Window win,parent; Pixmap backdrop; KuCanvas ui; Config cfg;
     int setup,stage,w,h,count,order[10],nodes[LIMIT],down,old_x,old_y,dirty;
     int previous_stage,previous_pattern,previous_rows,previous_cols,painted,previous_w,previous_h;
     char previous_notice[128];
@@ -184,7 +185,7 @@ static void label(Lock *l,KuRect r,KuFont font,const char *s){ku_text(&l->ui,r,f
 static void draw(Lock *l){
     int w=l->w,h=l->h;KuCanvas *c=&l->ui;
     int full=l->stage==0||l->stage!=l->previous_stage||l->cfg.pattern!=l->previous_pattern||l->cfg.rows!=l->previous_rows||l->cfg.cols!=l->previous_cols||w!=l->previous_w||h!=l->previous_h||l->dirty==2;
-    if(full)ku_clear(c,(KuRect){0,0,w,h});
+    if(full){if(l->backdrop)XClearWindow(l->d,l->win);else ku_clear(c,(KuRect){0,0,w,h});}
     l->previous_stage=l->stage;l->previous_pattern=l->cfg.pattern;l->previous_rows=l->cfg.rows;l->previous_cols=l->cfg.cols;l->previous_w=w;l->previous_h=h;
     memset(l->controls,0,sizeof l->controls);memset(l->keys,0,sizeof l->keys);
     if(l->stage==0){
@@ -210,13 +211,13 @@ static void draw(Lock *l){
         char clock[32],date[128];time_t t=time(NULL);struct tm tm;
         localtime_r(&t,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);strftime(date,sizeof date,"%A, %e %B",&tm);
         int head=min(176,h/4);
-        if(full){label(l,(KuRect){0,8,w,56},KU_TITLE,clock);label(l,(KuRect){0,64,w,32},KU_SECONDARY,date);
+        if(full){if(l->backdrop)ku_surface(c,(KuRect){16,4,w-32,head-4},16,KU_PAPER,KU_PAPER,0);label(l,(KuRect){0,8,w,56},KU_TITLE,clock);label(l,(KuRect){0,64,w,32},KU_SECONDARY,date);
         label(l,(KuRect){16,head-40,w-32,40},KU_BODY,l->stage==3?_("Enter current code"):l->stage==1?_("Choose a code"):l->stage==2?_("Confirm your code"):l->cfg.pattern?_("Draw your pattern"):_("Enter PIN"));}
         if(l->cfg.pattern){
             int a=min(w-40,h-head-104);
             l->grid=(KuRect){(w-a)/2,head+12,a,a};
             int redraw=full||l->painted<0;
-            if(!full&&redraw)ku_clear(c,l->grid);
+            if(!full&&redraw){if(l->backdrop)XClearArea(l->d,l->win,l->grid.x,l->grid.y,(unsigned)l->grid.w,(unsigned)l->grid.h,False);else ku_clear(c,l->grid);}
             if(l->cfg.lines&&l->count>1){
                 XSetForeground(l->d,c->gc,c->colors[KU_MUTED].pixel);
                 XSetLineAttributes(l->d,c->gc,3,LineSolid,CapRound,JoinRound);
@@ -347,7 +348,11 @@ int main(int argc,char **argv){
         l.win=XCreateSimpleWindow(l.d,l.parent,0,0,(unsigned)parent_attrs.width,(unsigned)parent_attrs.height,0,0,WhitePixel(l.d,screen));
         XStoreName(l.d,l.win,"Kaarne Unlock");
         XSelectInput(l.d,l.parent,StructureNotifyMask);
+        /* XSecureLock leaves the auth parent unmapped until the helper maps it. */
         XMapRaised(l.d,l.win);
+        XMapRaised(l.d,l.parent);
+        l.backdrop=kv_backdrop(l.d,l.win);
+        if(l.backdrop)XSetWindowBackgroundPixmap(l.d,l.win,l.backdrop);
     }
     XSelectInput(l.d,l.win,ExposureMask|StructureNotifyMask|(l.setup?KeyPressMask:0));
     XWindowAttributes wa;
@@ -361,7 +366,9 @@ int main(int argc,char **argv){
             if(e.type==Expose)l.dirty=2;
             else if(e.type==ConfigureNotify){
                 if(e.xconfigure.window==l.parent)XMoveResizeWindow(l.d,l.win,0,0,(unsigned)e.xconfigure.width,(unsigned)e.xconfigure.height);
-                else if(e.xconfigure.window==l.win){l.w=e.xconfigure.width;l.h=e.xconfigure.height;l.dirty=2;}
+                else if(e.xconfigure.window==l.win){l.w=e.xconfigure.width;l.h=e.xconfigure.height;l.dirty=2;
+                    if(l.backdrop){XSetWindowBackground(l.d,l.win,WhitePixel(l.d,screen));XFreePixmap(l.d,l.backdrop);l.backdrop=None;}
+                }
             }
             else if(e.type==DestroyNotify)return 1;
             else if(l.setup&&e.type==KeyPress){char b[16];int n=XLookupString(&e.xkey,b,sizeof b,NULL,NULL);for(int i=0;i<n&&!result;i++)result=key(&l,(unsigned char)b[i]);}
@@ -385,6 +392,7 @@ int main(int argc,char **argv){
         }
     }
     explicit_bzero(l.pin,sizeof l.pin);explicit_bzero(l.first,sizeof l.first);
+    if(l.backdrop)XFreePixmap(l.d,l.backdrop);
     ku_close(&l.ui);XDestroyWindow(l.d,l.win);XCloseDisplay(l.d);
     return result==1?0:1;
 }
