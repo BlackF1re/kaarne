@@ -1,0 +1,84 @@
+"""Launch the real companion under Xvfb with all capability pages present."""
+import os, runpy, tempfile, time
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk
+
+with tempfile.TemporaryDirectory() as directory:
+    rootdir=Path(directory);config=rootdir/"kaarne";config.mkdir()
+    (config/"desktop.conf").write_text("version=1\nfont=120\ntheme=1\n")
+    (config/"buttons.conf").write_text("500 350 Left none none Right none none desktop-home recent-apps none applications refresh light-toggle\n")
+    (config/"power-button.conf").write_text("sleep poweroff 350\n")
+    os.environ.update(XDG_CONFIG_HOME=directory,KAARNE_PLATFORM="/mock/provider",KAARNE_SYSTEM_SETTINGS_CONTROL="1",KAARNE_STORAGE_COMMAND="/mock/storage",KAARNE_PHYSICAL_BUTTONS="1",KAARNE_POWER_KEY_CONTROL="1",KAARNE_BATTERY_POLICY_CONTROL="1")
+    state=rootdir/"touch";state.write_text("1\n");os.environ["KAARNE_TOUCH_POWER_STATE"]=str(state)
+    m=runpy.run_path("data/system-settings");g=m["main"].__globals__
+    g["governors"]=lambda: (["powersave","performance"],["performance"])
+    g["shutil"].which=lambda command:"/mock/"+command
+    requests=[]
+    def run(*args):
+        requests.append(args)
+        if args[:2]==("timedatectl","list-timezones"):
+            time.sleep(.35);return "Etc/UTC\nAsia/Tomsk"
+        if args[:2]==("timedatectl","show"):return "Timezone=Etc/UTC"
+        if args[:2]==("/mock/storage","list"):return '[{"path":"/dev/mock","label":"Card","size":"8G","mountpoints":[]}]'
+        if args[:2]==("/mock/provider","battery-status"):return "10 3"
+        return ""
+    g["run"]=run
+    real=tk.Tk;errors=[]
+    def new_root():
+        root=real()
+        def fail(typ,value,tb):
+            import traceback
+            errors.append("".join(traceback.format_exception(typ,value,tb)));root.quit()
+        root.report_callback_exception=fail
+        def descendants(w):
+            for c in w.winfo_children():
+                yield c
+                yield from descendants(c)
+        def button(label):
+            return next(w for w in descendants(root) if isinstance(w,ttk.Button) and w.cget("text")==label and w.winfo_ismapped())
+        selector=None
+        def choose(name):
+            selector.set(name);selector.event_generate("<<ComboboxSelected>>");root.update()
+        def wait(fn):
+            deadline=time.monotonic()+4
+            while time.monotonic()<deadline:
+                root.update()
+                if fn():return
+                time.sleep(.02)
+            raise AssertionError("Timed out")
+        def check():
+            nonlocal selector
+            selector=next(w for w in root.winfo_children() if isinstance(w,ttk.Combobox))
+            assert set(selector.cget("values"))=={"CPU","Date & time","Identity","Storage","Scaling","Buttons","Power button","Battery"}
+            assert root.cget("bg")=="#000000"
+            choose("Date & time")
+            # Slow service must not block UI selection and event dispatch.
+            start=time.monotonic();choose("Identity")
+            assert time.monotonic()-start<.25
+            wait(lambda: not button("Apply hostname").instate(["disabled"]))
+            button("Apply hostname").invoke()
+            wait(lambda: any(x[:2]==("/mock/provider","hostname") for x in requests))
+            wait(lambda:not button("Apply hostname").instate(["disabled"]))
+            choose("Buttons");button("Apply (next session)").invoke()
+            wait(lambda:not button("Apply (next session)").instate(["disabled"]))
+            assert (config/"buttons.conf").read_text().split()[:2]==["500","350"]
+            choose("Power button");button("Apply").invoke()
+            wait(lambda:not button("Apply").instate(["disabled"]))
+            assert (config/"power-button.conf").read_text().strip()=="sleep poweroff 350"
+            choose("Storage");wait(lambda:any(x[:2]==("/mock/storage","list") for x in requests))
+            wait(lambda:not button("Refresh").instate(["disabled"]))
+            assert any(isinstance(x,tk.Listbox) and x.size()==1 for x in descendants(root))
+            choose("Battery");wait(lambda:any(x[:2]==("/mock/provider","battery-status") for x in requests))
+            wait(lambda:not button("Apply thresholds").instate(["disabled"]))
+            button("Apply thresholds").invoke()
+            wait(lambda:("/mock/provider","battery-settings","10","3") in requests)
+            root.quit()
+        root.after(100,check)
+        root.after(20000,lambda:(errors.append("UI timeout"),root.quit()))
+        return root
+    tk.Tk=new_root
+    try:g["main"]()
+    finally:tk.Tk=real
+    assert not errors,errors
+    print("System settings UI: all capability pages, dark/large theme, nonblocking queries and independent button bindings OK")

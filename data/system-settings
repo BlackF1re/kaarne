@@ -141,7 +141,9 @@ def platform(op,*args):
 
 def main():
     import tkinter as tk
-    from tkinter import ttk, messagebox
+    from tkinter import ttk
+    import queue
+    import threading
     root=tk.Tk()
     root.title("Kaarne — System settings")
     root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(790,root.winfo_screenheight()-80)}")
@@ -157,13 +159,21 @@ def main():
     # A single selector avoids clipped multi-tab headers on narrow readers.
     section=tk.StringVar(); chooser=ttk.Combobox(root,textvariable=section,state="readonly");chooser.pack(fill="x",padx=24,pady=8)
     page_host=ttk.Frame(root);page_host.pack(fill="both",expand=True,padx=24)
-    pages={}
+    pages={}; refreshers={}; initialized=set()
     def choose(_=None):
         for frame in pages.values(): frame.pack_forget()
-        if section.get() in pages: pages[section.get()].pack(fill="both",expand=True)
+        name=section.get()
+        if name in pages:
+            pages[name].pack(fill="both",expand=True)
+            if name not in initialized and name in refreshers and not busy:
+                initialized.add(name);refreshers[name]()
     chooser.bind("<<ComboboxSelected>>",choose)
     tk.Label(root,textvariable=status,font=secondary,wraplength=max(240,min(540,root.winfo_screenwidth()-80)),anchor="w",justify="left",bg=paper,fg=muted).pack(fill="x",padx=24,pady=6)
-    ttk.Button(root,text="Close",command=root.destroy).pack(fill="x",padx=12,pady=8)
+    def close():
+        if busy and mutating:status.set("An operation is in progress. Close after it completes.")
+        else:root.destroy()
+    root.protocol("WM_DELETE_WINDOW",close)
+    ttk.Button(root,text="Close",command=close).pack(fill="x",padx=24,pady=8)
     def page(title):
         outer=ttk.Frame(page_host);pages[title]=outer
         canvas=tk.Canvas(outer,bg=paper,highlightthickness=0)
@@ -190,14 +200,46 @@ def main():
         widget=ttk.Label(p,text=text,wraplength=520)
         widget.pack(fill="x",pady=(12,4))
         widget.bind("<Configure>",lambda e:widget.configure(wraplength=max(80,e.width-8)) if int(widget.cget("wraplength"))!=max(80,e.width-8) else None)
-    def button(p,text,fn): return ttk.Button(p,text=text,command=fn)
-    def act(fn,refresh=None):
-        try:
-            fn()
-            status.set("Saved")
-            if refresh: refresh()
-        except (OSError,ValueError,subprocess.SubprocessError) as exc:
-            status.set("Operation failed: "+(getattr(exc,"stderr",None) or str(exc)).strip()[:400])
+    action_buttons=[]
+    busy=False;mutating=False;results=queue.Queue()
+    def button(p,text,fn):
+        b=ttk.Button(p,text=text,command=fn);action_buttons.append(b);return b
+    def fail(exc):
+        status.set("Operation failed: "+(getattr(exc,"stderr",None) or str(exc)).strip()[:400])
+    def work(fn,done=None,*,mutation=False):
+        nonlocal busy,mutating
+        if busy:return
+        busy=True;mutating=mutation;status.set("Applying…" if mutation else "Loading…")
+        # Capture which buttons were usable; permission-disabled actions
+        # must remain disabled after a different operation.
+        enabled=[b for b in action_buttons if not b.instate(["disabled"])]
+        for b in enabled:b.state(["disabled"])
+        def worker():
+            try:results.put((fn(),None))
+            except Exception as exc:results.put((None,exc))
+        threading.Thread(target=worker,daemon=True).start()
+        def collect():
+            nonlocal busy,mutating
+            try:value,error=results.get_nowait()
+            except queue.Empty:root.after(60,collect);return
+            busy=False;mutating=False
+            for b in enabled:b.state(["!disabled"])
+            if error:fail(error)
+            else:
+                status.set("Saved" if mutation else "")
+                if done:
+                    try:done(value)
+                    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:fail(exc)
+            name=section.get()
+            if not busy and name in refreshers and name not in initialized:
+                initialized.add(name);refreshers[name]()
+        root.after(60,collect)
+    def act(fn,*args,refresh=None):
+        # All Tk variables are read by the caller on the UI thread.
+        work(lambda:fn(*args),lambda _:refresh() if refresh else None,mutation=True)
+    def validated(fn):
+        try:fn()
+        except (OSError,ValueError,subprocess.SubprocessError) as exc:fail(exc)
     custom=bool(os.environ.get("KAARNE_PLATFORM") and os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1")
     # CPU: intersection of available governors; no guessing hardware or frequency.
     choices,current=governors()
@@ -208,7 +250,7 @@ def main():
         def refresh_cpu():
             _,actual=governors()
             status.set("Current: "+", ".join(sorted(set(actual))))
-        b=button(p,"Apply",lambda:act(lambda:platform("governor",value.get()),refresh_cpu));b.pack(fill="x",pady=8)
+        b=button(p,"Apply",lambda:act(platform,"governor",value.get(),refresh=refresh_cpu));b.pack(fill="x",pady=8)
         if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")): b.state(["disabled"])
     # Time, NTP and hostname: standard systemd interfaces.
     if shutil.which("timedatectl"):
@@ -216,70 +258,74 @@ def main():
         summary=tk.StringVar()
         ttk.Label(p,textvariable=summary,wraplength=520).pack(fill="x")
         def refresh_time():
-            try: summary.set(run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized"))
-            except (OSError,subprocess.SubprocessError): summary.set("Time service unavailable")
-        refresh_time()
+            work(lambda:run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized"),summary.set)
         for title,op in [("Enable automatic time","true"),("Disable automatic time","false")]:
-            button(p,title,lambda op=op:act(lambda:platform("ntp",op),refresh_time)).pack(fill="x",pady=4)
+            button(p,title,lambda op=op:act(platform,"ntp",op,refresh=refresh_time)).pack(fill="x",pady=4)
         label(p,"Time zone")
         zone=tk.StringVar(value=read("/etc/timezone"))
-        try: zones=run("timedatectl","list-timezones").splitlines()
-        except (OSError,subprocess.SubprocessError): zones=[]
+        zones=[]
         combo=ttk.Combobox(p,textvariable=zone,values=zones);combo.pack(fill="x")
+        def load_time():
+            def fetch():return run("timedatectl","list-timezones").splitlines()
+            def loaded(values):
+                zones[:]=values;combo.configure(values=zones);refresh_time()
+            work(fetch,loaded)
+        refreshers["Date & time"]=load_time
         def filter_zones(_):
             combo["values"]=[x for x in zones if zone.get().casefold() in x.casefold()]
         combo.bind("<KeyRelease>",filter_zones)
         def set_zone():
             if zone.get() not in zones: raise ValueError("Select an available time zone")
-            platform("timezone",zone.get())
-        button(p,"Apply time zone",lambda:act(set_zone,refresh_time)).pack(fill="x",pady=4)
+            act(platform,"timezone",zone.get(),refresh=refresh_time)
+        button(p,"Apply time zone",lambda:validated(set_zone)).pack(fill="x",pady=4)
         now=datetime.datetime.now()
         date=tk.StringVar(value=now.strftime("%Y-%m-%d"));clock=tk.StringVar(value=now.strftime("%H:%M:%S"))
         label(p,"Local date and time (automatic time must be off)")
         row=ttk.Frame(p);row.pack(fill="x")
         ttk.Entry(row,textvariable=date,width=12).pack(side="left",fill="x",expand=True)
         ttk.Entry(row,textvariable=clock,width=10).pack(side="left",fill="x",expand=True)
-        button(p,"Set date and time",lambda:act(lambda:platform("set-time",local_time(date.get(),clock.get())),refresh_time)).pack(fill="x",pady=4)
+        button(p,"Set date and time",lambda:validated(lambda:act(platform,"set-time",local_time(date.get(),clock.get()),refresh=refresh_time))).pack(fill="x",pady=4)
     if shutil.which("hostnamectl"):
         p=page("Identity");label(p,"Computer name")
         hostname=tk.StringVar(value=os.uname().nodename)
         ttk.Entry(p,textvariable=hostname).pack(fill="x")
-        button(p,"Apply hostname",lambda:act(lambda:platform("hostname",hostname.get()))).pack(fill="x",pady=8)
+        button(p,"Apply hostname",lambda:act(platform,"hostname",hostname.get())).pack(fill="x",pady=8)
     # Storage adapter has a narrowly scoped removable-media contract.
     storage=os.environ.get("KAARNE_STORAGE_COMMAND")
     if storage or (shutil.which("lsblk") and shutil.which("udisksctl")):
         p=page("Storage");label(p,"Removable storage")
         listframe,listing=theme["scroll_list"](p,colors,height=7);listframe.pack(fill="both",expand=True)
         devices=[]
-        def refresh_storage():
+        def list_devices():
+            if storage:
+                raw=json.loads(run(storage,"list"))
+                return [(x["path"],x.get("label",""),x.get("size",""),x.get("mountpoints",[])) for x in raw]
+            return removable_devices(json.loads(run("lsblk","-J","-o","PATH,TYPE,RM,HOTPLUG,FSTYPE,LABEL,SIZE,MOUNTPOINTS")))
+        def show_devices(values):
             nonlocal devices
-            try:
-                if storage:
-                    raw=json.loads(run(storage,"list"))
-                    devices=[(x["path"],x.get("label",""),x.get("size",""),x.get("mountpoints",[])) for x in raw]
-                else: devices=removable_devices(json.loads(run("lsblk","-J","-o","PATH,TYPE,RM,HOTPLUG,FSTYPE,LABEL,SIZE,MOUNTPOINTS")))
-                listing.delete(0,"end")
-                for dev,name,size,points in devices:
-                    listing.insert("end",f"{dev} {name} {size} "+("Mounted" if points else "Not mounted"))
-            except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:
-                devices=[];listing.delete(0,"end");status.set("Storage unavailable: "+str(exc)[:200])
+            devices=values;listing.delete(0,"end")
+            for dev,name,size,points in devices:
+                listing.insert("end",f"{dev} {name} {size} "+("Mounted" if points else "Not mounted"))
+        def refresh_storage():
+            work(list_devices,show_devices)
         def storage_action(op):
             selected=listing.curselection()
             if not selected: raise ValueError("Select a device")
             dev,_,_,points=devices[selected[0]]
             if op=="mount" and points: raise ValueError("Already mounted")
             if op=="unmount" and not points: raise ValueError("Not mounted")
-            if storage: run(storage,op,dev)
-            else: run("udisksctl",op,"-b",dev,"--no-user-interaction")
+            args=(storage,op,dev) if storage else ("udisksctl",op,"-b",dev,"--no-user-interaction")
+            act(run,*args,refresh=refresh_storage)
         for title,op in [("Mount","mount"),("Unmount safely","unmount")]:
-            button(p,title,lambda op=op:act(lambda:storage_action(op),refresh_storage)).pack(fill="x",pady=4)
-        button(p,"Refresh",refresh_storage).pack(fill="x",pady=4);refresh_storage()
+            button(p,title,lambda op=op:validated(lambda:storage_action(op))).pack(fill="x",pady=4)
+        button(p,"Refresh",refresh_storage).pack(fill="x",pady=4)
+        refreshers["Storage"]=refresh_storage
     if shutil.which("xrdb"):
         p=page("Scaling")
         label(p,"Application DPI (new application windows)")
         dpi=tk.StringVar(value=read(dpi_path()) or "auto")
         ttk.Combobox(p,textvariable=dpi,values=DPI_VALUES,state="readonly").pack(fill="x")
-        button(p,"Apply DPI",lambda:act(lambda:save_dpi(dpi.get()))).pack(fill="x",pady=8)
+        button(p,"Apply DPI",lambda:act(save_dpi,dpi.get())).pack(fill="x",pady=8)
     if os.environ.get("KAARNE_PHYSICAL_BUTTONS")=="1":
         p=page("Buttons")
         raw=read(dpi_path().with_name("buttons.conf")).split()
@@ -301,7 +347,7 @@ def main():
                 line=ttk.Frame(p);line.pack(fill="x",pady=4)
                 ttk.Label(line,text=gesture,width=7).pack(side="left")
                 ttk.Combobox(line,textvariable=entries[k*3+j],values=tuple(map(display_action,available)),state="readonly",width=10).pack(side="left",expand=True,fill="x")
-        button(p,"Apply (next session)",lambda:act(lambda:save_buttons(hold.get(),double.get(),[stored_action(v.get()) for v in entries]))).pack(fill="x",pady=8)
+        button(p,"Apply (next session)",lambda:act(save_buttons,hold.get(),double.get(),[stored_action(v.get()) for v in entries])).pack(fill="x",pady=8)
     if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
         p=page("Power button")
         try:
@@ -319,24 +365,23 @@ def main():
         ttk.Combobox(p,textvariable=d,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
         label(p,"Double-press interval (ms)")
         ttk.Combobox(p,textvariable=i,values=(200,250,300,350,400,450,500,600,750),state="readonly").pack(fill="x")
-        button(p,"Apply",lambda:act(lambda:save_power_key(stored_action(s.get()),stored_action(d.get()),i.get()))).pack(fill="x",pady=8)
+        button(p,"Apply",lambda:act(save_power_key,stored_action(s.get()),stored_action(d.get()),i.get())).pack(fill="x",pady=8)
         label(p,"Sleep uses the mode selected in Power & Battery.")
     if custom and os.environ.get("KAARNE_BATTERY_POLICY_CONTROL")=="1":
         p=page("Battery")
         label(p,"System-enforced warning and shutdown thresholds while discharging")
         w=tk.StringVar();c=tk.StringVar()
-        def refresh_battery():
-            warning,critical=platform("battery-status").split()
-            warning,critical=battery_thresholds(warning,critical)
+        def show_battery(value):
+            warning,critical=battery_thresholds(*value.split())
             w.set(warning);c.set(critical)
-        try: refresh_battery()
-        except (OSError,ValueError,subprocess.SubprocessError) as exc:
-            status.set("Battery policy unavailable: "+str(exc)[:200])
+        def refresh_battery():
+            work(lambda:platform("battery-status"),show_battery)
+        refreshers["Battery"]=refresh_battery
         label(p,"Warning (%)")
         ttk.Combobox(p,textvariable=w,values=tuple(range(5,31)),state="readonly").pack(fill="x")
         label(p,"Shutdown (%)")
         ttk.Combobox(p,textvariable=c,values=tuple(range(2,11)),state="readonly").pack(fill="x")
-        button(p,"Apply thresholds",lambda:act(lambda:platform("battery-settings",*battery_thresholds(w.get(),c.get())),refresh_battery)).pack(fill="x",pady=8)
+        button(p,"Apply thresholds",lambda:validated(lambda:act(platform,"battery-settings",*battery_thresholds(w.get(),c.get()),refresh=refresh_battery))).pack(fill="x",pady=8)
         label(p,"Emergency protection remains active even when the desktop is closed.")
     if pages: section.set(next(iter(pages)));choose()
     root.mainloop()
