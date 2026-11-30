@@ -641,3 +641,15 @@ msgstr "Затемнение должно предшествовать сну"
 
 msgid "Brightness reduction: %d%%"
 msgstr "Снижение яркости: %d%%"
+
+msgid "Blank screen"
+msgstr "Гашение экрана"
+
+msgid "Power off after inactivity"
+msgstr "Выключение при бездействии"
+
+msgid "Save documents before enabling automatic power off"
+msgstr "Сохрани документы перед включением автовыключения"
+
+msgid "Enabled inactivity stages must have increasing times"
+msgstr "Время активных ступеней должно возрастать"

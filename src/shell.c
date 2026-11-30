@@ -39,7 +39,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH
+    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,modal,modal_previous_focus;
@@ -50,8 +50,8 @@ static Window create_window(Shell *,int,int,int);
 static int overlay_h, overlay_y, root_w, root_h;
 static int active_surface, pending_power;
 static int history[16],history_count;
-static int view_pages[IDLE_DIM_SETTINGS+1];
-static uint32_t view_focus[IDLE_DIM_SETTINGS+1];
+static int view_pages[IDLE_OFF_SETTINGS+1];
+static uint32_t view_focus[IDLE_OFF_SETTINGS+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
@@ -608,12 +608,52 @@ static bool idle_light_available(void){
     const char *cap=getenv("KAARNE_IDLE_LIGHT_CONTROL");
     return custom_platform&&cap&&!strcmp(cap,"1");
 }
+static bool idle_off_available(void){
+    const char *cap=getenv("KAARNE_IDLE_POWEROFF_CONTROL");
+    return custom_platform&&cap&&!strcmp(cap,"1");
+}
+static bool idle_order(int dim,int blank,int sleep,int off){
+    int times[]={dim,blank,sleep,off},previous=0;
+    for(int i=0;i<4;i++)if(times[i]){
+        if(times[i]<=previous)return false;
+        previous=times[i];
+    }
+    return true;
+}
 static void idle_configure(Shell *s){
-    ka_idle_configure(s->d,s->idle_counter,&s->idle_sleep,can_sleep()?s->idle_minutes*60000:0);
-    int dim=s->idle_dim_minutes;
-    if(!idle_light_available()||(s->idle_minutes&&dim>=s->idle_minutes))dim=0;
+    int sleep=can_sleep()?s->idle_minutes:0;
+    int off=idle_off_available()?s->idle_off_minutes:0;
+    int blank=s->idle_blank_minutes;
+    int dim=idle_light_available()?s->idle_dim_minutes:0;
+    /* A manually edited invalid configuration must never cause early shutdown. */
+    if(off&&(!idle_order(dim,blank,sleep,off)))off=0;
+    if(blank&&sleep&&blank>=sleep)blank=0;
+    if(dim&&((blank&&dim>=blank)||(sleep&&dim>=sleep)||(off&&dim>=off)))dim=0;
+    ka_idle_configure(s->d,s->idle_counter,&s->idle_sleep,sleep*60000);
     ka_idle_configure(s->d,s->idle_counter,&s->idle_dim,dim*60000);
+    ka_idle_configure(s->d,s->idle_counter,&s->idle_blank,blank*60000);
+    ka_idle_configure(s->d,s->idle_counter,&s->idle_off,off*60000);
+    if(s->idle_dim_active&&!s->blank.window)s->idle_restore_pending=true;
+}
+static void idle_blank_close(Shell *s){
+    if(!s->blank.window)return;
+    ka_blank_close(s->d,&s->blank);
     if(s->idle_dim_active)s->idle_restore_pending=true;
+    s->dirty=1;s->damage=(KuRect){0};
+}
+static void idle_set_minutes(Shell *s,int action,int value){
+    if(value<0||value>999)return;
+    int dim=s->idle_dim_minutes,blank=s->idle_blank_minutes,sleep=s->idle_minutes,off=s->idle_off_minutes;
+    if(action==IDLE_DIM_MINUTES)dim=value;
+    else if(action==IDLE_BLANK_MINUTES)blank=value;
+    else if(action==IDLE_OFF_MINUTES)off=value;
+    else sleep=value;
+    if(value&&!idle_order(idle_light_available()?dim:0,blank,can_sleep()?sleep:0,idle_off_available()?off:0)){
+        snprintf(s->message,sizeof s->message,"%s",_("Enabled inactivity stages must have increasing times"));
+        return;
+    }
+    s->idle_dim_minutes=dim;s->idle_blank_minutes=blank;s->idle_minutes=sleep;s->idle_off_minutes=off;
+    config_save(s);idle_configure(s);
 }
 static void idle_init(Shell *s){
     if(getenv("KAARNE_EXTERNAL_IDLE"))return;
@@ -628,9 +668,12 @@ static void idle_init(Shell *s){
 static int idle_event(Shell *s,XEvent *e){
     if(!s->idle_counter||e->type!=s->idle_event_base+XSyncAlarmNotify)return 0;
     XSyncAlarmNotifyEvent *a=(XSyncAlarmNotifyEvent *)e;
-    if(ka_idle_event(s->d,s->idle_counter,&s->idle_dim,a)==KA_IDLE_RESET&&s->idle_dim_active)
+    int dim=ka_idle_event(s->d,s->idle_counter,&s->idle_dim,a);
+    int blank=ka_idle_event(s->d,s->idle_counter,&s->idle_blank,a);
+    if((dim==KA_IDLE_RESET||blank==KA_IDLE_RESET)&&s->idle_dim_active&&!s->blank.window)
         s->idle_restore_pending=true;
     ka_idle_event(s->d,s->idle_counter,&s->idle_sleep,a);
+    ka_idle_event(s->d,s->idle_counter,&s->idle_off,a);
     return 1;
 }
 static void settings(Shell *s){
@@ -747,35 +790,49 @@ static void power_settings(Shell *s){
             text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,_("Saved sleep mode unavailable"));y+=48;
         }
     }
-    if(!s->idle_counter||(!can_sleep()&&!idle_light_available())){
+    if(!s->idle_counter){
         text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,
             getenv("KAARNE_EXTERNAL_IDLE")?_("Inactivity is managed by the system"):_("Automatic sleep unavailable"));
         return;
     }
-    if(idle_light_available()){
-        char dim[64];
-        if(s->idle_dim_minutes)snprintf(dim,sizeof dim,_("%d min"),s->idle_dim_minutes);
-        else snprintf(dim,sizeof dim,"%s",_("Never"));
-        row(s,(KuRect){24,y,s->w-48,80},_("Dim frontlight"),dim,GO,IDLE_DIM_SETTINGS);y+=88;
+    struct {const char *name;int view,minutes;bool available;} stages[]={
+        {_("Dim frontlight"),IDLE_DIM_SETTINGS,s->idle_dim_minutes,idle_light_available()},
+        {_("Blank screen"),IDLE_BLANK_SETTINGS,s->idle_blank_minutes,true},
+        {_("Sleep after inactivity"),IDLE_SLEEP_SETTINGS,s->idle_minutes,can_sleep()},
+        {_("Power off after inactivity"),IDLE_OFF_SETTINGS,s->idle_off_minutes,idle_off_available()}};
+    int count=0;for(int i=0;i<4;i++)if(stages[i].available)count++;
+    int per=max(1,(s->body_h-y)/88);
+    if(per<count)per=max(1,(s->body_h-y-72)/88);
+    int pages=(count+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
+    int index=0;
+    for(int i=0;i<4;i++)if(stages[i].available){
+        int n=index++-s->app_page*per;
+        if(n<0||n>=per)continue;
+        char value[64];
+        if(stages[i].minutes)snprintf(value,sizeof value,_("%d min"),stages[i].minutes);
+        else snprintf(value,sizeof value,"%s",_("Never"));
+        row(s,(KuRect){24,y+n*88,s->w-48,80},stages[i].name,value,GO,stages[i].view);
     }
-    if(!can_sleep()){
-        text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("Automatic sleep unavailable"));
-        return;
+    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
+}
+static void idle_timeout_settings(Shell *s,int view){
+    const char *name=view==IDLE_BLANK_SETTINGS?_("Blank screen"):view==IDLE_OFF_SETTINGS?_("Power off after inactivity"):_("Sleep after inactivity");
+    int action=view==IDLE_BLANK_SETTINGS?IDLE_BLANK_MINUTES:view==IDLE_OFF_SETTINGS?IDLE_OFF_MINUTES:IDLE_MINUTES;
+    int current=view==IDLE_BLANK_SETTINGS?s->idle_blank_minutes:view==IDLE_OFF_SETTINGS?s->idle_off_minutes:s->idle_minutes;
+    int y=heading(s,name,1);
+    const int values[]={0,1,2,5,10,15,30,60,120};
+    if(view==IDLE_OFF_SETTINGS){
+        text(s,(KuRect){24,y,s->w-48,48},KU_SECONDARY,KU_MUTED,_("Save documents before enabling automatic power off"));y+=56;
     }
-    text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,_("Sleep after inactivity"));y+=48;
-    const int minutes[]={0,5,10,15,30,60};
-    int columns=s->body_h-y<6*72&&s->w>=440?2:1;
-    int w=(s->w-48-(columns-1)*8)/columns;
-    int per=max(1,(s->body_h-y)/72)*columns;
-    if(per<6)per=max(1,(s->body_h-y-72)/72)*columns;
-    int pages=(6+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
-    for(int i=0;i<per&&s->app_page*per+i<6;i++){
-        int n=s->app_page*per+i;char label[64];
-        if(!minutes[n])snprintf(label,sizeof label,"%s",_("Never"));
-        else snprintf(label,sizeof label,_("%d min"),minutes[n]);
-        KuRect r={24+(i%columns)*(w+8),y+(i/columns)*72,w,64};
-        ku_radio(&s->ui,r,label,flags(s)|(minutes[n]==s->idle_minutes?KU_SELECTED:0));
-        target(s,r,IDLE_MINUTES,minutes[n]);
+    int cols=s->w>=680?3:s->w>=440?2:1,width=(s->w-48-(cols-1)*8)/cols;
+    int per=max(1,(s->body_h-y)/72)*cols;
+    if(per<9)per=max(1,(s->body_h-y-72)/72)*cols;
+    int pages=(9+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=0;i<per&&s->app_page*per+i<9;i++){
+        int value=values[s->app_page*per+i];char label[64];
+        if(value)snprintf(label,sizeof label,_("%d min"),value);else snprintf(label,sizeof label,"%s",_("Never"));
+        KuRect r={24+(i%cols)*(width+8),y+(i/cols)*72,width,64};
+        ku_radio(&s->ui,r,label,flags(s)|(current==value?KU_SELECTED:0));target(s,r,action,value);
     }
     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 }
@@ -1034,6 +1091,7 @@ static void body(Shell *s){
     case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;
     case DISPLAY_SETTINGS:display_settings(s);break;case NETWORK_SETTINGS:network_settings(s);break;
     case IDLE_DIM_SETTINGS:idle_dim_settings(s);break;
+    case IDLE_BLANK_SETTINGS:case IDLE_SLEEP_SETTINGS:case IDLE_OFF_SETTINGS:idle_timeout_settings(s,s->view);break;
     case FOLDER:folder_view(s);break;case FOLDER_CHOOSE:choose_folder(s);break;
     case SHORTCUT:case RENAME:form_view(s);break;default:settings(s);break;
     }
@@ -1200,6 +1258,7 @@ static void geometry(Shell *s){
     if(!XGetWindowAttributes(s->d,s->root,&a))return;
     if(modal&&(a.width!=modal_w||a.height!=modal_h))modal_close(s);
     root_w=a.width;root_h=a.height;
+    if(s->blank.window)XMoveResizeWindow(s->d,s->blank.window,0,0,(unsigned)max(1,root_w),(unsigned)max(1,root_h));
     place_dock(s,s->top,s->panel_position?root_h-64:0,64);
     place_dock(s,s->bottom,s->panel_position?0:root_h-s->panel_height,s->panel_height);
     struts(s);
@@ -1329,9 +1388,8 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
     case POWEROFF_IMAGE:spawn_command(s,"/usr/bin/kaarne-poweroff-picker",NULL);break;
     case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else if(arg==7){request_sleep(s,false);}else s->confirm=arg-1;break;
-    case IDLE_MINUTES:s->idle_minutes=arg;config_save(s);idle_configure(s);break;
+    case IDLE_MINUTES:case IDLE_DIM_MINUTES:case IDLE_BLANK_MINUTES:case IDLE_OFF_MINUTES:idle_set_minutes(s,a,arg);break;
     case SLEEP_MODE:if(arg>=0&&arg<=2&&(!arg||(sleep_modes()&(1u<<arg)))){s->sleep_mode=arg;config_save(s);}break;
-    case IDLE_DIM_MINUTES:if(arg>=0&&arg<=999){s->idle_dim_minutes=arg;config_save(s);idle_configure(s);}break;
     case IDLE_DIM_PERCENT:if(arg>=1&&arg<=100){s->idle_dim_percent=arg;config_save(s);idle_configure(s);}break;
     case CONFIRM:
         if(s->confirm==1)platform(s,"reboot",NULL);
@@ -1607,7 +1665,13 @@ static int setup(Shell *s){
     geometry(s);XMapWindow(s->d,s->win);wm_request(s,s->win,s->active,2,CurrentTime,0);XFlush(s->d);s->visible=1;return 1;
 }
 static void event(Shell *s,XEvent *e){
-    if(idle_event(s,e)||XFilterEvent(e,None))return;
+    if(idle_event(s,e))return;
+    if(ka_blank_input(&s->blank,e)){
+        /* Consume both edges: a wake tap cannot activate the app underneath. */
+        if(e->type==KeyRelease||e->type==ButtonRelease)idle_blank_close(s);
+        return;
+    }
+    if(XFilterEvent(e,None))return;
     switch(e->type){
     case Expose:if(e->xexpose.count==0){if(modal&&e->xexpose.window==modal){if(s->confirm||*s->message)modal_draw(s);}else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
     case ConfigureNotify:
@@ -1633,7 +1697,7 @@ static void event(Shell *s,XEvent *e){
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
@@ -1666,8 +1730,17 @@ int main(int argc,char **argv){
             if(s->idle_restore_pending){
                 s->idle_restore_pending=false;
                 if(!idle_light_command(s,helper,true,NULL))s->idle_dim_active=true;
+            }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_off)){
+                s->idle_dim.pending=s->idle_blank.pending=s->idle_sleep.pending=false;
+                idle_blank_close(s);platform(s,"poweroff-idle",NULL);
             }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_sleep)){
-                s->idle_dim.pending=false;request_sleep(s,true);
+                s->idle_dim.pending=s->idle_blank.pending=false;
+                idle_blank_close(s);request_sleep(s,true);
+            }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_blank)){
+                s->idle_dim.pending=false;
+                if(ka_blank_open(s->d,s->root,&s->blank,root_w,root_h)&&idle_light_available()){
+                    if(idle_light_command(s,helper,false,"100"))s->idle_dim_active=true;
+                }
             }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_dim)){
                 char pct[16];snprintf(pct,sizeof pct,"%d",s->idle_dim_percent);
                 if(idle_light_command(s,helper,false,pct))s->idle_dim_active=true;
@@ -1680,9 +1753,9 @@ int main(int argc,char **argv){
         else{
             if(s->dirty&&s->visible){body(s);if(s->quick)quick_draw(s);}
             else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
-            if(wants_modal&&(s->visible||s->quick))modal_open(s);
+            if(!s->blank.window&&wants_modal&&(s->visible||s->quick))modal_open(s);
         }
-        if(!modal&&s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
+        if(!s->blank.window&&!modal&&s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
         
         if(config_changed){config_changed=0;config_save(s);}
         XFlush(s->d);
@@ -1724,6 +1797,8 @@ int main(int argc,char **argv){
         if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
     }
     ka_idle_destroy(s->d,&s->idle_sleep);ka_idle_destroy(s->d,&s->idle_dim);
+    ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
+    ka_blank_close(s->d,&s->blank);
     modal_close(s);if(battery_fd>=0)close(battery_fd);
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);

@@ -67,6 +67,8 @@ void config_load(Shell *s){
             else if(sscanf(line,"sleep_mode=%d",&v)==1)s->sleep_mode=bounded(v,0,2,0);
             else if(sscanf(line,"idle_dim_minutes=%d",&v)==1)s->idle_dim_minutes=bounded(v,0,999,0);
             else if(sscanf(line,"idle_dim_percent=%d",&v)==1)s->idle_dim_percent=bounded(v,1,100,50);
+            else if(sscanf(line,"idle_blank_minutes=%d",&v)==1)s->idle_blank_minutes=bounded(v,0,999,0);
+            else if(sscanf(line,"idle_off_minutes=%d",&v)==1)s->idle_off_minutes=bounded(v,0,999,0);
             else if(sscanf(line,"page=%d",&v)==1)s->page=bounded(v,0,SLOT_LIMIT-1,0);
             else if(sscanf(line,"start=%d",&v)==1)s->start_page=bounded(v,0,SLOT_LIMIT-1,0);
             else if(sscanf(line,"count=%d",&v)==1){v=bounded(v,0,SLOT_LIMIT,0);if(v>s->slot_count&&slots_reserve(s,v))s->slot_count=v;}
@@ -101,7 +103,7 @@ int config_save(Shell *s){
     FILE *f=fdopen(fd,"w");if(!f){int err=errno;close(fd);unlink(tmp);return save_error(s,err);}
     fprintf(f,"version=1\ncolumns=%d\nrows=%d\nauto=%d\nlabels=%d\ntheme=%d\nwidgets=%d\npanel=%d\nvisible=%d\npage=%d\nstart=%d\ncount=%d\nposition=%d\nkeys=%d\nfont=%d\n",
         s->columns,s->rows,s->auto_add,s->show_labels,s->theme,s->widget_mask,s->panel_height,s->panel_visible,s->page,s->start_page,s->slot_count,s->panel_position,s->panel_keys,s->font_percent);
-    fprintf(f,"idle_minutes=%d\nsleep_mode=%d\nidle_dim_minutes=%d\nidle_dim_percent=%d\n",s->idle_minutes,s->sleep_mode,s->idle_dim_minutes,s->idle_dim_percent);
+    fprintf(f,"idle_minutes=%d\nsleep_mode=%d\nidle_dim_minutes=%d\nidle_dim_percent=%d\nidle_blank_minutes=%d\nidle_off_minutes=%d\n",s->idle_minutes,s->sleep_mode,s->idle_dim_minutes,s->idle_dim_percent,s->idle_blank_minutes,s->idle_off_minutes);
     for(int i=0;i<FOLDER_LIMIT;i++)if(s->folder_names[i])fprintf(f,"folder_name=%d %s\n",i,s->folder_names[i]);
     for(int i=0;i<s->page_capacity;i++)if(s->page_names[i])fprintf(f,"page_name=%d %s\n",i,s->page_names[i]);
     for(int i=0;i<s->slot_count;i++){

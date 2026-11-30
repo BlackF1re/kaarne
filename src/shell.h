@@ -4,6 +4,7 @@
 #include "kaarne/ui.h"
 #include "battery.h"
 #include "idle.h"
+#include "blank.h"
 #include <libintl.h>
 #include <sys/types.h>
 #include <X11/extensions/sync.h>
@@ -22,7 +23,7 @@ typedef struct {char *id;int state,folder;} Slot;
 typedef struct {char *id;unsigned char *data;int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
-    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS } View;
+    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;bool enabled;} Target;
 typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
 typedef struct {
@@ -31,9 +32,10 @@ typedef struct {
     int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
     int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
     int panel_position,panel_keys,font_percent;
-    int idle_minutes, idle_event_base, sleep_mode, idle_dim_minutes, idle_dim_percent;
+    int idle_minutes, idle_event_base, sleep_mode, idle_dim_minutes, idle_dim_percent, idle_blank_minutes, idle_off_minutes;
     XSyncCounter idle_counter;
-    KaIdleStage idle_sleep,idle_dim;
+    KaIdleStage idle_sleep,idle_dim,idle_blank,idle_off;
+    KaBlank blank;
     bool idle_dim_active,idle_restore_pending;
     Battery battery_state;
     int battery,light,light_enabled,light_level,wifi,wifi_enabled;

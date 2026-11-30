@@ -100,6 +100,13 @@ int main(int argc,char **argv){
     select_field(s,1);keyboard_ru=1;render(s,"Свойства ярлыка — клавиатура",SHORTCUT,0);keyboard=0;
     render(s,"Переименование",RENAME,0);
     render(s,"Питание",POWER,0);
+    setenv("KAARNE_IDLE_LIGHT_CONTROL","1",1);setenv("KAARNE_IDLE_POWEROFF_CONTROL","1",1);
+    s->idle_counter=1; /* layout only, no alarms or platform operations */
+    render(s,"Энергосбережение",POWER_SETTINGS,0);
+    render(s,"Гашение экрана",IDLE_BLANK_SETTINGS,0);
+    render(s,"Время до сна",IDLE_SLEEP_SETTINGS,0);
+    render(s,"Автовыключение",IDLE_OFF_SETTINGS,0);
+    s->idle_counter=0;render(s,"Питание",POWER,0);
     s->confirm=1;render(s,"Перезапуск — подтверждение",POWER,0);
     s->confirm=2;render(s,"Выключение — подтверждение",POWER,0);
     s->confirm=5;render(s,"Выход — подтверждение",POWER,0);s->confirm=0;

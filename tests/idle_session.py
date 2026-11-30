@@ -48,6 +48,26 @@ with tempfile.TemporaryDirectory() as tmp:
         shell.send_signal(signal.SIGTERM)
         assert shell.wait(timeout=5)==0
         shell=None
+        # A blank on a fresh idle episode covers the full screen, consumes
+        # the wake click and restores the light, rather than invoking an app.
+        log.unlink()
+        (config/"desktop.conf").write_text("version=1\nidle_minutes=0\nidle_blank_minutes=1\n")
+        shell=subprocess.Popen(["kaarne"],env=env)
+        wait(lambda: commands()==["light-undim"],"Blank startup recovery")
+        input_event()
+        def blank_visible():
+            return subprocess.run(["xdotool","search","--onlyvisible","--name","^Kaarne Blank$"],env=env,
+                                  stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
+        wait(blank_visible,"White blank after inactivity",65)
+        wait(lambda: commands()==["light-undim","light-dim 100"],"Blank light off")
+        subprocess.run(["xdotool","mousemove","30","30","mousedown","1"],env=env,check=True)
+        time.sleep(.2)
+        assert blank_visible(),"Press must not dismiss blank"
+        subprocess.run(["xdotool","mouseup","1"],env=env,check=True)
+        wait(lambda:not blank_visible(),"Wake on release")
+        wait(lambda:commands()==["light-undim","light-dim 100","light-undim"],"Blank light restored")
+        print("Blank stage and consumed wake tap: OK")
+        shell.terminate();assert shell.wait(timeout=5)==0;shell=None
         # Disabling the desktop policy also disables startup restore.
         log.unlink()
         shell=subprocess.Popen(["kaarne"],env=dict(env,KAARNE_EXTERNAL_IDLE="1"))

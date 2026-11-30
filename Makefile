@@ -26,7 +26,7 @@ $(BUILD):
 $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(SHELL_OBJS): src/shell.h src/battery.h src/idle.h
+$(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h
 $(BUILD)/shell.o: src/visual.h
 $(BUILD)/visual.o: src/visual.h
 $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DLOCALEDIR=\"$(LOCALEDIR)\"
