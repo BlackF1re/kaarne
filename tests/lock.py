@@ -49,13 +49,53 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(1)
         run("xdotool", "key", "space")
         time.sleep(.8)
+        subprocess.run(["import","-window","root","build/previews/758x1024-lock-pin.png"],env=env,check=True,timeout=10)
         run("xdotool", "key", "1", "1", "1", "1", "1", "1", "Return")
         time.sleep(.8)
         assert lock.poll() is None, "Wrong PIN unlocked the session"
         time.sleep(2.2)
-        run("xdotool", "key", "1", "2", "3", "4", "5", "6", "Return")
+        # Drive the actual touch keypad, not only the forwarded keyboard.
+        for x,y in [(267,280),(379,280),(491,280),(267,392),(379,392),(491,392),(491,616)]:
+            click(x,y)
         assert lock.wait(timeout=10)==0
-        print("Lock enrollment and XSecureLock authentication: OK")
+        # Re-enroll as a rectangular pattern after verifying the current PIN.
+        setup = start("kaarne-lock-settings")
+        wait(lambda: run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Lock Settings$"), "Pattern settings")
+        wid = run("xdotool", "search", "--name", "^Kaarne Lock Settings$").splitlines()[0]
+        run("xdotool", "windowfocus", wid)
+        time.sleep(.3)
+        run("xdotool", "key", "1", "2", "3", "4", "5", "6", "Return")
+        time.sleep(.5)
+        click(100, 90)
+        click(230, 424)  # columns: 4
+        click(500, 424)  # rows: 4
+        click(500, 424)  # rows: 5
+        click(500, 492)
+        def gesture(points):
+            x, y = points[0]
+            run("xdotool", "mousemove", str(x), str(y), "mousedown", "1")
+            time.sleep(.15)
+            for x,y in points[1:]:
+                run("xdotool", "mousemove", str(x), str(y))
+                time.sleep(.15)
+            run("xdotool", "mouseup", "1")
+            time.sleep(.4)
+        good = [(110,260),(648,260),(648,836)]
+        gesture(good)
+        gesture(good)
+        assert setup.wait(timeout=10)==0
+        assert config.read_text().startswith("1 1 5 4 ")
+        lock=start("kaarne-lock")
+        time.sleep(.8)
+        run("xdotool","key","space")
+        time.sleep(.8)
+        subprocess.run(["import","-window","root","build/previews/758x1024-lock-pattern.png"],env=env,check=True,timeout=10)
+        gesture([(110,260),(648,260)])
+        assert lock.poll() is None, "Wrong pattern unlocked"
+        time.sleep(2.4)
+        gesture(good)
+        assert lock.wait(timeout=10)==0
+        print("PIN and rectangular pattern enrollment and XSecureLock authentication: OK")
     finally:
         for p in reversed(children):
             if p.poll() is None:

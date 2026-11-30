@@ -66,8 +66,7 @@ install: all
 	install -Dm755 $(BUILD)/kaarne $(DESTDIR)$(PREFIX)/bin/kaarne
 	install -Dm755 $(BUILD)/desktop $(DESTDIR)$(LIBEXECDIR)/desktop
 	install -Dm755 $(BUILD)/auth_kaarne $(DESTDIR)$(LIBEXECDIR)/auth_kaarne
-	install -d $(DESTDIR)$(PREFIX)/libexec/xsecurelock $(DESTDIR)$(PREFIX)/bin
-	ln -sf ../kaarne/auth_kaarne $(DESTDIR)$(PREFIX)/libexec/xsecurelock/auth_kaarne
+	install -d $(DESTDIR)$(PREFIX)/bin
 	ln -sf ../libexec/kaarne/auth_kaarne $(DESTDIR)$(PREFIX)/bin/kaarne-lock-settings
 	install -Dm755 data/lock $(DESTDIR)$(PREFIX)/bin/kaarne-lock
 	install -Dm644 assets/kaarne.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/kaarne.png

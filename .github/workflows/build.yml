@@ -53,7 +53,7 @@ jobs:
           apt-get install -y --no-install-recommends make pkg-config ccache gettext binutils '${{ matrix.compiler }}' \
             "libcrypt-dev:$arch" "libx11-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
           if [ "$arch" != amd64 ]; then apt-get install -y "binutils-${{ matrix.triplet }}"; fi
-          if [ "$arch" = amd64 ]; then apt-get install -y python3 xvfb xauth xdotool x11-utils fonts-dejavu-core locales librsvg2-common openbox xsecurelock xterm wmctrl imagemagick; fi
+          if [ "$arch" = amd64 ]; then apt-get install -y --no-install-recommends python3 xvfb xauth xdotool x11-utils fonts-dejavu-core locales librsvg2-common openbox xsecurelock xterm wmctrl imagemagick; fi
           if [ "$arch" = armhf ] || [ "$arch" = arm64 ]; then apt-get install -y --no-install-recommends qemu-user xvfb xauth fonts-dejavu-core; fi
       - name: Build
         shell: bash

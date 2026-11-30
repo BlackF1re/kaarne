@@ -6,7 +6,8 @@ else
     config=${HOME:?}/.config/kaarne/lock.conf
 fi
 if [ -e "$config" ] || [ -L "$config" ]; then
-    export XSECURELOCK_AUTH=auth_kaarne
+    export XSECURELOCK_AUTH=/usr/libexec/kaarne/auth_kaarne
+    test -x "$XSECURELOCK_AUTH" || exit 1
     export XSECURELOCK_SAVER=saver_blank
     export XSECURELOCK_AUTH_TIMEOUT=300
 fi

@@ -26,7 +26,9 @@
 typedef struct { int pattern,rows,cols,shuffle,reveal,lines,points; char hash[CRYPT_OUTPUT_SIZE]; } Config;
 typedef struct {
     Display *d; Window win; KuCanvas ui; Config cfg;
-    int setup,stage,w,h,count,order[10],nodes[LIMIT],down,old_x,old_y,ready,dirty;
+    int setup,stage,w,h,count,order[10],nodes[LIMIT],down,old_x,old_y,dirty;
+    int previous_stage,previous_pattern,previous_rows,previous_cols,painted,previous_w,previous_h;
+    char previous_notice[128];
     unsigned long retry;
     char path[4096],first[128],pin[64],notice[128];
     KuRect keys[12],grid,controls[9];
@@ -109,7 +111,7 @@ static int verify(const char *secret,const char *hash){
 }
 static void reset(Lock *l){
     explicit_bzero(l->pin,sizeof l->pin);explicit_bzero(l->nodes,sizeof l->nodes);
-    l->count=0;l->dirty=1;l->down=0;
+    l->count=0;l->dirty=1;l->down=0;l->painted=-1;
 }
 static int shuffle(Lock *l){
     for(int i=0;i<10;i++)l->order[i]=i;
@@ -168,6 +170,7 @@ static int submit(Lock *l){
         if(ok){if(l->stage==4)return 1;l->stage=0;l->notice[0]=0;return 0;}
         l->retry=ms()+2000;notice(l,_("Incorrect code. Try again."));
         if(!shuffle(l))return -1;
+        if(l->cfg.shuffle)l->dirty=2;
         return 0;
     }
     if(l->count< (l->cfg.pattern?4:6)){notice(l,l->cfg.pattern?_("Connect at least four points"):_("Use at least six digits"));reset(l);explicit_bzero(secret,sizeof secret);return 0;}
@@ -180,7 +183,9 @@ static int submit(Lock *l){
 static void label(Lock *l,KuRect r,KuFont font,const char *s){ku_text(&l->ui,r,font,KU_INK,s,true);}
 static void draw(Lock *l){
     int w=l->w,h=l->h;KuCanvas *c=&l->ui;
-    ku_clear(c,(KuRect){0,0,w,h});
+    int full=l->stage==0||l->stage!=l->previous_stage||l->cfg.pattern!=l->previous_pattern||l->cfg.rows!=l->previous_rows||l->cfg.cols!=l->previous_cols||w!=l->previous_w||h!=l->previous_h||l->dirty==2;
+    if(full)ku_clear(c,(KuRect){0,0,w,h});
+    l->previous_stage=l->stage;l->previous_pattern=l->cfg.pattern;l->previous_rows=l->cfg.rows;l->previous_cols=l->cfg.cols;l->previous_w=w;l->previous_h=h;
     memset(l->controls,0,sizeof l->controls);memset(l->keys,0,sizeof l->keys);
     if(l->stage==0){
         int wide=min(600,w-32),x=(w-wide)/2,step=min(68,max(42,(h-100)/9)),y=64;
@@ -205,30 +210,44 @@ static void draw(Lock *l){
         char clock[32],date[128];time_t t=time(NULL);struct tm tm;
         localtime_r(&t,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);strftime(date,sizeof date,"%A, %e %B",&tm);
         int head=min(176,h/4);
-        label(l,(KuRect){0,8,w,56},KU_TITLE,clock);label(l,(KuRect){0,64,w,32},KU_SECONDARY,date);
-        label(l,(KuRect){16,head-40,w-32,40},KU_BODY,l->stage==3?_("Enter current code"):l->stage==1?_("Choose a code"):l->stage==2?_("Confirm your code"):l->cfg.pattern?_("Draw your pattern"):_("Enter PIN"));
+        if(full){label(l,(KuRect){0,8,w,56},KU_TITLE,clock);label(l,(KuRect){0,64,w,32},KU_SECONDARY,date);
+        label(l,(KuRect){16,head-40,w-32,40},KU_BODY,l->stage==3?_("Enter current code"):l->stage==1?_("Choose a code"):l->stage==2?_("Confirm your code"):l->cfg.pattern?_("Draw your pattern"):_("Enter PIN"));}
         if(l->cfg.pattern){
             int a=min(w-40,h-head-104);
             l->grid=(KuRect){(w-a)/2,head+12,a,a};
+            int redraw=full||l->painted<0;
+            if(!full&&redraw)ku_clear(c,l->grid);
             if(l->cfg.lines&&l->count>1){
                 XSetForeground(l->d,c->gc,c->colors[KU_MUTED].pixel);
                 XSetLineAttributes(l->d,c->gc,3,LineSolid,CapRound,JoinRound);
-                for(int i=1;i<l->count;i++){int x,y,u,v;center(l,l->nodes[i-1],&x,&y);center(l,l->nodes[i],&u,&v);XDrawLine(l->d,l->win,c->gc,x,y,u,v);}
+                for(int i=redraw?1:max(1,l->painted);i<l->count;i++){int x,y,u,v;center(l,l->nodes[i-1],&x,&y);center(l,l->nodes[i],&u,&v);XDrawLine(l->d,l->win,c->gc,x,y,u,v);}
                 XSetLineAttributes(l->d,c->gc,1,LineSolid,CapButt,JoinMiter);
             }
+            /* Redraw only new nodes, except where a new line crosses a dot. */
             for(int i=0;i<l->cfg.rows*l->cfg.cols;i++){
+                int changed=redraw;
+                if(!changed&&l->cfg.points)for(int j=max(0,l->painted);j<l->count;j++)if(l->nodes[j]==i)changed=1;
+                if(!changed&&l->cfg.lines&&l->count>l->painted){
+                    int cx,cy;center(l,i,&cx,&cy);
+                    for(int j=max(1,l->painted);j<l->count;j++){
+                        int ax,ay,bx,by;center(l,l->nodes[j-1],&ax,&ay);center(l,l->nodes[j],&bx,&by);
+                        if(cx>=min(ax,bx)-12&&cx<=max(ax,bx)+12&&cy>=min(ay,by)-12&&cy<=max(ay,by)+12)changed=1;
+                    }
+                }
+                if(!changed)continue;
                 int x,y;center(l,i,&x,&y);int chosen=l->cfg.points&&contains(l,i);
                 int r=chosen?12:6;
                 ku_surface(c,(KuRect){x-r,y-r,2*r,2*r},r,chosen?KU_INK:KU_MUTED,KU_INK,0);
             }
             l->keys[10]=(KuRect){max(16,w/2-160),h-88,140,64};
             l->keys[11]=(KuRect){w/2+20,h-88,140,64};
-            ku_button(c,l->keys[10],_("Clear"),KU_SECONDARY_BUTTON,0);
-            ku_button(c,l->keys[11],_("Confirm"),KU_PRIMARY,0);
+            if(full){ku_button(c,l->keys[10],_("Clear"),KU_SECONDARY_BUTTON,0);
+            ku_button(c,l->keys[11],_("Confirm"),KU_PRIMARY,0);}
+            l->painted=l->count;
         }else{
             char display[192];size_t n=0;
             for(int i=0;i<l->count;i++){if(l->cfg.reveal)display[n++]=l->pin[i];else {memcpy(display+n,"•",3);n+=3;}}
-            display[n]=0;label(l,(KuRect){16,head,w-32,44},KU_TITLE,display);
+            display[n]=0;ku_clear(c,(KuRect){16,head,w-32,44});label(l,(KuRect){16,head,w-32,44},KU_TITLE,display);
             explicit_bzero(display,sizeof display);
             int pitch=min(112,min((w-32)/3,(h-head-108)/4)),diam=max(24,pitch-12);
             int x=(w-3*pitch)/2,y=head+48;
@@ -238,11 +257,12 @@ static void draw(Lock *l){
                 if(i==9)snprintf(digit,sizeof digit,"⌫");
                 else if(i==11)snprintf(digit,sizeof digit,"✓");
                 else snprintf(digit,sizeof digit,"%d",l->order[i==10?9:i]);
-                ku_surface(c,l->keys[i],diam/2,i==11?KU_ACTION:KU_SURFACE,KU_CONTROL,2);
-                ku_text(c,l->keys[i],KU_TITLE,i==11?KU_PAPER:KU_INK,digit,true);
+                if(full){ku_surface(c,l->keys[i],diam/2,i==11?KU_ACTION:KU_SURFACE,KU_CONTROL,2);
+                ku_text(c,l->keys[i],KU_TITLE,i==11?KU_PAPER:KU_INK,digit,true);}
             }
         }
-        label(l,(KuRect){16,h-36,w-32,32},KU_SECONDARY,l->notice);
+        if(full||strcmp(l->notice,l->previous_notice)){ku_clear(c,(KuRect){16,h-36,w-32,32});label(l,(KuRect){16,h-36,w-32,32},KU_SECONDARY,l->notice);}
+        snprintf(l->previous_notice,sizeof l->previous_notice,"%s",l->notice);
     }
     XFlush(l->d);l->dirty=0;
 }
@@ -251,7 +271,7 @@ static void digit(Lock *l,int v){
 }
 static int press(Lock *l,int x,int y){
     if(l->retry&&(long)(ms()-l->retry)<0)return 0;
-    l->notice[0]=0;
+    if(*l->notice){l->notice[0]=0;l->dirty=1;}
     if(l->stage==0){
         for(int i=0;i<9;i++)if(ku_contains(l->controls[i],x,y)){
             switch(i){
@@ -327,12 +347,12 @@ int main(int argc,char **argv){
     if(!XGetWindowAttributes(l.d,l.win,&wa)||wa.width<240||wa.height<320)return 1;
     l.w=wa.width;l.h=wa.height;
     if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap))return 1;
-    l.dirty=1;int result=0,was=1;
+    l.dirty=2;int result=0,was=1;
     while(!result){
         while(XPending(l.d)){
             XEvent e;XNextEvent(l.d,&e);
-            if(e.type==Expose)l.dirty=1;
-            else if(e.type==ConfigureNotify){l.w=e.xconfigure.width;l.h=e.xconfigure.height;l.dirty=1;}
+            if(e.type==Expose)l.dirty=2;
+            else if(e.type==ConfigureNotify){l.w=e.xconfigure.width;l.h=e.xconfigure.height;l.dirty=2;}
             else if(e.type==DestroyNotify)return 1;
             else if(l.setup&&e.type==KeyPress){char b[16];int n=XLookupString(&e.xkey,b,sizeof b,NULL,NULL);for(int i=0;i<n&&!result;i++)result=key(&l,(unsigned char)b[i]);}
         }
@@ -348,7 +368,9 @@ int main(int argc,char **argv){
             int pressed=(mask&Button1Mask)!=0;
             if(pressed&&!was)result=press(&l,x,y);
             else if(pressed&&l.down&&l.cfg.pattern&&l.stage!=0)trace(&l,x,y);
-            else if(!pressed&&was)l.down=0;
+            else if(!pressed&&was){
+                if(l.down&&l.cfg.pattern&&l.count){l.down=0;result=submit(&l);}else l.down=0;
+            }
             was=pressed;
         }
     }
