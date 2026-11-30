@@ -94,3 +94,12 @@ The standalone kaarne-session owns launch and supervision of the WM, optional on
 The optional KAARNE_POWER_KEY_CONTROL=1 capability receives validated physical power taps via kaarne-session-event power-tap 1|2. The DE selects single/double actions and timing using its own power-button.conf; the system adapter only executes authorized power operations. An off request is never deferred until an unrelated job completes. The sleep action uses the existing DE sleep mode. A blanked screen consumes the first tap. Other physical button gesture policies are not yet migrated.
 
 Physical-button support accepts normalized key edges on the root-window _LINUX_DESKTOP_BUTTON ClientMessage (index 0..3 = left/right/home/menu, edge 0..2 = release/press/repeat; -1 cancels pending gestures). Kaarne owns mappings and timers, saved in buttons.conf; changes apply next session. A foreign keyboard grab suppresses action dispatch. _LINUX_EINK_REQUEST requests a full refresh (1) or software pointer overlay (2, axis 1/2). The display provider owns only physical rendering. Pointer fallback is selected by KAARNE_POINTER_FALLBACK, not by the renderer. Keyboard focus policy is in the DE. No additional resident helper is required.
+
+### Embedded reader integration
+
+The window manager remains a replaceable X11 client. A distribution may select
+its own WM through `KAARNE_WM`; Kaarne contains no board-specific implementation.
+The standalone source revision is pinned by the image builder for reproducibility.
+Touch authentication remains explicitly enabled by the user or qualified image
+policy. An automated Xvfb test is not a substitute for physical lock, wake and
+input-grab qualification.

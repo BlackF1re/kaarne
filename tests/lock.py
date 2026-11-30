@@ -8,7 +8,9 @@ import signal
 
 with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp)
-    env = dict(os.environ, DISPLAY=":95", XDG_CONFIG_HOME=str(root), LC_ALL="C.UTF-8", KAARNE_TOUCH_LOCK="1")
+    runtime = root / "runtime"
+    runtime.mkdir(mode=0o700)
+    env = dict(os.environ, DISPLAY=":95", XDG_CONFIG_HOME=str(root), XDG_RUNTIME_DIR=str(runtime), LC_ALL="C.UTF-8", KAARNE_TOUCH_LOCK="1")
     children = []
     def start(*cmd):
         p = subprocess.Popen(cmd, env=env)
@@ -35,7 +37,13 @@ with tempfile.TemporaryDirectory() as tmp:
         ready.unlink(missing_ok=True)
         lock=start("kaarne-lock","--","/usr/bin/touch",str(ready))
         wait(ready.exists,"XSecureLock acquired input grabs")
-        lock.send_signal(signal.SIGUSR2)
+        state = runtime / "kaarne-lock-_95"
+        wait(lambda: (state / "grabbed").is_file() and (state / "painted").is_file(), "Secure lock readiness")
+        # A second lock must not acquire another session or replace the PID.
+        pid = (state / "pid").read_text()
+        assert subprocess.run(["kaarne-lock", "--request"], env=env, timeout=15).returncode == 0
+        assert (state / "pid").read_text() == pid
+        run("kaarne-lock", "--wake")
         try:
             wait(lambda: run("xdotool","search","--onlyvisible","--name","^Kaarne Unlock$"),"Authentication surface")
         except AssertionError:
