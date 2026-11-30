@@ -298,16 +298,18 @@ def main():
         timers=ttk.Frame(p);timers.pack(fill="x")
         ttk.Combobox(timers,textvariable=hold,values=(300,500,750,1000,1500,2000),state="readonly",width=6).pack(side="left")
         ttk.Combobox(timers,textvariable=double,values=(200,250,300,350,400,450,500,600,750),state="readonly",width=6).pack(side="left")
-        entries=[tk.StringVar(value=a) for a in raw[2:]]
+        display_action=lambda a: "Touchscreen power" if a=="touch-toggle" else a
+        stored_action=lambda a: "touch-toggle" if a=="Touchscreen power" else a
+        entries=[tk.StringVar(value=display_action(a)) for a in raw[2:]]
         available=tuple(a for a in BUTTON_ACTIONS if a!="touch-toggle" or (touch_power_available() and not os.environ.get("KAARNE_POINTER_FALLBACK")))
-        if "touch-toggle" in available: label(p,"touch-toggle: cut or restore touchscreen power. Repeat the same physical gesture to restore touch; reboot also restores it.")
+        if "touch-toggle" in available: label(p,"Touchscreen power: repeat the same physical gesture to restore touch. Reboot also restores it.")
         for k,name in enumerate(("Left","Right","Home","Menu")):
             label(p,name+" — short / hold / double")
             for j,gesture in enumerate(("Short","Hold","Double")):
                 line=ttk.Frame(p);line.pack(fill="x",pady=4)
                 ttk.Label(line,text=gesture,width=7).pack(side="left")
-                ttk.Combobox(line,textvariable=entries[k*3+j],values=available,state="readonly",width=10).pack(side="left",expand=True,fill="x")
-        button(p,"Apply (next session)",lambda:act(lambda:save_buttons(hold.get(),double.get(),[v.get() for v in entries]))).pack(fill="x",pady=8)
+                ttk.Combobox(line,textvariable=entries[k*3+j],values=tuple(map(display_action,available)),state="readonly",width=10).pack(side="left",expand=True,fill="x")
+        button(p,"Apply (next session)",lambda:act(lambda:save_buttons(hold.get(),double.get(),[stored_action(v.get()) for v in entries]))).pack(fill="x",pady=8)
     if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
         p=page("Power button")
         try:
@@ -315,15 +317,17 @@ def main():
             power_key_policy(single,double,interval)
         except ValueError:
             single,double,interval="lock","light","350"
-        s=tk.StringVar(value=single);d=tk.StringVar(value=double);i=tk.StringVar(value=interval)
+        display_action=lambda a: "Touchscreen power" if a=="touch-toggle" else a
+        stored_action=lambda a: "touch-toggle" if a=="Touchscreen power" else a
+        s=tk.StringVar(value=display_action(single));d=tk.StringVar(value=display_action(double));i=tk.StringVar(value=interval)
         power_choices=tuple(a for a in POWER_ACTIONS if a!="touch-toggle" or touch_power_available())
         label(p,"Single press")
-        ttk.Combobox(p,textvariable=s,values=power_choices,state="readonly").pack(fill="x")
+        ttk.Combobox(p,textvariable=s,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
         label(p,"Double press")
-        ttk.Combobox(p,textvariable=d,values=power_choices,state="readonly").pack(fill="x")
+        ttk.Combobox(p,textvariable=d,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
         label(p,"Double-press interval (ms)")
         ttk.Combobox(p,textvariable=i,values=(200,250,300,350,400,450,500,600,750),state="readonly").pack(fill="x")
-        button(p,"Apply",lambda:act(lambda:save_power_key(s.get(),d.get(),i.get()))).pack(fill="x",pady=8)
+        button(p,"Apply",lambda:act(lambda:save_power_key(stored_action(s.get()),stored_action(d.get()),i.get()))).pack(fill="x",pady=8)
         label(p,"Sleep uses the mode selected in Power & Battery.")
     if custom and os.environ.get("KAARNE_BATTERY_POLICY_CONTROL")=="1":
         p=page("Battery")

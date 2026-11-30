@@ -153,6 +153,22 @@ def check_ui(size, display, language):
             assert log.read_text().splitlines() == ["light-on"], log.read_text()
             assert (fake / "brightness").read_text().strip() == "37"
             time.sleep(.4)
+            # The handle follows real pointer motion before release; hardware
+            # brightness does not change until release, even outside the track.
+            capture("light-drag-before")
+            track_x=qx+168;track_w=qw-264;track_y=qy+164
+            center=track_x+16+round((track_w-33)*.37)
+            run("xdotool","mousemove",str(center+5),str(track_y),"mousedown","1")
+            run("xdotool","mousemove",str(track_x+track_w+12),str(track_y+90))
+            capture("light-drag-preview")
+            crop=f"{track_w}x64+{track_x}+{track_y-32}"
+            assert signature("light-drag-before",crop)!=signature("light-drag-preview",crop),"Handle did not follow motion"
+            assert (fake/"brightness").read_text().strip()=="37"
+            assert log.read_text().splitlines()==["light-on"],log.read_text()
+            run("xdotool","mouseup","1")
+            wait(lambda:(fake/"brightness").read_text().strip()=="100","Brightness committed at release")
+            assert log.read_text().splitlines()==["light-on","light-level 100"],log.read_text()
+            time.sleep(.4)
             key("Escape")
             wait(lambda: not subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$"], env=env, stdout=subprocess.DEVNULL).returncode == 0, "Quick settings closed")
             key("Super+F3")
@@ -257,6 +273,31 @@ def check_ui(size, display, language):
             wait(lambda: "IsViewable" in run("xwininfo", "-id", nav), "Navigation restored")
             wait(placed, "Restored panel and workspace geometry")
             capture("windows")
+            # Restore the settings view and exercise the native font slider.
+            key("Menu")
+            x0,y0,w0,h0=geometry(wid)
+            run("xdotool","mousemove",str(x0+24+(3%cols)*(cw+8)+cw//2),str(y0+88+(3//cols)*step+32),"click","1")
+            time.sleep(.2)
+            fx=x0+96;fw=w0-192;fy=y0+388
+            capture("font-drag-before")
+            run("xdotool","mousemove",str(fx+16+round((fw-33)*15/35)),str(fy),"mousedown","1")
+            run("xdotool","mousemove",str(fx+fw+8),str(fy))
+            capture("font-drag-preview")
+            assert signature("font-drag-before",f"{fw}x64+{fx}+{fy-32}")!=signature("font-drag-preview",f"{fw}x64+{fx}+{fy-32}")
+            assert "font=100\n" in config.read_text()
+            run("xdotool","mouseup","1")
+            wait(lambda:"font=120\n" in config.read_text(),"Font committed at release")
+            # Status preferences are reachable in both screen orientations.
+            key("Menu")
+            run("xdotool","mousemove",str(x0+24+(2%cols)*(cw+8)+cw//2),str(y0+88+(2//cols)*step+32),"click","1")
+            time.sleep(.2)
+            run("xdotool","mousemove",str(x0+3*w0//4),str(y0+192),"click","1")
+            time.sleep(.2)
+            capture("status-preferences")
+            run("xdotool","mousemove",str(x0+80),str(y0+192),"click","1")
+            wait(lambda:"status_mask=30\n" in config.read_text(),"Clock visibility preference")
+            run("xdotool","mousemove",str(x0+80),str(y0+192),"click","1")
+            wait(lambda:"status_mask=31\n" in config.read_text(),"Clock visibility restored")
             assert shell.poll() is None
             print("EWMH, fullscreen, quick settings and screenshots:", size, language)
         finally:

@@ -263,7 +263,7 @@ static bool battery_event(int fd){
         for(size_t off=0;off<(size_t)n;){
             size_t size=strnlen(buf+off,(size_t)n-off);
             if(size==(size_t)n-off)break;
-            if(!strcmp(buf+off,"SUBSYSTEM=power_supply")){changed=true;break;}
+            if(!strcmp(buf+off,"SUBSYSTEM=power_supply")||!strcmp(buf+off,"SUBSYSTEM=backlight")){changed=true;break;}
             off+=size+1;
         }
     }
@@ -1075,6 +1075,10 @@ static void appearance(Shell *s){
 }
 static void status_label_settings(Shell *s){
     int y=heading(s,_("Status bar"),1);
+    int position_width=(s->w-64)/3;
+    const char *positions[]={_("Automatic"),_("Bottom"),_("Top")};
+    for(int i=0;i<3;i++)button(s,(KuRect){24+i*(position_width+8),y,position_width,64},positions[i],s->status_position==i-1?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,270+i);
+    y+=72;
     const char *labels[]={_("Clock"),_("Date"),_("Frontlight"),_("Wi-Fi"),_("Battery"),_("Show battery label"),_("Show Wi-Fi signal label")};
     int on[]={s->status_mask&STATUS_CLOCK,s->status_mask&STATUS_DATE,s->status_mask&STATUS_LIGHT,s->status_mask&STATUS_WIFI,s->status_mask&STATUS_BATTERY,s->battery_label_visible,s->wifi_label_visible};
     int actions[]={260,261,262,263,264,250,251};
@@ -1336,8 +1340,12 @@ static void draw_battery(Shell *s){
                s->battery_state.status==BAT_FULL,s->battery_label_visible?label:"");
 }
 static void battery_changed(Shell *s){
-    if(!sample_battery(s))return;
-    draw_panels(s,1,0);
+    bool had=status_battery(s);int old_light=s->light,old_enabled=s->light_enabled;
+    bool changed=sample_battery(s);sample_backlight(s);
+    bool light_changed=old_light!=s->light||old_enabled!=s->light_enabled;
+    if(!changed&&!light_changed)return;
+    if(had!=status_battery(s)||light_changed)draw_panels(s,1,0);else draw_battery(s);
+    if(light_changed&&(s->view==DISPLAY_SETTINGS||s->quick)){s->dirty=1;s->damage=(KuRect){0};}
     XFlush(s->d);
     if(!modal&&s->visible&&(s->view==STATUS||(s->view==HOME&&(s->widget_mask&4)))){
         s->dirty=1;s->damage=(KuRect){0};
@@ -1546,7 +1554,7 @@ static void geometry(Shell *s){
     root_w=a.width;root_h=a.height;
     if(s->blank.window)XMoveResizeWindow(s->d,s->blank.window,0,0,(unsigned)max(1,root_w),(unsigned)max(1,root_h));
     memset(margins,0,sizeof margins);
-    dock(s,s->top,s->panel_position==1?0:1,64,1);
+    dock(s,s->top,s->status_position<0?(s->panel_position==1?0:1):s->status_position,64,1);
     dock(s,s->bottom,s->panel_position,s->panel_height,s->panel_visible);
     dock(s,tabs_dock,s->tabs_position,s->tabs_height,s->tabs_visible);
     if(!has_atom(s,s->root,atom(s,"_NET_SUPPORTED"),atom(s,"_NET_WM_STATE_MAXIMIZED_VERT"))){
@@ -1715,6 +1723,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         else if(arg==250){s->battery_label_visible=!s->battery_label_visible;draw_panels(s,1,0);}
         else if(arg==251){s->wifi_label_visible=!s->wifi_label_visible;draw_panels(s,1,0);}
         else if(arg>=260&&arg<=264){s->status_mask^=1<<(arg-260);draw_panels(s,1,0);}
+        else if(arg>=270&&arg<=272){s->status_position=arg-271;geometry(s);panels(s);}
         draw_tabs(s);
         config_save(s);break;
     case GRID:if(arg<0)dropdown=!dropdown;else{int c[]={3,4,5,4},rr[]={4,5,6,3};if(arg<4){s->columns=c[arg];s->rows=rr[arg];s->page=0;config_save(s);}dropdown=0;}break;
@@ -2123,7 +2132,7 @@ static void event(Shell *s,XEvent *e){
     case Expose:if(e->xexpose.count==0){if(sleep_cover&&e->xexpose.window==sleep_cover){kv_sleep_symbol(s->d,sleep_cover);}else if(modal&&e->xexpose.window==modal){if(s->confirm||*s->message)modal_draw(s);}else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);else if(e->xexpose.window==tabs_dock)draw_tabs(s);}break;
     case ConfigureNotify:
         if(e->xconfigure.window==s->root)geometry(s);
-        else if(e->xconfigure.window==s->win){s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
+        else if(e->xconfigure.window==s->win){if(s->w!=e->xconfigure.width||s->h!=e->xconfigure.height)slider_cancel(s);s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
         break;
     case MapNotify:if(e->xmap.window==s->win){s->visible=1;s->dirty=1;}break;
     case UnmapNotify:if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
@@ -2223,7 +2232,7 @@ int main(int argc,char **argv){
             if(s->job.kind==2||s->job.kind==10)job_cancel(s);
             if(s->job.fd<0){touch_pending=false;if(touch_state()>=0)platform(s,"touch-toggle",NULL);}
         }
-        if(!session_suspending&&s->job.fd<0){
+        if(!session_suspending&&!slider.drag.active&&s->job.fd<0){
             const char *helper=getenv("KAARNE_PLATFORM");
             if(s->idle_restore_pending){
                 s->idle_restore_pending=false;
