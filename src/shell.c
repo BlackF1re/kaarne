@@ -1171,7 +1171,7 @@ static int setup(Shell *s){
     Atom state[]={s->skip_taskbar,atom(s,"_NET_WM_STATE_MAXIMIZED_VERT"),atom(s,"_NET_WM_STATE_MAXIMIZED_HORZ")};
     set_atoms(s,s->win,s->net_state,state,3);
     set_atoms(s,s->top,s->net_type,&s->dock_type,1);set_atoms(s,s->bottom,s->net_type,&s->dock_type,1);
-    XWMHints hints={0};hints.flags=InputHint;hints.input=False;XSetWMHints(s->d,s->top,&hints);XSetWMHints(s->d,s->bottom,&hints);
+    XWMHints hints={0};hints.flags=InputHint;hints.input=True;XSetWMHints(s->d,s->win,&hints);hints.input=False;XSetWMHints(s->d,s->top,&hints);XSetWMHints(s->d,s->bottom,&hints);
     XSelectInput(s->d,s->root,PropertyChangeMask|StructureNotifyMask);
     XMoveWindow(s->d,s->win,0,panel_mode?0:64);
     if(!ku_open(&s->ui,s->d,s->win,DefaultVisual(s->d,sc),DefaultColormap(s->d,sc)))return 0;
@@ -1194,7 +1194,7 @@ static int setup(Shell *s){
     if(getenv("KAARNE_HARDWARE_KEYS"))for(KeySym sym=XK_F9;sym<=XK_F11;sym++)for(unsigned j=0;j<sizeof mods/sizeof mods[0];j++){
         KeyCode code=XKeysymToKeycode(s->d,sym);if(code)XGrabKey(s->d,code,mods[j]&~Mod4Mask,s->root,False,GrabModeAsync,GrabModeAsync);
     }
-    geometry(s);XMapWindow(s->d,s->win);s->visible=1;return 1;
+    geometry(s);XMapWindow(s->d,s->win);wm_request(s,s->win,s->active,2,CurrentTime,0);XFlush(s->d);s->visible=1;return 1;
 }
 static void event(Shell *s,XEvent *e){
     if(XFilterEvent(e,None))return;

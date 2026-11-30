@@ -145,7 +145,7 @@ static void icon_store(Shell *s,const char *id,const unsigned char *p){
 void job_cancel(Shell *s){
     Job *j=&s->job;
     if(j->fd>=0)close(j->fd);
-    if(j->pid>0&&!j->reaped){kill(j->pid,SIGKILL);while(waitpid(j->pid,NULL,0)<0&&errno==EINTR){}}
+    if(j->pid>0&&!j->reaped)kill(j->pid,SIGKILL);
     for(int i=0;i<j->count;i++)free(j->ids[i]);
     free(j->data);*j=(Job){.fd=-1};
 }

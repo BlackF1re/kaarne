@@ -30,15 +30,14 @@ jobs:
           - {arch: ppc64el, triplet: powerpc64le-linux-gnu, compiler: gcc-powerpc64le-linux-gnu, ar: powerpc64le-linux-gnu-ar, strip: powerpc64le-linux-gnu-strip}
           - {arch: s390x, triplet: s390x-linux-gnu, compiler: gcc-s390x-linux-gnu, ar: s390x-linux-gnu-ar, strip: s390x-linux-gnu-strip}
     env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 200M
       CCACHE_COMPILERCHECK: content
-      CCACHE_BASEDIR: ${{ github.workspace }}
       CCACHE_NOHASHDIR: 'true'
     steps:
       - uses: actions/checkout@v4
-      - name: Compiler cache
-        uses: actions/cache@v4
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v4
         with:
           path: .ccache
           key: trixie-ccache-v3-${{ matrix.arch }}-${{ hashFiles('src/**', 'include/**', 'Makefile', 'tests/**') }}
@@ -66,11 +65,18 @@ jobs:
           if [ "$arch" = i386 ]; then libdir=i386-linux-gnu; fi
           export PKG_CONFIG_LIBDIR="/usr/lib/$libdir/pkgconfig:/usr/share/pkgconfig"
           export CC="ccache $cc" AR='${{ matrix.ar }}'
+          export CCACHE_DIR="$PWD/.ccache" CCACHE_BASEDIR="$PWD"
           ccache --zero-stats
           make -j"$(nproc)" all test-binaries
           ccache --show-stats
           size build/kaarne build/desktop
           sh scripts/package.sh "$arch" '${{ matrix.strip }}'
+      - name: Save compiler cache
+        if: steps.compiler-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
       - name: ARM execution checks
         if: matrix.arch == 'armhf' || matrix.arch == 'arm64'
         shell: bash

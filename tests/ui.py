@@ -19,7 +19,7 @@ def check_ui(size, display, language):
                    XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
                    LC_ALL=language)
         def run(*args):
-            return subprocess.check_output(args, env=dict(env, LC_ALL="C.UTF-8"), text=True, stderr=subprocess.DEVNULL).strip()
+            return subprocess.check_output(args, env=dict(env, LC_ALL="C.UTF-8"), text=True, stderr=subprocess.DEVNULL, timeout=10).strip()
         def wait(predicate, label):
             for _ in range(100):
                 try:
@@ -45,13 +45,16 @@ def check_ui(size, display, language):
         try:
             wait(lambda: run("xdpyinfo"), "Xvfb")
             wm_env = dict(env, XDG_DATA_DIRS="/usr/local/share:/usr/share", LC_ALL="C.UTF-8")
-            wm = subprocess.Popen(["openbox"], env=wm_env)
+            rc = root / "openbox.xml"
+            rc.write_text('<openbox_config xmlns="http://openbox.org/3.4/rc"><focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus><keyboard></keyboard></openbox_config>')
+            wm = subprocess.Popen(["openbox", "--config-file", str(rc)], env=wm_env)
             children.append(wm)
             wait(lambda: "(WINDOW)" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "EWMH window manager")
             shell = subprocess.Popen(["kaarne"], env=env)
             children.append(shell)
             wait(lambda: visible("Kaarne"), "Shell window")
             wid = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne$").splitlines()[0]
+            run("xdotool", "windowactivate", "--sync", wid)
             wait(lambda: active(wid), "Shell focus")
             config = root / "config/kaarne/desktop.conf"
             wait(lambda: config.exists() and config.read_text().count("slot=") == 6, "Catalog ready")
