@@ -81,6 +81,7 @@ install: all
 	install -d $(DESTDIR)$(PREFIX)/bin
 	ln -sf ../libexec/kaarne/auth_kaarne $(DESTDIR)$(PREFIX)/bin/kaarne-lock-settings
 	install -Dm755 data/lock $(DESTDIR)$(PREFIX)/bin/kaarne-lock
+	install -Dm755 data/session-event $(DESTDIR)$(PREFIX)/bin/kaarne-session-event
 	install -Dm644 assets/kaarne.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/kaarne.png
 	install -Dm644 data/kaarne.desktop $(DESTDIR)$(PREFIX)/share/xsessions/kaarne.desktop
 	install -Dm755 data/kaarne-session $(DESTDIR)$(PREFIX)/bin/kaarne-session

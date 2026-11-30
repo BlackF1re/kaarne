@@ -36,6 +36,7 @@ esac
 cold=0
 if [ "${1:-}" = --cold ]; then cold=1; shift; fi
 config=${XDG_CONFIG_HOME:-${HOME:?}/.config}/kaarne/lock.conf
+if [ -f "${config%/*}/touch-lock-enabled" ]; then export KAARNE_TOUCH_LOCK=1; fi
 if [ -n "$state" ]; then
     exec 9>"$state/guard"
     flock -n 9 || exit 1

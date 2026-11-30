@@ -1,0 +1,26 @@
+#!/bin/sh
+# Generic, unprivileged desktop lifecycle hook.
+set -eu
+config=${XDG_CONFIG_HOME:-${HOME:?}/.config}/kaarne
+# Explicit opt-in until the authentication integration is qualified.
+enabled() {
+    [ "${KAARNE_SESSION_LOCK:-0}" = 1 ] ||
+    { [ -f "$config/touch-lock-enabled" ] && [ -s "$config/lock.conf" ]; }
+}
+case "${1:-}" in
+    startup)
+        if enabled && { [ "${KAARNE_LOCK_ON_START:-0}" = 1 ] || [ -f "$config/lock-on-start" ]; }; then
+            exec kaarne-lock --cold
+        fi ;;
+    toggle)
+        enabled || exit 1
+        kaarne-lock --wake || exec kaarne-lock --request ;;
+    sleep|idle)
+        if enabled; then exec kaarne-lock --request; fi ;;
+    wake)
+        kaarne-lock --wake || : ;;
+    final-frame)
+        shift
+        exec kaarne-poweroff-frame "$@" ;;
+    *) exit 2 ;;
+esac
