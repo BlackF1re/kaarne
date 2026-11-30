@@ -23,6 +23,8 @@ int main(int argc,char **argv){
     Window win=(Window)v;
     XSelectInput(d,win,ExposureMask|StructureNotifyMask);
     XMapRaised(d,win);draw(d,win);
+    /* Complete server-side drawing before acknowledging a sleep barrier. */
+    XSync(d,False);
     const char *ready=getenv("KAARNE_SAVER_READY");
     if(ready){FILE *f=fopen(ready,"w");if(f)fclose(f);}
     for(;;){XEvent e;XNextEvent(d,&e);if(e.type==DestroyNotify)break;if(e.type==Expose||e.type==ConfigureNotify)draw(d,win);}

@@ -59,8 +59,8 @@ if [ "$cold" = 0 ] && [ "${KAARNE_LOCK_BACKGROUND:-blur}" = blur ]; then
         export KAARNE_LOCK_BACKDROP="$work/filtered.pgm"
     fi
 fi
-# Disable composite obscuring for the custom touch saver on non-composited X11.
-# XSecureLock still owns all grabs and authentication.
+# Preserve upstream XSecureLock composite protections. The hardware X server
+# may omit Composite; XSecureLock still owns all grabs and authentication.
 export XSECURELOCK_GLOBAL_SAVER=/usr/libexec/kaarne/saver_kaarne
 export XSECURELOCK_BACKGROUND_COLOR=white
 export XSECURELOCK_BLANK_TIMEOUT=-1
