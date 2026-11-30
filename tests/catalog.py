@@ -3,6 +3,8 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import struct
+import zlib
 
 helper = str(pathlib.Path(sys.argv[1]).resolve())
 with tempfile.TemporaryDirectory() as tmp:
@@ -25,16 +27,29 @@ with tempfile.TemporaryDirectory() as tmp:
     icon = user / "icons" / "hicolor"
     (icon / "48x48/apps").mkdir(parents=True)
     (icon / "index.theme").write_text("[Icon Theme]\nName=Test\nDirectories=48x48/apps\n[48x48/apps]\nSize=48\nType=Fixed\n")
-    (icon / "48x48/apps/sample.xpm").write_text('/* XPM */\nstatic char *x[]={"2 2 2 1","a c #000000","b c #ffffff","ab","ba"};\n')
+    # Use a standards-compliant, multiline XPM fixture.
+    xpm = icon / "48x48/apps/sample.xpm"
+    xpm.write_text('/* XPM */\nstatic char *sample[] = {\n"2 2 2 1",\n"a c #000000",\n"b c #ffffff",\n"ab",\n"ba"\n};\n')
+    png = root / "absolute.png"
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
+    png.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">2I5B", 2, 2, 8, 0, 0, 0, 0))
+                    + chunk(b"IDAT", zlib.compress(b"\x00\x00\xff\x00\xff\x00")) + chunk(b"IEND", b""))
+    entry(user, "absolute.desktop", f"Name=Absolute\nExec=/bin/true\nIcon={png}\n")
+    svg = icon / "48x48/apps/vector.svg"
+    svg.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="24" height="48" fill="black"/></svg>')
+    entry(user, "vector.desktop", "Name=Vector\nExec=/bin/true\nIcon=vector\n")
     env = dict(os.environ, XDG_DATA_HOME=str(user), XDG_DATA_DIRS=str(system),
-               XDG_CURRENT_DESKTOP="Kaarne", KAARNE_ICON_THEME="hicolor", LC_ALL="C.UTF-8")
+               XDG_CURRENT_DESKTOP="Kaarne", KAARNE_ICON_THEME="hicolor", KAARNE_DEBUG_ICONS="1", LC_ALL="C.UTF-8")
     out = subprocess.check_output([helper, "catalog"], env=env, text=True)
     rows = {row.split("\t")[0]: row.split("\t")[1] for row in out.splitlines()}
-    assert rows == {"sample.desktop": "User override", "nested-item.desktop": "Nested"}, rows
-    pixels = subprocess.check_output([helper, "icons", "sample.desktop", "missing.desktop"], env=env)
-    assert len(pixels) == 2 * 2305
-    assert pixels[0] == 1 and pixels[2305] == 0
-    assert min(pixels[1:2305]) == 0 and max(pixels[1:2305]) == 15
+    assert rows == {"sample.desktop": "User override", "nested-item.desktop": "Nested", "absolute.desktop": "Absolute", "vector.desktop": "Vector"}, rows
+    pixels = subprocess.check_output([helper, "icons", "sample.desktop", "absolute.desktop", "vector.desktop", "missing.desktop"], env=env)
+    assert len(pixels) == 4 * 2305
+    assert [pixels[i*2305] for i in range(4)] == [1, 1, 1, 0], [pixels[i*2305] for i in range(4)]
+    for i in range(3):
+        image = pixels[i*2305+1:(i+1)*2305]
+        assert min(image) == 0 and max(image) == 15
     subprocess.run([helper, "launch", "sample.desktop"], env=env, check=True)
     assert subprocess.run([helper, "launch", "missing.desktop"], env=env).returncode != 0
 print("XDG discovery, override, visibility, themed icons and launch: OK")

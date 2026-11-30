@@ -52,7 +52,7 @@ jobs:
           apt-get install -y --no-install-recommends make pkg-config ccache gettext binutils '${{ matrix.compiler }}' \
             "libx11-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
           if [ "$arch" != amd64 ]; then apt-get install -y "binutils-${{ matrix.triplet }}"; fi
-          if [ "$arch" = amd64 ]; then apt-get install -y python3 xvfb xauth xdotool x11-utils fonts-dejavu-core locales; fi
+          if [ "$arch" = amd64 ]; then apt-get install -y python3 xvfb xauth xdotool x11-utils fonts-dejavu-core locales librsvg2-common; fi
       - name: Build
         shell: bash
         run: |

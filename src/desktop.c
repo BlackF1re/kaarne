@@ -9,6 +9,7 @@
 #include <stdint.h>
 #include <unistd.h>
 #include <fcntl.h>
+#include <glib/gstdio.h>
 
 #define ICON_SIZE 48
 #define MAX_APPS 4096
@@ -160,10 +161,29 @@ static GdkPixbuf *load_icon(const char *id,const char *theme){
     g_object_unref(a);
     if(!path)return NULL;
     int w=0,h=0;
-    GdkPixbufFormat *format=gdk_pixbuf_get_file_info(path,&w,&h);
+    GStatBuf st;
     GdkPixbuf *p=NULL;
-    if(format&&w>0&&h>0&&(int64_t)w*h<=16000000)
-        p=gdk_pixbuf_new_from_file_at_scale(path,ICON_SIZE,ICON_SIZE,TRUE,NULL);
+    if(g_stat(path,&st)==0&&st.st_size>0&&st.st_size<=8*1024*1024){
+        GdkPixbufFormat *format=gdk_pixbuf_get_file_info(path,&w,&h);
+        /* XPM loaders may not provide size metadata without decoding. */
+        if(!format&&g_str_has_suffix(path,".xpm")){
+            FILE *f=g_fopen(path,"r");
+            if(f){
+                char line[1024];int budget=64;
+                while(budget--&&fgets(line,sizeof line,f)){
+                    char *q=strchr(line,'"');
+                    if(q&&sscanf(q+1,"%d %d",&w,&h)==2)break;
+                }
+                fclose(f);
+            }
+        }
+        if(w>0&&h>0&&(int64_t)w*h<=16000000){
+            GError *error=NULL;
+            p=gdk_pixbuf_new_from_file_at_scale(path,ICON_SIZE,ICON_SIZE,TRUE,&error);
+            if(error){if(getenv("KAARNE_DEBUG_ICONS"))fprintf(stderr,"%s: %s\n",path,error->message);g_error_free(error);}
+        }
+        if(!p&&getenv("KAARNE_DEBUG_ICONS"))fprintf(stderr,"Icon unavailable: %s (%d x %d)\n",path,w,h);
+    }
     g_free(path);return p;
 }
 static int icons(int argc,char **argv){
