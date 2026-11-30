@@ -38,7 +38,7 @@ typedef struct {
     XftDraw *draw;
     XftColor colors[KU_COLOR_COUNT];
     XftFont *fonts[KU_FONT_COUNT], *fallback[KU_FONT_COUNT];
-    unsigned allocated;
+    unsigned allocated; int font_percent;
     KuRect clip;
     bool clipped;
 } KuCanvas;
@@ -47,6 +47,7 @@ typedef struct {
 bool ku_open(KuCanvas *, Display *, Drawable, Visual *, Colormap);
 void ku_close(KuCanvas *);
 void ku_target(KuCanvas *, Drawable);
+void ku_font_scale(KuCanvas *, int percent);
 void ku_clip(KuCanvas *, KuRect);
 void ku_unclip(KuCanvas *);
 void ku_clear(KuCanvas *, KuRect);

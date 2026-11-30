@@ -20,15 +20,29 @@
 #endif
 #define JOB_LIMIT (8u*1024u*1024u)
 
+static unsigned hash_id(const char *id){
+    unsigned h=2166136261u;for(;*id;id++)h=(h^(unsigned char)*id)*16777619u;return h&(INDEX_LIMIT-1);
+}
 int app_find(Shell *s,const char *id){
-    for(int i=0;i<s->app_count;i++)if(!strcmp(s->apps[i].id,id))return i;
+    if(!id)return -1;
+    unsigned n=hash_id(id);
+    for(unsigned k=0;k<INDEX_LIMIT;k++,n=(n+1)&(INDEX_LIMIT-1)){
+        int i=s->app_index[n]-1;
+        if(i<0)return -1;
+        if(!strcmp(s->apps[i].id,id))return i;
+    }
     return -1;
+}
+static void index_add(Shell *s,int i){
+    unsigned n=hash_id(s->apps[i].id);
+    while(s->app_index[n])n=(n+1)&(INDEX_LIMIT-1);
+    s->app_index[n]=i+1;
 }
 void catalog_free(Shell *s){
     for(int i=0;i<s->app_count;i++){
         free(s->apps[i].id);free(s->apps[i].name);free(s->apps[i].categories);free(s->apps[i].detail);
     }
-    s->app_count=0;
+    s->app_count=0;memset(s->app_index,0,sizeof s->app_index);
 }
 static int cmp(const void *a,const void *b){
     const App *x=a,*y=b;int n=strcoll(x->name,y->name);return n?n:strcmp(x->id,y->id);
@@ -40,13 +54,13 @@ static void parse_catalog(Shell *s,char *data){
         char *f[4]={line};int n=1;
         for(char *p=line;*p&&n<4;p++)if(*p=='\t'){*p=0;f[n++]=p+1;}
         if(n!=4||!*f[0]||!*f[1]||app_find(s,f[0])>=0)continue;
-        App a={strdup(f[0]),strdup(f[1]),strdup(f[2]),strdup(f[3])};
+        App a={.id=strdup(f[0]),.name=strdup(f[1]),.categories=strdup(f[2]),.detail=strdup(f[3]),.slot=-1};
         if(!a.id||!a.name||!a.categories||!a.detail){free(a.id);free(a.name);free(a.categories);free(a.detail);break;}
-        s->apps[s->app_count++]=a;
+        s->apps[s->app_count]=a;index_add(s,s->app_count++);
     }
     qsort(s->apps,(size_t)s->app_count,sizeof(App),cmp);
+    memset(s->app_index,0,sizeof s->app_index);for(int i=0;i<s->app_count;i++)index_add(s,i);
     slots_reconcile(s);
-    for(int i=0;i<ICON_CACHE;i++){free(s->icons[i].id);s->icons[i]=(Icon){0};}
 }
 static uint64_t now_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+(uint64_t)t.tv_nsec/1000000;}
 static int start(Shell *s,int kind,char **args){
@@ -103,6 +117,14 @@ int job_wait_ms(Shell *s){
 void job_timeout(Shell *s){
     if(s->job.fd>=0&&job_wait_ms(s)==0){job_cancel(s);snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;}
 }
+int request_details(Shell *s,int i){
+    if(i<0||i>=s->app_count)return 0;
+    char *args[]={KAARNE_HELPER,"details",s->apps[i].id,NULL};return start(s,5,args);
+}
+int save_shortcut(Shell *s,const char *id){
+    char *args[]={KAARNE_HELPER,"shortcut",(char *)id,s->form_name,s->form_exec,s->form_path,s->form_icon,s->form_terminal?"true":"false",NULL};
+    return start(s,6,args);
+}
 int launch_app(Shell *s,int i){
     if(i<0||i>=s->app_count)return 0;
     char *args[]={KAARNE_HELPER,"launch",s->apps[i].id,NULL};
@@ -147,7 +169,12 @@ void job_read(Shell *s){
     if(ok&&j->kind==1){char empty[1]={0};ku_cancel(&s->input);parse_catalog(s,j->data?j->data:empty);}
     else if(ok&&j->kind==2&&j->len==(size_t)j->count*(1+ICON_SIZE*ICON_SIZE)){
         for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],(unsigned char *)j->data+i*(1+ICON_SIZE*ICON_SIZE));
-    }else if(j->kind==4&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
+    }else if(ok&&j->kind==5&&j->data){
+        char *fields[5]={j->data};int n=1;for(char *p=j->data;*p&&n<5;p++)if(*p=='\t'){*p=0;fields[n++]=p+1;}
+        if(n==5){snprintf(s->form_name,sizeof s->form_name,"%s",fields[0]);snprintf(s->form_exec,sizeof s->form_exec,"%s",fields[1]);snprintf(s->form_path,sizeof s->form_path,"%s",fields[2]);snprintf(s->form_icon,sizeof s->form_icon,"%s",fields[3]);s->form_terminal=atoi(fields[4])!=0;s->form_ready=1;}
+    }else if(ok&&j->kind==6){s->need_catalog=1;s->form_ready=2;}
+    else if(!ok&&(j->kind==5||j->kind==6)){s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Shortcut operation failed"));}
+    else if(j->kind==4&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     else if(j->kind==3&&!ok)snprintf(s->message,sizeof s->message,"%s",_("Application launch failed"));
     else if(!ok&&j->kind==1)snprintf(s->message,sizeof s->message,"%s",_("Application catalog unavailable"));
     else if(!ok&&j->kind==2){unsigned char empty[1+ICON_SIZE*ICON_SIZE]={0};for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],empty);}

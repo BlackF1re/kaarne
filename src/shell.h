@@ -10,12 +10,16 @@
 #define ICON_SIZE 48
 #define ICON_CACHE 64
 #define TARGET_LIMIT 256
-typedef struct {char *id,*name,*categories,*detail;} App;
-typedef struct {char *id;int state;} Slot;
+#define INDEX_LIMIT 8192
+#define PAGE_LIMIT 4096
+#define FOLDER_LIMIT 64
+typedef struct {char *id,*name,*categories,*detail;int slot;} App;
+typedef struct {char *id;int state,folder;} Slot;
+/* 0: home, 1: suppressed, 2: hidden, 3: folder member, 4: folder tile. */
 typedef struct {char *id;unsigned char data[ICON_SIZE*ICON_SIZE];int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
-    QUICK, POWER, STATUS } View;
+    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;} Target;
 typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count; uint64_t deadline; } Job;
 typedef struct {
@@ -23,9 +27,13 @@ typedef struct {
     Atom wm_delete,utf8,active,clients,name,net_state,skip_taskbar,net_type,desktop_type,dock_type,close,wm_protocols;
     int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
     int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
-    int battery,light,wifi;int dirty,need_catalog,watch,quick,confirm; KuRect damage;
+    int panel_position,panel_keys,font_percent;
+    int battery,light,wifi,wifi_enabled;int dirty,need_catalog,watch,quick,confirm; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;
-    App apps[APP_LIMIT];Slot slots[SLOT_LIMIT];Icon icons[ICON_CACHE];
+    App apps[APP_LIMIT];int app_index[INDEX_LIMIT];Slot slots[SLOT_LIMIT];Icon icons[ICON_CACHE];
+    char *page_names[PAGE_LIMIT],*folder_names[FOLDER_LIMIT];
+    char form_name[160],form_exec[768],form_path[512],form_icon[512];
+    int form_terminal,form_field,form_ready;KuEdit form_edit;
     Window windows[256];Target targets[TARGET_LIMIT];int target_count;
     KuInput input;KuEdit edit;char query[256];char message[256];char config[4096];
     Job job;
@@ -42,6 +50,13 @@ void config_save(Shell *);
 void slots_reconcile(Shell *);
 int launch_app(Shell *,int);
 int run_command(Shell *,const char *,const char *,const char *);
+int request_details(Shell *,int);
+int save_shortcut(Shell *,const char *);
+int slot_empty(const Slot *);
+void slots_index(Shell *);
+int slot_allocate(Shell *);
+int page_remove(Shell *,int,int);
+void page_swap(Shell *,int,int,int);
 void job_timeout(Shell *);
 int job_wait_ms(Shell *);
 Icon *icon_get(Shell *,const char *);

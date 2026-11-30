@@ -246,10 +246,46 @@ static int icons(int argc,char **argv){
     }
     g_ptr_array_free(roots,TRUE);g_free(configured);return 0;
 }
+static int details(const char *id){
+    GDesktopAppInfo *a=g_desktop_app_info_new(id);if(!a)return 1;
+    const char *keys[]={"Exec","Path","Icon"};
+    field(g_app_info_get_display_name(G_APP_INFO(a)));
+    for(unsigned i=0;i<G_N_ELEMENTS(keys);i++){
+        char *v=g_desktop_app_info_get_string(a,keys[i]);putchar('\t');field(v);g_free(v);
+    }
+    printf("\t%d",g_desktop_app_info_get_boolean(a,"Terminal"));
+    g_object_unref(a);return ferror(stdout)?1:0;
+}
+static int shortcut(char **v){
+    const char *id=v[0];
+    if(!g_str_has_prefix(id,"kaarne-custom-")||!g_str_has_suffix(id,".desktop")||strchr(id,'/')||strchr(id,'\\')||
+       !*v[1]||!*v[2]||(strcmp(v[5],"true")&&strcmp(v[5],"false")))return 2;
+    GKeyFile *key=g_key_file_new();
+    g_key_file_set_string(key,"Desktop Entry","Type","Application");
+    g_key_file_set_string(key,"Desktop Entry","Name",v[1]);
+    g_key_file_set_string(key,"Desktop Entry","Exec",v[2]);
+    if(*v[3])g_key_file_set_string(key,"Desktop Entry","Path",v[3]);
+    if(*v[4])g_key_file_set_string(key,"Desktop Entry","Icon",v[4]);
+    g_key_file_set_boolean(key,"Desktop Entry","Terminal",!strcmp(v[5],"true"));
+    g_key_file_set_string(key,"Desktop Entry","Categories","Utility;");
+    GDesktopAppInfo *entry=g_desktop_app_info_new_from_keyfile(key);
+    int ok=0;
+    if(entry){
+        char *dir=g_build_filename(g_get_user_data_dir(),"applications",NULL);
+        char *file=g_build_filename(dir,id,NULL);
+        gsize n;char *contents=g_key_file_to_data(key,&n,NULL);
+        if(g_mkdir_with_parents(dir,0700)==0&&contents)
+            ok=g_file_set_contents_full(file,contents,(gssize)n,G_FILE_SET_CONTENTS_CONSISTENT|G_FILE_SET_CONTENTS_DURABLE,0600,NULL);
+        g_free(contents);g_free(file);g_free(dir);g_object_unref(entry);
+    }
+    g_key_file_unref(key);return ok?0:1;
+}
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");
     if(argc==2&&!strcmp(argv[1],"catalog"))return catalog();
     if(argc==3&&!strcmp(argv[1],"launch"))return launch(argv[2]);
+    if(argc==3&&!strcmp(argv[1],"details"))return details(argv[2]);
+    if(argc==8&&!strcmp(argv[1],"shortcut"))return shortcut(argv+2);
     if(argc>=2&&!strcmp(argv[1],"icons"))return icons(argc-2,argv+2);
     if(argc==3&&!strcmp(argv[1],"open")){
         char *uri=g_filename_to_uri(argv[2],NULL,NULL);

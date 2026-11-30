@@ -17,7 +17,7 @@ static XftFont *font_open(KuCanvas *c,const char *family,int size,bool bold) {
 
 bool ku_open(KuCanvas *c,Display *d,Drawable target,Visual *v,Colormap map) {
     if(!c||!d||!target||!v)return false;
-    *c=(KuCanvas){.display=d,.drawable=target,.visual=v,.colormap=map};
+    *c=(KuCanvas){.display=d,.drawable=target,.visual=v,.colormap=map,.font_percent=100};
     c->gc=XCreateGC(d,target,0,NULL);
     c->draw=XftDrawCreate(d,target,v,map);
     if(!c->gc||!c->draw)goto fail;
@@ -27,11 +27,8 @@ bool ku_open(KuCanvas *c,Display *d,Drawable target,Visual *v,Colormap map) {
         if(!XftColorAllocValue(d,v,map,&color,&c->colors[i]))goto fail;
         c->allocated++;
     }
-    for(unsigned i=0;i<KU_FONT_COUNT;i++){
-        c->fonts[i]=font_open(c,"Roboto",sizes[i],i==KU_TITLE);
-        c->fallback[i]=font_open(c,"DejaVu Sans",sizes[i],i==KU_TITLE);
-        if(!c->fonts[i]&&!c->fallback[i])goto fail;
-    }
+    c->fonts[KU_BODY]=font_open(c,"Roboto",sizes[KU_BODY],false);
+    if(!c->fonts[KU_BODY])goto fail;
     return true;
 fail:
     ku_close(c);return false;
@@ -113,13 +110,27 @@ static size_t decode(const unsigned char *s,size_t n,FcChar32 *cp){
        v>0x10ffff||(v>=0xd800&&v<=0xdfff))return 1;
     *cp=v;return k;
 }
+void ku_font_scale(KuCanvas *c,int percent){
+    if(!c||percent<85||percent>120||percent==c->font_percent)return;
+    for(int i=0;i<KU_FONT_COUNT;i++){
+        if(c->fonts[i])XftFontClose(c->display,c->fonts[i]);
+        if(c->fallback[i])XftFontClose(c->display,c->fallback[i]);
+        c->fonts[i]=c->fallback[i]=NULL;
+    }
+    c->font_percent=percent;
+}
 static XftFont *pick(KuCanvas *c,KuFont f,FcChar32 cp){
-    XftFont *a=c->fonts[f],*b=c->fallback[f];
+    int size=(sizes[f]*c->font_percent+50)/100;
+    if(!c->fonts[f])c->fonts[f]=font_open(c,"Roboto",size,f==KU_TITLE);
+    XftFont *a=c->fonts[f];
     if(a&&XftCharExists(c->display,a,cp))return a;
+    if(!c->fallback[f])c->fallback[f]=font_open(c,"DejaVu Sans",size,f==KU_TITLE);
+    XftFont *b=c->fallback[f];
     if(b&&XftCharExists(c->display,b,cp))return b;
     return a?a:b;
 }
 static int advance(KuCanvas *c,XftFont *f,FcChar32 cp){
+    if(!f)return 0;
     XGlyphInfo ext;
     XftTextExtents32(c->display,f,&cp,1,&ext);return ext.xOff;
 }
@@ -138,13 +149,14 @@ static void flush(KuCanvas *c,KuColor col,GlyphBatch *b){
     b->count=0;
 }
 static void glyph(KuCanvas *c,KuFont f,KuColor col,FcChar32 cp,int *x,int baseline,GlyphBatch *b){
-    XftFont *font=pick(c,f,cp);
+    XftFont *font=pick(c,f,cp);if(!font)return;
     if(b->count==64)flush(c,col,b);
     b->spec[b->count++]=(XftCharFontSpec){.font=font,.ucs4=cp,.x=(short)*x,.y=(short)baseline};
     *x+=advance(c,font,cp);
 }
 static int baseline(KuCanvas *c,KuFont f,KuRect r){
-    XftFont *font=c->fonts[f]?c->fonts[f]:c->fallback[f];
+    XftFont *font=pick(c,f,'M');
+    if(!font)return r.y+r.h/2;
     return r.y+(r.h-font->ascent-font->descent)/2+font->ascent;
 }
 static void restore_clip(KuCanvas *c,bool clipped,KuRect old){
