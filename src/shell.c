@@ -50,6 +50,8 @@ static unsigned long tab_press_time;
 static KuRect tab_rects[256];
 static Window tab_windows[256];
 static int tab_count,tab_offset;
+static KuRect tab_more;
+static bool tab_more_pressed,logout_requested;
 static void draw_tabs(Shell *);
 static Atom lifecycle_atom,physical_button,display_request,keyboard_request;
 static KaButtons physical_keys;
@@ -66,6 +68,9 @@ static int battery_fd=-1;
 static Window create_window(Shell *,int,int,int);
 static int overlay_h, overlay_y, root_w, root_h;
 static int active_surface, pending_power;
+static Target pressed_target;
+static Window pressed_window;
+static unsigned pressed_button;
 static struct { KuRangeDrag drag; Target target; Window window; int value,maximum; } slider;
 static void slider_cancel(Shell *s){if(slider.drag.active){slider.drag.active=false;ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}
 static int slider_value(Window w,int action,int fallback){return slider.drag.active&&slider.window==w&&slider.target.action==action?slider.value:fallback;}
@@ -624,8 +629,8 @@ static void windows(Shell *s){
         int index=s->app_page*per+i;Window win=s->windows[index];
         char title[512],app[128];title_for(s,win,title,sizeof title,app,sizeof app);
         KuRect r={24,88+i*88,s->w-48-80,80};
-        ku_row(&s->ui,r,app,title,flags(s)|(win==current?KU_SELECTED:0));target(s,r,WINDOW,index);
-        icon_button(s,(KuRect){s->w-88,r.y+8,64,64},KU_CLOSE,CLOSE_WINDOW,index);
+        ku_row(&s->ui,r,app,title,flags(s)|(win==current?KU_SELECTED:0));target(s,r,WINDOW,(int)(uint32_t)win);
+        icon_button(s,(KuRect){s->w-88,r.y+8,64,64},KU_CLOSE,CLOSE_WINDOW,(int)(uint32_t)win);
     }
     if(!s->window_count)ku_text(&s->ui,(KuRect){24,96,s->w-48,96},KU_BODY,KU_MUTED,_("No open windows"),true);
     pagination(s,s->body_h-68,s->app_page,pages);
@@ -1024,7 +1029,8 @@ static void desktop_settings(Shell *s){
 static void pages(Shell *s){
     int y=heading(s,_("Pages"),1),per=max(1,(s->body_h-y-216)/72),count=page_count(s);
     selected_page=clamp(selected_page,0,count-1);
-    int start=clamp(s->app_page,0,max(0,(count-1)/per))*per;
+    s->app_page=clamp(s->app_page,0,max(0,(count-1)/per));
+    int start=s->app_page*per;
     for(int i=0;i<per&&start+i<count;i++){
         int n=start+i;char name[160];
         if(page_name(s,n))snprintf(name,sizeof name,"%s",page_name(s,n));else snprintf(name,sizeof name,_("Page %d"),n+1);
@@ -1040,13 +1046,16 @@ static void pages(Shell *s){
 }
 static void categories_view(Shell *s){
     int y=heading(s,_("Categories"),1),per=max(1,(s->body_h-y-140)/64),n=(int)(sizeof categories/sizeof categories[0]);
-    int start=clamp(s->app_page,0,(n-1)/per)*per;
+    s->app_page=clamp(s->app_page,0,(n-1)/per);
+    int start=s->app_page*per;
     for(int i=0;i<per&&start+i<n;i++)row(s,(KuRect){24,y+i*64,s->w-48,64},category_name(start+i),NULL,CATEGORY,start+i);
     pagination(s,s->body_h-140,s->app_page,max(1,(n+per-1)/per));
     button(s,(KuRect){24,s->body_h-68,s->w-48,64},_("Hidden applications"),KU_SECONDARY_BUTTON,GO,HIDDEN);
 }
 static void hidden_view(Shell *s){
     int y=heading(s,_("Hidden applications"),1),per=max(1,(s->body_h-y-76)/80),n=0;
+    for(int i=0;i<s->app_count;i++)if(hidden(s,s->apps[i].id))n++;
+    s->app_page=clamp(s->app_page,0,max(0,(n-1)/per));n=0;
     for(int i=0;i<s->app_count;i++)if(hidden(s,s->apps[i].id)){
         if(n>=s->app_page*per&&n<(s->app_page+1)*per)
             row(s,(KuRect){24,y+(n%per)*80,s->w-48,72},s->apps[i].name,_("Restore"),RESTORE_APP,i);
@@ -1097,16 +1106,22 @@ static void tabs_settings(Shell *s){
     int y=heading(s,_("Application tabs"),1);
     check(s,(KuRect){24,y,s->w-48,64},_("Show application tabs"),s->tabs_visible,TOGGLE,210);y+=72;
     const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
-    int w=(s->w-56)/2;
-    for(int i=0;i<4;i++)button(s,(KuRect){24+(i%2)*(w+8),y+(i/2)*72,w,64},edges[i],s->tabs_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,220+i);
-    y+=144;char label[64];snprintf(label,sizeof label,_("Panel height: %d px"),s->tabs_height);
+    int cols=s->body_h<580&&s->w>=600?4:2,w=(s->w-48-(cols-1)*8)/cols;
+    for(int i=0;i<4;i++)button(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*72,w,64},edges[i],s->tabs_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,220+i);
+    y+=((4+cols-1)/cols)*72;char label[64];snprintf(label,sizeof label,_("Panel height: %d px"),s->tabs_height);
     text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
     w=(s->w-64)/3;
     for(int i=0;i<3;i++){char v[32];int h=64+i*16;snprintf(v,sizeof v,"%d px",h);button(s,(KuRect){24+i*(w+8),y,w,64},v,s->tabs_height==h?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,230+i);}
     y+=72;snprintf(label,sizeof label,_("Close on hold: %d ms"),s->tabs_hold);
-    text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
-    button(s,(KuRect){24,y,w,64},"−",KU_SECONDARY_BUTTON,TOGGLE,240);
-    button(s,(KuRect){24+2*(w+8),y,w,64},"+",KU_SECONDARY_BUTTON,TOGGLE,241);
+    if(s->body_h-y<108&&s->w>=440){
+        icon_button(s,(KuRect){24,y,64,64},KU_MINUS,TOGGLE,240);
+        ku_text(&s->ui,(KuRect){96,y,s->w-192,64},KU_SECONDARY,KU_INK,label,true);
+        icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,TOGGLE,241);
+    }else{
+        text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
+        icon_button(s,(KuRect){24,y,w,64},KU_MINUS,TOGGLE,240);
+        icon_button(s,(KuRect){24+2*(w+8),y,w,64},KU_PLUS,TOGGLE,241);
+    }
 }
 static void panel_settings(Shell *s){
     int y=heading(s,_("Panels"),1);
@@ -1126,9 +1141,11 @@ static void panel_settings(Shell *s){
         button(s,(KuRect){24+i*(w+8),y,w,64},v,s->panel_height==h?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,100+h);
     }y+=72;
     const char *names[]={_("Home"),_("Applications"),_("Windows"),_("Keyboard")};
+    int keycols=s->body_h-y<144&&s->w>=700?4:2;
+    int keywidth=(s->w-48-(keycols-1)*8)/keycols;
     for(int i=0;i<4;i++){
-        int col=i%2,r=i/2;
-        KuRect q={24+col*(half+8),y+r*72,half,64};
+        int col=i%keycols,r=i/keycols;
+        KuRect q={24+col*(keywidth+8),y+r*72,keywidth,64};
         ku_checkbox(&s->ui,q,names[i],flags(s)|(s->panel_keys&(1<<i)?KU_SELECTED:0));target(s,q,PANEL_KEY,i);
     }
 
@@ -1145,7 +1162,15 @@ static void input_settings(Shell *s){
 static const char *widget_name(int i){switch(i){case 0:return _("Memory");case 1:return _("Storage");case 2:return _("Battery");case 3:return _("Clock");case 4:return _("Frontlight");default:return _("Open windows");}}
 static void widgets(Shell *s){
     int y=heading(s,_("Widgets"),1);
-    for(int i=0;i<6;i++)row(s,(KuRect){24,y+i*72,s->w-48,64},widget_name(i),s->widget_mask&(1<<i)?_("Enabled"):_("Disabled"),WIDGET_CONFIG,i);
+    int cols=s->body_h-y-72<6*72&&s->w>=440?2:1,w=(s->w-48-(cols-1)*8)/cols;
+    int per=max(1,(s->body_h-y-72)/72)*cols;
+    if(per<6)per=max(1,(s->body_h-y-144)/72)*cols;
+    int pages=(6+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=0;i<per&&i+s->app_page*per<6;i++){
+        int n=i+s->app_page*per;
+        row(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*72,w,64},widget_name(n),s->widget_mask&(1<<n)?_("Enabled"):_("Disabled"),WIDGET_CONFIG,n);
+    }
+    if(pages>1)pagination(s,s->body_h-140,s->app_page,pages);
     button(s,(KuRect){24,s->body_h-68,s->w-48,64},_("Refresh values"),KU_SECONDARY_BUTTON,RESCAN,0);
 }
 static void widget_settings(Shell *s){
@@ -1175,11 +1200,21 @@ static void properties(Shell *s){
     text(s,(KuRect){24,y,s->w-48,48},KU_SECONDARY,KU_MUTED,a->detail);y+=56;
     const char *labels[]={_("Launch"),_("Add to folder"),_("Shortcut properties"),_("Show on desktop"),_("Hide from catalog")};
     int actions[]={APP,GO,SHORTCUT_EDIT,ADD_HOME,HIDE_APP};
-    for(int i=0;i<5;i++){button(s,(KuRect){24,y,s->w-48,64},labels[i],i==0?KU_PRIMARY:KU_SECONDARY_BUTTON,actions[i],i==1?FOLDER_CHOOSE:menu_app);y+=72;}
+    int cols=s->body_h-y<360&&s->w>=440?2:1,w=(s->w-48-(cols-1)*8)/cols;
+    int per=max(1,(s->body_h-y)/72)*cols;
+    if(per<5)per=max(1,(s->body_h-y-72)/72)*cols;
+    int pages=(5+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=0;i<per&&i+s->app_page*per<5;i++){
+        int n=i+s->app_page*per;
+        button(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*72,w,64},labels[n],n==0?KU_PRIMARY:KU_SECONDARY_BUTTON,actions[n],n==1?FOLDER_CHOOSE:menu_app);
+    }
+    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 }
 static void folder_view(Shell *s){
     const char *name=current_folder>0&&current_folder<=FOLDER_LIMIT?s->folder_names[current_folder-1]:NULL;
     int y=heading(s,name?name:_("Folder"),1),per=max(1,(s->body_h-y-148)/80),n=0;
+    for(int i=0;i<s->slot_count;i++)if(s->slots[i].state==3&&s->slots[i].folder==current_folder&&app_find(s,s->slots[i].id)>=0)n++;
+    s->app_page=clamp(s->app_page,0,max(0,(n-1)/per));n=0;
     for(int i=0;i<s->slot_count;i++){
         Slot *slot=&s->slots[i];if(slot->state!=3||slot->folder!=current_folder)continue;
         int a=app_find(s,slot->id);if(a<0)continue;
@@ -1198,6 +1233,8 @@ static void folder_view(Shell *s){
 }
 static void choose_folder(Shell *s){
     int y=heading(s,_("Choose folder"),1),per=max(1,(s->body_h-y-148)/72),n=0;
+    for(int i=0;i<FOLDER_LIMIT;i++)if(s->folder_names[i])n++;
+    s->app_page=clamp(s->app_page,0,max(0,(n-1)/per));n=0;
     for(int i=0;i<FOLDER_LIMIT;i++)if(s->folder_names[i]){
         if(n>=s->app_page*per&&n<(s->app_page+1)*per)
             row(s,(KuRect){24,y+(n%per)*72,s->w-48,64},s->folder_names[i],NULL,FOLDER_SELECT,i+1);
@@ -1226,7 +1263,7 @@ static void form_view(Shell *s){
     if(!rename&&!s->form_ready){text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("Loading…"));return;}
     const char *labels[]={_("Name"),_("Command"),_("Working directory"),_("Icon name or path")};
     int begin=keyboard?s->form_field:0,end=keyboard?begin+1:rename?1:4;
-    int columns=!keyboard&&!rename&&s->body_h<700&&s->w>=800?2:1;
+    int columns=!keyboard&&!rename&&s->body_h<700&&s->w>=440?2:1;
     int width=(s->w-48-(columns-1)*8)/columns,top=y;
     for(int i=begin;i<end;i++){
         size_t n;char *value=form_buffer(s,i,&n);(void)n;
@@ -1443,7 +1480,7 @@ static void draw_tabs(Shell *s){
     read_windows(s);
     Window active=active_window(s);int vertical=s->tabs_position>=2;
     int length=vertical?a.height:a.width,thick=vertical?a.width:a.height;
-    int offset=0;tab_count=0;
+    int offset=0;tab_count=0;tab_more=(KuRect){0};
     if(tab_offset>=s->window_count)tab_offset=max(0,s->window_count-1);
     if(s->window_count==0)tab_offset=0;
     int edge=s->tabs_position;
@@ -1457,9 +1494,12 @@ static void draw_tabs(Shell *s){
         int lines=vertical?tab_wrap(&s->ui,label,thick-12,wrapped):1;
         int line_height=28*s->font_percent/100;
         int extent=vertical?max(64,lines*line_height+16):max(72,ku_text_width(&s->ui,KU_SECONDARY,label)+32);
-        if(i+1<s->window_count&&available>64)available-=48;
+        /* Reserve a real, disjoint overflow target on every non-final
+         * page, including the final page when a return to page one is needed. */
+        if(tab_offset>0||i+1<s->window_count)available-=64;
+        if(available<64)break;
+        if(i>tab_offset&&extent>available)break;
         extent=min(extent,available);
-        if(extent<48)break;
         KuRect r=vertical?(KuRect){0,offset,thick,extent}:(KuRect){offset,0,extent,thick};
         bool selected=s->windows[i]==active;
         ku_surface(&s->ui,r,0,selected?KU_PAPER:KU_SURFACE,KU_LINE,2);
@@ -1473,11 +1513,11 @@ static void draw_tabs(Shell *s){
             for(int line=0;line<shown;line++)ku_text(&s->ui,(KuRect){r.x+6,y+line*line_height,r.w-12,line_height},KU_SECONDARY,KU_INK,shown<lines&&line==shown-1?"…":wrapped[line],true);
         }else ku_text(&s->ui,(KuRect){r.x+8,r.y+4,r.w-16,r.h-8},KU_SECONDARY,KU_INK,label,true);
         tab_rects[tab_count]=r;tab_windows[tab_count++]=s->windows[i];offset+=extent;
-        if(offset>=length-48&&i+1<s->window_count)break;
+        if(offset>=length-64&&i+1<s->window_count)break;
     }
     if(tab_offset>0||tab_offset+tab_count<s->window_count){
-        KuRect r=vertical?(KuRect){0,length-48,thick,48}:(KuRect){length-48,0,48,thick};
-        ku_icon(&s->ui,r,vertical?KU_DOWN:KU_RIGHT,KU_INK);
+        tab_more=vertical?(KuRect){0,length-64,thick,64}:(KuRect){length-64,0,64,thick};
+        ku_icon_button(&s->ui,tab_more,tab_offset+tab_count>=s->window_count?(vertical?KU_HOME:KU_LEFT):(vertical?KU_DOWN:KU_RIGHT),0);
     }
 }
 static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
@@ -1501,6 +1541,11 @@ static void quick_draw(Shell *s){
     y+=72;
     button(s,(KuRect){24,y,w-120,64},_("Kaarne settings"),KU_SECONDARY_BUTTON,GO,SETTINGS);
     KuRect power={w-88,y,64,64};ku_round_control(&s->ui,power,0,flags(s));target(s,power,GO,POWER);
+    if(!s->panel_visible){
+        y+=72;int width=(w-64)/3;
+        const char *names[]={_("Home"),_("Applications"),_("Windows")};
+        for(int i=0;i<3;i++)button(s,(KuRect){24+i*(width+8),y,width,64},names[i],KU_SECONDARY_BUTTON,GO,i);
+    }
     if(s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9){
         ku_surface(&s->ui,(KuRect){24,overlay_h-44,w-48,36},8,KU_SURFACE,KU_LINE,1);
         text(s,(KuRect){32,overlay_h-44,w-64,36},KU_META,KU_INK,_("Applying…"));
@@ -1683,8 +1728,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         else snprintf(s->message,sizeof s->message,"%s",_("Application service is busy"));
         break;}
     case APP_MENU:if(arg>=0&&arg<s->app_count){menu_app=arg;snprintf(menu_id,sizeof menu_id,"%s",s->apps[arg].id);go(s,PROPERTIES);}break;
-    case WINDOW:if(arg>=0&&arg<s->window_count)activate(s,s->windows[arg]);break;
-    case CLOSE_WINDOW:if(arg>=0&&arg<s->window_count)close_window(s,s->windows[arg]);break;
+    case WINDOW:case CLOSE_WINDOW:{Window w=(Window)(uint32_t)arg;read_windows(s);for(int i=0;i<s->window_count;i++)if(s->windows[i]==w){if(a==WINDOW)activate(s,w);else close_window(s,w);break;}break;}
     case QUERY:if(arg==-1){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->app_page=0;}else keyboard=1;if(s->ic)XSetICFocus(s->ic);break;
     case MODE:s->list=arg;s->app_page=0;break;
     case CATEGORY:s->category=arg;view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);break;
@@ -1706,7 +1750,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
                 if(s->slots[i].state==4)s->slots[i]=(Slot){0};else if(s->slots[i].state==3){s->slots[i].state=0;s->slots[i].folder=0;}
             }
             free(s->folder_names[current_folder-1]);s->folder_names[current_folder-1]=NULL;slots_index(s);config_save(s);go(s,HOME);
-        }else if(s->confirm==5){s->running=0;}
+        }else if(s->confirm==5){logout_requested=true;s->running=0;}
         s->confirm=0;break;
     case TOGGLE:
         if(arg==CFG_AUTO){s->auto_add=!s->auto_add;slots_reconcile(s);}
@@ -1903,13 +1947,14 @@ static void click(Shell *s,XButtonEvent *e,int press){
     if(modal){if(e->window!=modal)return;which=4;}
     else if(e->window==s->top){if(!press)show_quick(s);return;}
     if(e->window==tabs_dock){
-        if(modal||s->quick)return;
+        if(modal||s->quick||e->button!=Button1)return;
         Window w=None;for(int i=0;i<tab_count;i++)if(ku_contains(tab_rects[i],e->x,e->y)){w=tab_windows[i];break;}
-        if(press){tab_press=w;tab_press_time=monotonic_ms();}
+        if(press){tab_press=w;tab_more_pressed=ku_contains(tab_more,e->x,e->y);tab_press_time=monotonic_ms();}
         else if(w&&w==tab_press){
             if(monotonic_ms()-tab_press_time>=(unsigned long)s->tabs_hold)close_window(s,w);else activate(s,w);
             tab_press=None;
-        }else {if(!w&&!tab_press&&s->window_count){tab_offset=tab_offset+max(1,tab_count)>=s->window_count?0:tab_offset+max(1,tab_count);draw_tabs(s);}tab_press=None;}
+        }else {if(tab_more_pressed&&ku_contains(tab_more,e->x,e->y)&&s->window_count){tab_offset=tab_offset+max(1,tab_count)>=s->window_count?0:tab_offset+max(1,tab_count);draw_tabs(s);}tab_press=None;}
+        if(!press)tab_more_pressed=false;
         return;
     }
     if(e->window==s->bottom){t=panel_targets;n=npanel;which=2;}
@@ -1917,8 +1962,9 @@ static void click(Shell *s,XButtonEvent *e,int press){
     if(!modal&&s->quick&&which!=3){if(!press)show_quick(s);return;}
     if(e->button!=Button1&&e->button!=Button3)return;
     if(press){
-        ku_cancel(&s->input);active_surface=which;
+        ku_cancel(&s->input);active_surface=which;pressed_window=e->window;pressed_button=e->button;pressed_target=(Target){0};
         for(int i=0;i<n;i++)if(ku_contains(t[i].rect,e->x,e->y)){
+            pressed_target=t[i];
             ku_action(&s->input,t[i].id,t[i].rect,t[i].enabled,(KuEvent){KU_PRESS,e->x,e->y});
             if(e->button==Button1&&slider_target(t[i])){
                 slider.target=t[i];slider.window=e->window;slider.maximum=t[i].action==LIGHT?100:35;
@@ -1929,8 +1975,9 @@ static void click(Shell *s,XButtonEvent *e,int press){
                 }
             }break;
         }
-    }else if(which==active_surface){
-        for(int i=0;i<n;i++)if(s->input.capture==t[i].id){
+    }else if(which==active_surface&&e->window==pressed_window&&e->button==pressed_button){
+        for(int i=0;i<n;i++)if(s->input.capture==t[i].id&&t[i].action==pressed_target.action&&t[i].arg==pressed_target.arg&&
+            t[i].rect.x==pressed_target.rect.x&&t[i].rect.y==pressed_target.rect.y&&t[i].rect.w==pressed_target.rect.w&&t[i].rect.h==pressed_target.rect.h){
             int a=t[i].action,arg=t[i].arg;KuRect r=t[i].rect;
             if(ku_action(&s->input,t[i].id,r,t[i].enabled,(KuEvent){KU_RELEASE,e->x,e->y})){
                 if(e->button==Button3&&a==APP)action(s,APP_MENU,arg,r,e->x);else action(s,a,arg,r,e->x);
@@ -2013,6 +2060,7 @@ static void physical_action(void *ctx,const char *a){
     Shell *s=ctx;
     if(session_suspending||s->blank.window||!strcmp(a,"none"))return;
     if(!strcmp(a,"touch-toggle")){request_touch(s);return;}
+    if(modal&&(!strcmp(a,"recent-apps")||!strcmp(a,"desktop-home")||!strcmp(a,"applications")))return;
     if(s->job.kind==10)job_cancel(s);
     /* A foreign keyboard grab (including a locker) must not be bypassed. */
     if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
@@ -2020,7 +2068,7 @@ static void physical_action(void *ctx,const char *a){
     if(!strcmp(a,"keyboard"))spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);
     else if(!strcmp(a,"recent-apps"))go(s,WINDOWS);
     else if(!strcmp(a,"desktop-home"))go(s,HOME);
-    else if(!strcmp(a,"applications"))go(s,APPS);
+    else if(!strcmp(a,"applications")){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->category=0;view_pages[APPS]=0;go(s,APPS);}
     else if(!strcmp(a,"light-toggle")){sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);}
     else if(!strcmp(a,"refresh")){
         XEvent x={0};x.xclient.type=ClientMessage;x.xclient.window=s->root;x.xclient.message_type=display_request;x.xclient.format=32;x.xclient.data.l[0]=1;
@@ -2147,7 +2195,7 @@ static void event(Shell *s,XEvent *e){
         if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
         if(e->xproperty.atom==s->active){Window w=active_window(s);keyboard_focus_policy(s,w);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=tabs_dock&&w!=overlay)last_active=w;}
         if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||e->xproperty.atom==s->name||e->xproperty.atom==XA_WM_NAME)draw_tabs(s);
-        if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||s->view==WINDOWS){if(s->view==WINDOWS){ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}break;
+        if(s->view==WINDOWS&&(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||e->xproperty.atom==s->name||e->xproperty.atom==XA_WM_NAME)){ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}break;
     case ClientMessage:if(e->xclient.message_type==physical_button&&e->xclient.format==32)physical_edge(s,&e->xclient);else if(e->xclient.message_type==lifecycle_atom&&e->xclient.format==32)lifecycle(s,&e->xclient);else if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
     }
 }
@@ -2335,5 +2383,5 @@ int main(int argc,char **argv){
     XFreeColors(s->d,s->ui.colormap,gray,16,0);
     if(s->ic)XDestroyIC(s->ic);
     if(s->im)XCloseIM(s->im);
-    ku_close(&s->ui);XCloseDisplay(s->d);free(s);return 0;
+    ku_close(&s->ui);XCloseDisplay(s->d);free(s);return logout_requested?42:0;
 }

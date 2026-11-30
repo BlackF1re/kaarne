@@ -23,8 +23,11 @@ supervise() (
     while :; do
         started=$(date +%s)
         "$@" & child=$!
-        wait "$child" || :
+        result=0
+        wait "$child" || result=$?
         child=
+        # Explicit logout terminates the session; crashes are supervised.
+        if [ "$1" = kaarne ] && [ "$result" -eq 42 ]; then exit 0; fi
         if [ "$(($(date +%s)-started))" -ge 60 ]; then failures=0; else failures=$((failures+1)); fi
         delay=2
         if [ "$failures" -ge 3 ]; then delay=30; failures=0; fi
