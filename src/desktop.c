@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <glib/gstdio.h>
+#include <sys/stat.h>
 
 #define ICON_SIZE 48
 #define MAX_APPS 4096
@@ -150,6 +151,56 @@ static char *find_icon(const char *name,const char *theme){
     }
     return p;
 }
+typedef struct { gboolean valid; } IconDecode;
+static void prepared(GdkPixbufLoader *loader,int w,int h,gpointer data){
+    IconDecode *state=data;
+    if(w<=0||h<=0||(int64_t)w*h>16000000){
+        state->valid=FALSE;gdk_pixbuf_loader_set_size(loader,1,1);return;
+    }
+    int width=ICON_SIZE,height=ICON_SIZE;
+    if(w>h)height=MAX(1,(int)((int64_t)h*ICON_SIZE/w));
+    else width=MAX(1,(int)((int64_t)w*ICON_SIZE/h));
+    gdk_pixbuf_loader_set_size(loader,width,height);
+}
+static GdkPixbuf *decode_icon(const char *path){
+    GStatBuf st;
+    if(g_stat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<=0||st.st_size>8*1024*1024)return NULL;
+    const char *ext=strrchr(path,'.'),*type=NULL;
+    if(ext){
+        if(!g_ascii_strcasecmp(ext,".png"))type="png";
+        else if(!g_ascii_strcasecmp(ext,".xpm"))type="xpm";
+        else if(!g_ascii_strcasecmp(ext,".svg")||!g_ascii_strcasecmp(ext,".svgz"))type="svg";
+        else if(!g_ascii_strcasecmp(ext,".jpg")||!g_ascii_strcasecmp(ext,".jpeg"))type="jpeg";
+    }
+    GError *error=NULL;
+    GdkPixbufLoader *loader=type?gdk_pixbuf_loader_new_with_type(type,&error):gdk_pixbuf_loader_new();
+    GdkPixbuf *result=NULL;
+    if(!loader)goto done;
+    IconDecode state={TRUE};
+    g_signal_connect(loader,"size-prepared",G_CALLBACK(prepared),&state);
+    FILE *f=g_fopen(path,"rb");gboolean ok=f!=NULL;
+    if(f){
+        unsigned char buffer[8192];size_t n,total=0;
+        while((n=fread(buffer,1,sizeof buffer,f))>0){
+            total+=n;
+            if(total>8*1024*1024||!gdk_pixbuf_loader_write(loader,buffer,n,&error)||!state.valid){ok=FALSE;break;}
+        }
+        if(ferror(f))ok=FALSE;
+        fclose(f);
+    }
+    if(!gdk_pixbuf_loader_close(loader,error?NULL:&error))ok=FALSE;
+    if(ok&&state.valid){
+        GdkPixbuf *p=gdk_pixbuf_loader_get_pixbuf(loader);
+        if(p)result=g_object_ref(p);
+    }
+    g_object_unref(loader);
+done:
+    if(error){
+        if(getenv("KAARNE_DEBUG_ICONS"))fprintf(stderr,"%s: %s\n",path,error->message);
+        g_error_free(error);
+    }
+    return result;
+}
 static GdkPixbuf *load_icon(const char *id,const char *theme){
     GDesktopAppInfo *a=g_desktop_app_info_new(id);if(!a)return NULL;
     GIcon *icon=g_app_info_get_icon(G_APP_INFO(a));char *path=NULL;
@@ -160,30 +211,7 @@ static GdkPixbuf *load_icon(const char *id,const char *theme){
     }
     g_object_unref(a);
     if(!path)return NULL;
-    int w=0,h=0;
-    GStatBuf st;
-    GdkPixbuf *p=NULL;
-    if(g_stat(path,&st)==0&&st.st_size>0&&st.st_size<=8*1024*1024){
-        GdkPixbufFormat *format=gdk_pixbuf_get_file_info(path,&w,&h);
-        /* XPM loaders may not provide size metadata without decoding. */
-        if(!format&&g_str_has_suffix(path,".xpm")){
-            FILE *f=g_fopen(path,"r");
-            if(f){
-                char line[1024];int budget=64;
-                while(budget--&&fgets(line,sizeof line,f)){
-                    char *q=strchr(line,'"');
-                    if(q&&sscanf(q+1,"%d %d",&w,&h)==2)break;
-                }
-                fclose(f);
-            }
-        }
-        if(w>0&&h>0&&(int64_t)w*h<=16000000){
-            GError *error=NULL;
-            p=gdk_pixbuf_new_from_file_at_scale(path,ICON_SIZE,ICON_SIZE,TRUE,&error);
-            if(error){if(getenv("KAARNE_DEBUG_ICONS"))fprintf(stderr,"%s: %s\n",path,error->message);g_error_free(error);}
-        }
-        if(!p&&getenv("KAARNE_DEBUG_ICONS"))fprintf(stderr,"Icon unavailable: %s (%d x %d)\n",path,w,h);
-    }
+    GdkPixbuf *p=decode_icon(path);
     g_free(path);return p;
 }
 static int icons(int argc,char **argv){
