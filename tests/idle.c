@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "../src/idle.h"
+#include "../src/blank.h"
+#include <X11/Xutil.h>
 #include <assert.h>
 #include <stdio.h>
 static void step(Display *d,int base,XSyncCounter counter,KaIdleStage *dim,KaIdleStage *sleep,int value){
@@ -43,7 +45,33 @@ int main(void){
     ka_idle_configure(d,counter,&dim,0);
     step(d,base,counter,&dim,&sleep,200);
     assert(!dim.pending&&!dim.alarm);
-    ka_idle_destroy(d,&dim);ka_idle_destroy(d,&sleep);XSyncDestroyCounter(d,counter);XCloseDisplay(d);
+    ka_idle_destroy(d,&dim);ka_idle_destroy(d,&sleep);XSyncDestroyCounter(d,counter);
+    Display *other=XOpenDisplay(NULL);assert(other);
+    Window root=DefaultRootWindow(d);
+    int w=DisplayWidth(d,DefaultScreen(d)),h=DisplayHeight(d,DefaultScreen(d));
+    KaBlank blank={0};
+    assert(XGrabKeyboard(other,DefaultRootWindow(other),False,GrabModeAsync,GrabModeAsync,CurrentTime)==GrabSuccess);
+    assert(!ka_blank_open(d,root,&blank,w,h)&&!blank.window);
+    XUngrabKeyboard(other,CurrentTime);XSync(other,False);
+    assert(XGrabPointer(other,DefaultRootWindow(other),False,ButtonPressMask,GrabModeAsync,GrabModeAsync,None,None,CurrentTime)==GrabSuccess);
+    assert(!ka_blank_open(d,root,&blank,w,h)&&!blank.window);
+    /* Keyboard grab must have been rolled back when pointer grab failed. */
+    assert(XGrabKeyboard(other,DefaultRootWindow(other),False,GrabModeAsync,GrabModeAsync,CurrentTime)==GrabSuccess);
+    XUngrabKeyboard(other,CurrentTime);XUngrabPointer(other,CurrentTime);XSync(other,False);
+    assert(ka_blank_open(d,root,&blank,w,h)&&blank.window);XSync(d,False);
+    XWindowAttributes a;assert(XGetWindowAttributes(d,blank.window,&a));
+    assert(a.width==w&&a.height==h&&a.map_state==IsViewable);
+    XImage *im=XGetImage(d,root,w/2,h/2,1,1,AllPlanes,ZPixmap);assert(im);
+    assert(XGetPixel(im,0,0)==WhitePixel(d,DefaultScreen(d)));XDestroyImage(im);
+    XEvent event={.type=ButtonPress};assert(ka_blank_input(&blank,&event));
+    event.type=ButtonRelease;assert(ka_blank_input(&blank,&event));
+    ka_blank_close(d,&blank);XSync(d,False);
+    assert(!ka_blank_input(&blank,&event));
+    assert(XGrabKeyboard(other,DefaultRootWindow(other),False,GrabModeAsync,GrabModeAsync,CurrentTime)==GrabSuccess);
+    XUngrabKeyboard(other,CurrentTime);
+    assert(XGrabPointer(other,DefaultRootWindow(other),False,ButtonPressMask,GrabModeAsync,GrabModeAsync,None,None,CurrentTime)==GrabSuccess);
+    XUngrabPointer(other,CurrentTime);XCloseDisplay(other);XCloseDisplay(d);
+    puts("Blank white frame, refusal of foreign grabs and grab rollback: OK");
     puts("Independent idle stages, rearming, stale pending actions and disabled stages: OK");
     return 0;
 }

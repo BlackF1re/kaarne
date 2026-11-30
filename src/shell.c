@@ -1742,8 +1742,12 @@ int main(int argc,char **argv){
                     if(idle_light_command(s,helper,false,"100"))s->idle_dim_active=true;
                 }
             }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_dim)){
-                char pct[16];snprintf(pct,sizeof pct,"%d",s->idle_dim_percent);
-                if(idle_light_command(s,helper,false,pct))s->idle_dim_active=true;
+                /* A mouse movement can reset IDLETIME without dismissing
+                 * the blank. Never turn the light back on under that frame. */
+                if(!s->blank.window){
+                    char pct[16];snprintf(pct,sizeof pct,"%d",s->idle_dim_percent);
+                    if(idle_light_command(s,helper,false,pct))s->idle_dim_active=true;
+                }
             }
         }
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);

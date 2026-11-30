@@ -66,7 +66,19 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["xdotool","mouseup","1"],env=env,check=True)
         wait(lambda:not blank_visible(),"Wake on release")
         wait(lambda:commands()==["light-undim","light-dim 100","light-undim"],"Blank light restored")
+        assert subprocess.run(["xdotool","search","--onlyvisible","--name","^Kaarne Quick Settings$"],env=env,
+                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0,"Wake tap leaked to status panel"
         print("Blank stage and consumed wake tap: OK")
+        shell.terminate();assert shell.wait(timeout=5)==0;shell=None
+        log.unlink()
+        (config/"desktop.conf").write_text("version=1\nidle_minutes=0\nidle_off_minutes=1\n")
+        shell=subprocess.Popen(["kaarne"],env=dict(env,KAARNE_IDLE_POWEROFF_CONTROL="1"))
+        wait(lambda:commands()==["light-undim"],"Shutdown test startup")
+        input_event()
+        wait(lambda:commands()==["light-undim","poweroff-idle"],"Automatic shutdown request",65)
+        time.sleep(2)
+        assert commands()==["light-undim","poweroff-idle"],commands()
+        print("Opt-in idle poweroff requests exactly once, with no real shutdown: OK")
         shell.terminate();assert shell.wait(timeout=5)==0;shell=None
         # Disabling the desktop policy also disables startup restore.
         log.unlink()

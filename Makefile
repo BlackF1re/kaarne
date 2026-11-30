@@ -62,7 +62,7 @@ $(BUILD)/test-render: tests/render.c $(BUILD)/libkaarne-ui.a
 $(BUILD)/test-battery: tests/battery.c src/battery.c src/battery.h src/visual.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc tests/battery.c src/battery.c -o $@
 
-$(BUILD)/test-idle: tests/idle.c src/idle.h | $(BUILD)
+$(BUILD)/test-idle: tests/idle.c src/idle.h src/blank.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/idle.c $(UI_LIBS) -o $@
 
 test-binaries: $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
