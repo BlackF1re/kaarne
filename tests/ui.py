@@ -28,7 +28,16 @@ def check_ui(size, display, language):
                           "light-off) echo 4 > \"$KAARNE_SYSFS_ROOT/class/backlight/test/bl_power\";; "
                           "light-level) echo \"$2\" > \"$KAARNE_SYSFS_ROOT/class/backlight/test/brightness\";; esac\n")
         helper.chmod(0o755)
+        tether = root / "tether"
+        tether_log = root / "tether.log"
+        tether_state = root / "tether.state"
+        tether_state.write_text("off\n")
+        tether.write_text("#!/bin/sh\nset -eu\nprintf '%s\\n' \"$1\" >> \"$KAARNE_TETHER_LOG\"\n"
+                          "case \"$1\" in status) cat \"$KAARNE_TETHER_STATE\";; "
+                          "on|off) echo \"$1\" > \"$KAARNE_TETHER_STATE\"; echo pending;; *) exit 2;; esac\n")
+        tether.chmod(0o755)
         env = dict(os.environ, DISPLAY=display, XDG_DATA_HOME=str(root / "data"),
+                   KAARNE_TETHER_COMMAND=str(tether), KAARNE_TETHER_LOG=str(tether_log), KAARNE_TETHER_STATE=str(tether_state),
                    KAARNE_SYSFS_ROOT=str(root / "sys"), KAARNE_PLATFORM=str(helper), KAARNE_TEST_LOG=str(log),
                    XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
                    LC_ALL=language)
@@ -112,6 +121,30 @@ def check_ui(size, display, language):
             time.sleep(.4)
             key("Escape")
             wait(lambda: not subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$"], env=env, stdout=subprocess.DEVNULL).returncode == 0, "Quick settings closed")
+            # Open the generic Network page using the settings layout rules.
+            key("Menu")
+            x0, y0, w0, h0 = geometry(wid)
+            cols = 2 if h0 < 780 and w0 >= 800 else 1
+            per = max(1, (h0-88)//72)*cols
+            if per < 10:
+                per = max(1, (h0-88-72)//72)*cols
+            assert per >= 8
+            shown = min(per, 10)
+            rows = (shown+cols-1)//cols
+            step = max(72, min(88, (h0-88-(72 if per < 10 else 0))//rows))
+            cw = (w0-48-(cols-1)*8)//cols
+            run("xdotool", "mousemove", str(x0+24+(7%cols)*(cw+8)+cw//2),
+                str(y0+88+(7//cols)*step+32), "click", "1")
+            wait(lambda: tether_log.exists() and "status" in tether_log.read_text(), "Tether capability query")
+            time.sleep(.3)
+            capture("network-settings")
+            # No Wi-Fi sysfs fixture is provided, so the USB switch follows
+            # the heading and two text rows at y=176.
+            run("xdotool", "mousemove", str(x0+w0-60), str(y0+200), "click", "1")
+            wait(lambda: tether_state.read_text().strip()=="on", "Tether requested")
+            wait(lambda: tether_log.read_text().splitlines().count("status")>=2, "Confirmed tether recheck")
+            capture("network-tether-on")
+            key("Escape")
             terminal = subprocess.Popen(["xterm", "-title", "Kaarne Test Window"], env=env)
             children.append(terminal)
             wait(lambda: visible("Kaarne Test Window"), "External application")

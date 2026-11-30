@@ -605,3 +605,9 @@ msgstr "USB-модем"
 
 msgid "Share network over USB"
 msgstr "Раздавать сеть по USB"
+
+msgid "Wireless link up"
+msgstr "Беспроводное соединение активно"
+
+msgid "Wireless link down"
+msgstr "Беспроводное соединение неактивно"

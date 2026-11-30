@@ -58,6 +58,8 @@ static KuRect clock_widget;
 static Window last_active, watched_active;
 static int fullscreen_active;
 static int custom_platform;
+static bool tether_refresh;
+static unsigned long tether_retry_at,tether_retry_until;
 static char menu_id[4097],shortcut_id[128];
 static Slot *snapshot;
 static int visible_apps[ICON_CACHE],visible_count;
@@ -627,9 +629,9 @@ static void settings(Shell *s){
 static int light_controls(Shell *s,int w,int y){
     if(s->light_level>=0){
         bool separate=s->light_enabled>=0;
-        bool enabled=s->job.kind!=4&&s->light_can_set;
+        bool enabled=s->job.kind!=4&&s->job.kind!=7&&s->light_can_set;
         int level=separate?s->light_level:s->light;
-        if(separate){check_enabled(s,(KuRect){24,y,w-48,64},_("Frontlight"),s->light_enabled,LIGHT,101,s->job.kind!=4&&s->light_can_toggle);y+=72;}
+        if(separate){check_enabled(s,(KuRect){24,y,w-48,64},_("Frontlight"),s->light_enabled,LIGHT,101,s->job.kind!=4&&s->job.kind!=7&&s->light_can_toggle);y+=72;}
         char value[32];snprintf(value,sizeof value,"%d%%",level);
         text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Brightness"));
         ku_text(&s->ui,(KuRect){w-120,y,96,40},KU_BODY,KU_INK,value,true);y+=44;
@@ -663,7 +665,7 @@ static void network_settings(Shell *s){
             !busy&&(custom_platform||access("/usr/sbin/rfkill",X_OK)==0||access("/usr/bin/rfkill",X_OK)==0));y+=72;
     }
     if(s->wifi>=0){
-        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,s->wifi?_("Connected"):_("Disconnected"));y+=48;
+        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,s->wifi?_("Wireless link up"):_("Wireless link down"));y+=48;
     }
     if(network_chooser()&&(s->wifi_enabled>=0||s->wifi>=0)){
         KuRect r={24,y,s->w-48,64};
@@ -991,7 +993,7 @@ static void quick_draw(Shell *s){
     icon_button(s,(KuRect){w-88,12,64,64},KU_CLOSE,QUICK_OPEN,0);
     int y=88;
     if(s->wifi_enabled>=0&&(custom_platform||access("/usr/sbin/rfkill",X_OK)==0||access("/usr/bin/rfkill",X_OK)==0)){
-        check_enabled(s,(KuRect){24,y,w-48,72},s->wifi==1?_("Wi-Fi connected"):_("Wi-Fi"),s->wifi_enabled,WIFI,0,s->job.kind!=4);y+=80;
+        check_enabled(s,(KuRect){24,y,w-48,72},s->wifi==1?_("Wi-Fi connected"):_("Wi-Fi"),s->wifi_enabled,WIFI,0,s->job.kind!=4&&s->job.kind!=7);y+=80;
     }else if(s->wifi>=0){row(s,(KuRect){24,y,w-48,72},_("Wi-Fi"),s->wifi?_("Connected"):_("Disconnected"),SYSTEM_SETTINGS,0);y+=80;}
     y=light_controls(s,w,y);
     int half=(w-56)/2;
@@ -1091,11 +1093,16 @@ static void cancel_edit(Shell *s){
     s->slot_count=snapshot_count;
     free(snapshot);snapshot=NULL;snapshot_count=0;editing=0;s->edit_slot=-1;slots_index(s);
 }
+static unsigned long monotonic_ms(void);
 static void query_tether(Shell *s,const char *op){
+    bool status=!strcmp(op,"status");
     const char *helper=getenv("KAARNE_TETHER_COMMAND");if(!helper||!*helper)return;
     if(s->job.kind==2)job_cancel(s);
+    if(s->job.fd>=0&&status){tether_refresh=true;return;}
     if(!tether_command(s,helper,op)){snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));return;}
+    tether_refresh=false;
     s->tether_state=2;
+    if(!status)tether_retry_until=monotonic_ms()+45000ul;
 }
 static void go(Shell *s,int view){
     if(s->quick)show_quick(s);
@@ -1108,7 +1115,8 @@ static void go(Shell *s,int view){
     keyboard=0;s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
     if(view==HOME||view==STATUS){sample(s);sample_resources();}
     if(view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS)sample(s);
-    if(view==NETWORK_SETTINGS){s->tether_state=-1;query_tether(s,"status");}
+    if(view==NETWORK_SETTINGS){s->tether_state=-1;tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}
+    else{tether_refresh=false;tether_retry_at=0;tether_retry_until=0;}
     if(view==APPS&&s->watch<0)s->need_catalog=1;
     if(view==PAGES&&s->previous!=RENAME)selected_page=s->page;
     activate(s,s->win);s->dirty=1;s->damage=(KuRect){0};draw_panels(s,0,1);
@@ -1279,10 +1287,10 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case WIFI:if(s->wifi_enabled>=0&&s->job.kind!=4&&s->job.kind!=7)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
     case NETWORK_CHOOSE:{const char *p=network_chooser();if(p&&s->wifi_enabled!=0)spawn_command(s,p,!strcmp(p,"/usr/bin/iwgtk")?"-N":NULL);break;}
     case TETHER_ACTION:if(s->tether_state==0||s->tether_state==1)query_tether(s,s->tether_state?"off":"on");break;
-    case NETWORK_REFRESH:sample(s);query_tether(s,"status");break;
+    case NETWORK_REFRESH:sample(s);tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");break;
     case LIGHT:{
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
-        if(s->job.kind==4)break;
+        if(s->job.kind==4||s->job.kind==7)break;
         if(arg==101){if(s->light_can_toggle)platform(s,s->light_enabled?"light-off":"light-on",NULL);break;}
         if(!s->light_can_set)break;
         int level=s->light_enabled>=0?s->light_level:s->light;
@@ -1467,6 +1475,10 @@ int main(int argc,char **argv){
             snprintf(s->message,sizeof s->message,"%s",_("Settings could not be saved. Check the configuration directory permissions and available storage."));
             s->dirty=1;s->damage=(KuRect){0};
         }
+        if(s->view==NETWORK_SETTINGS&&s->job.fd<0&&
+           (tether_refresh||(tether_retry_at&&monotonic_ms()>=tether_retry_at))){
+            tether_retry_at=0;query_tether(s,"status");
+        }
         if(s->idle_pending&&s->job.fd<0){s->idle_pending=false;platform(s,"suspend-idle",NULL);}
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         if(s->dirty&&s->visible){body(s);if(s->quick)quick_draw(s);}
@@ -1478,6 +1490,10 @@ int main(int argc,char **argv){
         struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0}};
         int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
+        if(s->view==NETWORK_SETTINGS&&tether_retry_at&&s->job.fd<0){
+            unsigned long now=monotonic_ms();int retry=tether_retry_at<=now?0:(int)(tether_retry_at-now);
+            if(timeout<0||retry<timeout)timeout=retry;
+        }
         int rc=poll(p,4,timeout);
         if(rc<0){if(errno==EINTR)continue;break;}
         if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
@@ -1490,7 +1506,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;job_read(s);if((kind==4||kind==7)&&s->job.fd<0){sample(s);if(s->quick)quick_draw(s);if(kind==4&&s->view==NETWORK_SETTINGS)query_tether(s,"status");}
+            int kind=s->job.kind;job_read(s);if((kind==4||kind==7)&&s->job.fd<0){sample(s);if(s->quick)quick_draw(s);if(kind==4&&s->view==NETWORK_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==NETWORK_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
         }
         job_timeout(s);
         int minute=(int)(time(NULL)/60);
