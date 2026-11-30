@@ -680,3 +680,9 @@ msgstr "Показывать заряд батареи"
 
 msgid "Show Wi-Fi signal label"
 msgstr "Показывать уровень сигнала Wi-Fi"
+
+msgid "Status bar"
+msgstr "Строка состояния"
+
+msgid "Date"
+msgstr "Дата"

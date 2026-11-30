@@ -72,15 +72,19 @@ uint32_t ku_focus_next(uint32_t current,const uint32_t *ids,size_t count,bool re
         return ids[reverse?(i?i-1:count-1):(i+1==count?0:i+1)];
     return ids[reverse?count-1:0];
 }
-bool ku_slider_input(KuRangeDrag *d,KuRect r,int max,KuEvent e,int *next) {
-    if(!d||!next) return false;
-    if(e.kind==KU_CANCEL||max<=0){d->active=false;return false;}
-    if(e.kind==KU_PRESS) d->active=ku_contains(r,e.x,e.y);
-    if(e.kind!=KU_RELEASE||!d->active) return false;
-    d->active=false;
-    /* Match the painted track, not the outer touch target. */
-    if(r.w>32){r.x+=16;r.w-=32;}
-    *next=ku_range_value(r,KU_HORIZONTAL,e.x,e.y,max);
+bool ku_slider_input(KuRangeDrag *d,KuRect r,int max,int current,KuEvent e,int *next) {
+    if(!d||!next)return false;
+    if(e.kind==KU_CANCEL||max<=0||r.w<=32){d->active=false;return false;}
+    KuRect track={r.x+16,r.y,r.w-32,r.h};
+    if(e.kind==KU_PRESS){
+        d->active=ku_contains(r,e.x,e.y);
+        if(!d->active)return false;
+        int center=track.x+(int)(((int64_t)(track.w-1)*clamp(current,max)+max/2)/max);
+        d->offset=e.x>=center-16&&e.x<=center+16?e.x-center:0;
+        if(e.x>=center-16&&e.x<=center+16){*next=clamp(current,max);return true;}
+    }else if(!d->active||(e.kind!=KU_MOTION&&e.kind!=KU_RELEASE))return false;
+    *next=ku_range_value(track,KU_HORIZONTAL,e.x-d->offset,e.y,max);
+    if(e.kind==KU_RELEASE)d->active=false;
     return true;
 }
 bool ku_scroll_input(KuScrollDrag *d,KuRect r,KuAxis axis,int position,int page,int total,KuEvent e,int *next) {

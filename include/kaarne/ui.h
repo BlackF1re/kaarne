@@ -85,7 +85,7 @@ int ku_scroll_value(KuRect, KuAxis, int coordinate, int offset, int page, int to
 
 /* Stable, nonzero IDs. No allocation, timers or callbacks. */
 typedef struct { uint32_t focus, capture; } KuInput;
-typedef enum { KU_PRESS, KU_RELEASE, KU_CANCEL, KU_ACTIVATE } KuEventKind;
+typedef enum { KU_PRESS, KU_RELEASE, KU_CANCEL, KU_ACTIVATE, KU_MOTION } KuEventKind;
 typedef struct { KuEventKind kind; int x, y; } KuEvent;
 bool ku_action(KuInput *, uint32_t id, KuRect, bool enabled, KuEvent);
 uint32_t ku_focus_next(uint32_t current, const uint32_t *enabled, size_t count, bool reverse);
@@ -94,8 +94,9 @@ void ku_cancel(KuInput *);
 typedef struct { bool active; int offset; } KuScrollDrag;
 bool ku_scroll_input(KuScrollDrag *, KuRect, KuAxis, int position,
                      int page, int total, KuEvent, int *next);
-typedef struct { bool active; } KuRangeDrag;
-bool ku_slider_input(KuRangeDrag *, KuRect, int max, KuEvent, int *next);
+typedef struct { bool active; int offset; } KuRangeDrag;
+/* Returns a preview on press/motion/release; only release commits. */
+bool ku_slider_input(KuRangeDrag *, KuRect, int max, int current, KuEvent, int *next);
 
 /* Caller-owned UTF-8 buffer; capacity includes NUL. Code point editing, not grapheme editing. */
 typedef struct { char *text; size_t capacity, cursor; } KuEdit;

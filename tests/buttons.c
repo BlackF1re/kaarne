@@ -19,5 +19,10 @@ int main(void){
     strcpy(b.action[3][0],"applications");strcpy(b.action[3][2],"light-toggle");
     ka_buttons_edge(&b,3,1,7000,emit,NULL);ka_buttons_edge(&b,3,0,7100,emit,NULL);
     ka_buttons_tick(&b,7450,emit,NULL);assert(n==5&&!strcmp(last,"applications"));
+    strcpy(b.action[0][0],"touch-toggle");
+    ka_buttons_edge(&b,0,1,8000,emit,NULL);assert(n==6&&!strcmp(last,"touch-toggle"));
+    ka_buttons_edge(&b,0,2,8100,emit,NULL);ka_buttons_edge(&b,0,2,8200,emit,NULL);assert(n==6);
+    ka_buttons_edge(&b,0,0,8300,emit,NULL);
+    ka_buttons_edge(&b,0,1,8400,emit,NULL);assert(n==7&&!strcmp(last,"touch-toggle"));
     puts("Physical button gestures: OK");
 }

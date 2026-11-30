@@ -90,7 +90,7 @@ void ku_slider(KuCanvas *c,KuRect r,int value,int maximum,unsigned f){
     KuRect track={r.x+16,r.y+(r.h-12)/2,r.w-32,12};
     if(track.w<=0)return;
     ku_progress(c,track,value,maximum);
-    int x=track.x+(maximum>0?(int)((int64_t)(track.w-1)*bounded(value,maximum)/maximum):0);
+    int x=track.x+(maximum>0?(int)(((int64_t)(track.w-1)*bounded(value,maximum)+maximum/2)/maximum):0);
     ku_surface(c,(KuRect){x-13,r.y+(r.h-26)/2,26,26},13,KU_PAPER,border(f),2);
 }
 void ku_scrollbar(KuCanvas *c,KuRect r,KuAxis axis,int position,int page,int total,unsigned f){

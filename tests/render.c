@@ -57,6 +57,8 @@ int main(void){
     ku_round_control(&c,(KuRect){520,640,64,64},0,0);
     ku_round_control(&c,(KuRect){584,640,64,64},1,0);
     ku_round_control(&c,(KuRect){648,640,64,64},2,0);
+    ku_light_status(&c,(KuRect){24,710,56,62},false,KU_ACTION);
+    ku_light_status(&c,(KuRect){88,710,56,62},true,KU_ACTION);
     ku_dialog(&c,(KuRect){24,704,612,240},"Confirm","Save changes?");
     ku_button(&c,(KuRect){48,856,260,64},"Cancel",KU_SECONDARY_BUTTON,0);
     ku_button(&c,(KuRect){332,856,280,64},"Save",KU_PRIMARY,0);

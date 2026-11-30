@@ -66,6 +66,9 @@ static int battery_fd=-1;
 static Window create_window(Shell *,int,int,int);
 static int overlay_h, overlay_y, root_w, root_h;
 static int active_surface, pending_power;
+static struct { KuRangeDrag drag; Target target; Window window; int value,maximum; } slider;
+static void slider_cancel(Shell *s){if(slider.drag.active){slider.drag.active=false;ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}
+static int slider_value(Window w,int action,int fallback){return slider.drag.active&&slider.window==w&&slider.target.action==action?slider.value:fallback;}
 static int history[16],history_count;
 static int view_pages[STATUS_LABEL_SETTINGS+1];
 static uint32_t view_focus[STATUS_LABEL_SETTINGS+1];
@@ -754,7 +757,7 @@ static void lifecycle(Shell *s,const XClientMessageEvent *e){
     long op=e->data.l[0];bool ok=true;
     if(op==1){idle_blank_close(s);}
     else if(op==2||op==3){
-        session_suspending=true;touch_pending=false;ka_buttons_cancel(&physical_keys);power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
+        slider_cancel(s);session_suspending=true;touch_pending=false;ka_buttons_cancel(&physical_keys);power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
         s->idle_sleep.pending=s->idle_dim.pending=s->idle_blank.pending=s->idle_off.pending=false;
         if(op==3)ok=show_sleep_cover(s);
     }else if(op==4){
@@ -849,7 +852,8 @@ static int light_controls(Shell *s,int w,int y){
         bool separate=s->light_enabled>=0;
         bool enabled=s->job.kind!=4&&s->job.kind!=7&&s->light_can_set;
         int level=separate?s->light_level:s->light;
-        char value[32];snprintf(value,sizeof value,"%d%%",level);
+        int preview=slider_value(s->ui.drawable,LIGHT,level);
+        char value[32];snprintf(value,sizeof value,"%d%%",preview);
         text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Brightness"));
         ku_text(&s->ui,(KuRect){w-120,y,96,40},KU_BODY,KU_INK,value,true);y+=44;
         int left=24;
@@ -862,7 +866,7 @@ static int light_controls(Shell *s,int w,int y){
         KuRect minus={left,y,64,64},track={left+72,y,w-96-left-72,64},plus={w-88,y,64,64};
         ku_icon_button(&s->ui,minus,KU_MINUS,enabled&&level>(separate?1:0)?flags(s):KU_UNAVAILABLE);
         target_enabled(s,minus,LIGHT,-10,enabled&&level>(separate?1:0));
-        ku_slider(&s->ui,track,level,100,enabled?flags(s):KU_UNAVAILABLE);
+        ku_slider(&s->ui,track,preview,100,enabled?flags(s):KU_UNAVAILABLE);
         target_enabled(s,track,LIGHT,0,enabled);
         ku_icon_button(&s->ui,plus,KU_PLUS,enabled&&level<100?flags(s):KU_UNAVAILABLE);
         target_enabled(s,plus,LIGHT,10,enabled&&level<100);y+=72;
@@ -1058,10 +1062,11 @@ static void appearance(Shell *s){
         KuRect r={24,y+i*72,s->w-48,64};ku_radio(&s->ui,r,names[i],flags(s)|(s->theme==i?KU_SELECTED:0));target(s,r,THEME,i);
     }
     y+=224;
-    char label[64];snprintf(label,sizeof label,_("Text size: %d%%"),s->font_percent);
+    int preview=slider_value(s->win,FONT_SCALE,s->font_percent-85);
+    char label[64];snprintf(label,sizeof label,_("Text size: %d%%"),85+preview);
     text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
     icon_button(s,(KuRect){24,y,64,64},KU_MINUS,FONT_SCALE,-5);
-    ku_slider(&s->ui,(KuRect){96,y,s->w-192,64},s->font_percent-85,35,0);
+    ku_slider(&s->ui,(KuRect){96,y,s->w-192,64},preview,35,flags(s));
     target(s,(KuRect){96,y,s->w-192,64},FONT_SCALE,0);
     icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,FONT_SCALE,5);y+=72;
     row(s,(KuRect){24,y,s->w-48,80},_("Desktop layout"),_("Grid and labels"),GO,DESKTOP);
@@ -1287,6 +1292,7 @@ static void modal_draw(Shell *s){
     s->dirty=0;s->damage=(KuRect){0};
 }
 static void modal_open(Shell *s){
+    slider_cancel(s);
     modal_w=root_w;modal_h=root_h;
     Pixmap background=kv_screen_backdrop(s->d,s->root);
     modal=create_window(s,1,modal_w,modal_h);
@@ -1533,6 +1539,7 @@ static void dock(Shell *s,Window win,int edge,int thickness,int enabled){
     cardinals(s,win,atom(s,"_NET_WM_STRUT"),strut,4);
 }
 static void geometry(Shell *s){
+    slider_cancel(s);
     XWindowAttributes a;
     if(!XGetWindowAttributes(s->d,s->root,&a))return;
     if(modal&&(a.width!=modal_w||a.height!=modal_h))modal_close(s);
@@ -1551,6 +1558,7 @@ static void geometry(Shell *s){
     s->dirty=1;s->damage=(KuRect){0};
 }
 static void show_quick(Shell *s){
+    slider_cancel(s);
     s->quick=!s->quick;
     if(s->quick){
         s->message[0]=0;s->input.focus=0;
@@ -1594,6 +1602,7 @@ static void query_tether(Shell *s,const char *op){
     if(!status)tether_retry_until=monotonic_ms()+45000ul;
 }
 static void go(Shell *s,int view){
+    slider_cancel(s);
     if(s->quick)show_quick(s);
     if(editing&&view!=EDIT){cancel_edit(s);}
     if(view==EDIT&&!editing&&!begin_edit(s)){snprintf(s->message,sizeof s->message,"%s",_("Not enough memory"));s->dirty=1;s->damage=(KuRect){0};return;}
@@ -1639,6 +1648,18 @@ static void mark_hidden(Shell *s,int app,int state){
     for(i=0;i<s->slot_count;i++)if(s->slots[i].id&&!strcmp(s->slots[i].id,id))break;
     if(i==s->slot_count){if(i>=SLOT_LIMIT||!slots_reserve(s,i+1))return;s->slots[i].id=strdup(id);if(!s->slots[i].id)return;s->slot_count++;}
     s->slots[i].state=state;s->slots[i].folder=0;slots_index(s);config_save(s);
+}
+static int light_current(Shell *s){return s->light_enabled>=0?s->light_level:s->light;}
+static bool light_busy(Shell *s){return s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;}
+static void commit_slider(Shell *s,int action,int value){
+    if(action==FONT_SCALE){
+        value=clamp(value,0,35)+85;
+        if(value!=s->font_percent){s->font_percent=value;ku_font_scale(&s->ui,value);panels(s);config_save(s);}
+    }else if(action==LIGHT&&!light_busy(s)&&s->light_can_set){
+        value=clamp(value,s->light_enabled>=0?1:0,100);
+        if(value!=light_current(s)){char b[16];snprintf(b,sizeof b,"%d",value);platform(s,s->light_enabled>=0?"light-level":"frontlight",b);}
+    }
+    s->dirty=1;s->damage=(KuRect){0};
 }
 static void action(Shell *s,int a,int arg,KuRect r,int x){
     switch(a){
@@ -1716,8 +1737,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case WIDGET:if(arg>=0&&arg<6){s->widget_mask^=1<<arg;config_save(s);}break;
     case FONT_SCALE:
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
-        s->font_percent=arg?clamp(s->font_percent+arg,85,120):85+ku_range_value(r,KU_HORIZONTAL,x,0,35);
-        ku_font_scale(&s->ui,s->font_percent);panels(s);config_save(s);break;
+        commit_slider(s,FONT_SCALE,arg?s->font_percent-85+arg:ku_range_value(r,KU_HORIZONTAL,x,0,35));break;
     case ADD_PAGE:{int n=page_count(s)*page_size(s);if(n+page_size(s)<=SLOT_LIMIT&&slots_reserve(s,n+page_size(s))){s->slot_count=n+page_size(s);selected_page=n/page_size(s);config_save(s);}break;}
     case SELECT_PAGE:selected_page=arg;break;
     case PAGE_OPEN:s->page=selected_page;config_save(s);go(s,HOME);break;
@@ -1804,8 +1824,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         if(!s->light_can_set)break;
         int level=s->light_enabled>=0?s->light_level:s->light;
         int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
-        if(s->light_enabled>=0)value=max(1,value);
-        char b[16];snprintf(b,sizeof b,"%d",value);platform(s,s->light_enabled>=0?"light-level":"frontlight",b);break;}
+        commit_slider(s,LIGHT,value);break;}
     case GENERIC_SYSTEM_SETTINGS:spawn_command(s,"/usr/bin/kaarne-system-settings",NULL);break;
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
     case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
@@ -1817,8 +1836,59 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     s->dirty=1;s->damage=(KuRect){0};
     if(a==TOGGLE&&arg==CFG_LABELS&&s->view==DESKTOP&&!*s->message)s->damage=r;
 }
+static bool slider_target(Target t){return t.enabled&&t.arg==0&&(t.action==LIGHT||t.action==FONT_SCALE);}
+static void slider_paint(Shell *s){
+    KuRect r=slider.target.rect;
+    ku_target(&s->ui,slider.window);
+    ku_clear(&s->ui,r);
+    ku_slider(&s->ui,r,slider.value,slider.maximum,KU_FOCUSED);
+    char label[64];
+    if(slider.target.action==LIGHT){
+        int w=slider.window==overlay?root_w-48:s->w;
+        KuRect number={w-120,r.y-44,96,40};ku_clear(&s->ui,number);
+        snprintf(label,sizeof label,"%d%%",max(s->light_enabled>=0?1:0,slider.value));
+        ku_text(&s->ui,number,KU_BODY,KU_INK,label,true);
+    }else{
+        KuRect number={24,r.y-44,s->w-48,40};ku_clear(&s->ui,number);
+        snprintf(label,sizeof label,_("Text size: %d%%"),85+slider.value);
+        text(s,number,KU_BODY,KU_INK,label);
+    }
+}
+static bool slider_still_enabled(Shell *s){
+    if(!slider.drag.active)return false;
+    if(slider.target.action==LIGHT&&(light_busy(s)||!s->light_can_set))return false;
+    if(modal||session_suspending||s->blank.window)return false;
+    if(slider.window==overlay&&!s->quick)return false;
+    if(slider.window==s->win&&(s->quick||!s->visible))return false;
+    Target *t=slider.window==overlay?overlay_targets:s->targets;
+    int n=slider.window==overlay?noverlay:s->target_count;
+    for(int i=0;i<n;i++)if(slider_target(t[i])&&t[i].action==slider.target.action&&
+        t[i].rect.x==slider.target.rect.x&&t[i].rect.y==slider.target.rect.y&&t[i].rect.w==slider.target.rect.w&&t[i].rect.h==slider.target.rect.h)return true;
+    return false;
+}
+static void slider_motion(Shell *s,XMotionEvent *e){
+    if(!slider.drag.active||e->window!=slider.window)return;
+    if(!(e->state&Button1Mask)||!slider_still_enabled(s)){slider_cancel(s);return;}
+    int next=slider.value;
+    if(ku_slider_input(&slider.drag,slider.target.rect,slider.maximum,slider.value,(KuEvent){KU_MOTION,e->x,e->y},&next)){
+        if(slider.target.action==LIGHT&&s->light_enabled>=0)next=max(1,next);
+        if(next!=slider.value){slider.value=next;slider_paint(s);}
+    }
+}
 static void click(Shell *s,XButtonEvent *e,int press){
     if(press&&s->job.kind==10)job_cancel(s);
+    if(slider.drag.active){
+        if(!press&&e->button==Button1){
+            if(e->window==slider.window&&slider_still_enabled(s)){
+                int next=slider.value;
+                if(ku_slider_input(&slider.drag,slider.target.rect,slider.maximum,slider.value,(KuEvent){KU_RELEASE,e->x,e->y},&next)){
+                    ku_cancel(&s->input);commit_slider(s,slider.target.action,next);return;
+                }
+            }
+            slider_cancel(s);return;
+        }
+        if(press)slider_cancel(s);
+    }
     Target *t=s->targets;int n=s->target_count,which=1;
     if(e->button!=Button1&&e->button!=Button3)return;
     if(modal){if(e->window!=modal)return;which=4;}
@@ -1840,7 +1910,15 @@ static void click(Shell *s,XButtonEvent *e,int press){
     if(press){
         ku_cancel(&s->input);active_surface=which;
         for(int i=0;i<n;i++)if(ku_contains(t[i].rect,e->x,e->y)){
-            ku_action(&s->input,t[i].id,t[i].rect,t[i].enabled,(KuEvent){KU_PRESS,e->x,e->y});break;
+            ku_action(&s->input,t[i].id,t[i].rect,t[i].enabled,(KuEvent){KU_PRESS,e->x,e->y});
+            if(e->button==Button1&&slider_target(t[i])){
+                slider.target=t[i];slider.window=e->window;slider.maximum=t[i].action==LIGHT?100:35;
+                slider.value=t[i].action==LIGHT?light_current(s):s->font_percent-85;
+                int next=slider.value;
+                if(ku_slider_input(&slider.drag,t[i].rect,slider.maximum,slider.value,(KuEvent){KU_PRESS,e->x,e->y},&next)){
+                    slider.value=t[i].action==LIGHT&&s->light_enabled>=0?max(1,next):next;slider_paint(s);
+                }
+            }break;
         }
     }else if(which==active_surface){
         for(int i=0;i<n;i++)if(s->input.capture==t[i].id){
@@ -1853,6 +1931,7 @@ static void click(Shell *s,XButtonEvent *e,int press){
     }
 }
 static void key(Shell *s,XKeyEvent *e){
+    slider_cancel(s);
     if(s->job.kind==10)job_cancel(s);
     KeySym sym=NoSymbol;char buf[128];int n=0;
     if(s->ic&&e->window==s->win){Status status;n=Xutf8LookupString(s->ic,e,buf,sizeof buf,&sym,&status);if(status==XBufferOverflow)n=0;}
@@ -1905,6 +1984,12 @@ static void key(Shell *s,XKeyEvent *e){
         if(changed)s->app_page=0;
         s->dirty=1;return;
     }
+    if(selected&&slider_target(*selected)){
+        int current=selected->action==LIGHT?light_current(s):s->font_percent-85;
+        int maximum=selected->action==LIGHT?100:35;
+        if(sym==XK_Left||sym==XK_Right||sym==XK_Home||sym==XK_End){commit_slider(s,selected->action,sym==XK_Home?0:sym==XK_End?maximum:current+(sym==XK_Left?-1:1));return;}
+        if(sym==XK_Return||sym==XK_space)return;
+    }
     if((sym==XK_Return||sym==XK_space)&&selected){action(s,selected->action,selected->arg,selected->rect,selected->rect.x+selected->rect.w/2);return;}
     if(sym==XK_Left||sym==XK_Page_Up)action(s,PREV,0,(KuRect){0},0);
     else if(sym==XK_Right||sym==XK_Page_Down)action(s,NEXT,0,(KuRect){0},0);
@@ -1912,7 +1997,7 @@ static void key(Shell *s,XKeyEvent *e){
 }
 static Window create_window(Shell *s,int override,int w,int h){
     XSetWindowAttributes a={0};a.override_redirect=override;a.background_pixel=WhitePixel(s->d,DefaultScreen(s->d));
-    a.event_mask=ExposureMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask|StructureNotifyMask|FocusChangeMask|VisibilityChangeMask;
+    a.event_mask=ExposureMask|ButtonPressMask|ButtonReleaseMask|Button1MotionMask|KeyPressMask|StructureNotifyMask|FocusChangeMask|VisibilityChangeMask;
     return XCreateWindow(s->d,s->root,0,0,(unsigned)max(1,w),(unsigned)max(1,h),0,CopyFromParent,InputOutput,CopyFromParent,CWOverrideRedirect|CWBackPixel|CWEventMask,&a);
 }
 static void physical_action(void *ctx,const char *a){
@@ -2041,12 +2126,13 @@ static void event(Shell *s,XEvent *e){
         else if(e->xconfigure.window==s->win){s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
         break;
     case MapNotify:if(e->xmap.window==s->win){s->visible=1;s->dirty=1;}break;
-    case UnmapNotify:if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
+    case UnmapNotify:if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
     case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible){s->dirty=1;s->damage=(KuRect){0};}draw_panels(s,0,1);}break;
     case FocusIn:if(e->xfocus.window==s->win&&s->ic)XSetICFocus(s->ic);break;
-    case FocusOut:if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);ku_cancel(&s->input);break;
+    case FocusOut:if(slider.drag.active&&e->xfocus.window==slider.window&&e->xfocus.mode==NotifyNormal)slider_cancel(s);if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);ku_cancel(&s->input);break;
     case ButtonPress:click(s,&e->xbutton,1);break;
     case ButtonRelease:click(s,&e->xbutton,0);break;
+    case MotionNotify:slider_motion(s,&e->xmotion);break;
     case KeyPress:key(s,&e->xkey);break;
     case PropertyNotify:
         if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);

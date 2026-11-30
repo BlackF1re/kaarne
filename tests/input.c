@@ -34,11 +34,18 @@ int main(void){
     assert(ku_range_value(track,KU_HORIZONTAL,99,0,100)==100);
     assert(ku_range_value(track,KU_HORIZONTAL,20,0,0)==0);
     KuRangeDrag drag={0};int value=-1;
-    assert(!ku_slider_input(&drag,track,100,(KuEvent){KU_PRESS,50,30},&value));
-    assert(value==-1);
-    assert(ku_slider_input(&drag,track,100,(KuEvent){KU_RELEASE,99,30},&value));
+    assert(ku_slider_input(&drag,track,100,50,(KuEvent){KU_PRESS,55,30},&value));
+    assert(value==50&&drag.active); /* Grab off-center, no jump. */
+    assert(ku_slider_input(&drag,track,100,50,(KuEvent){KU_MOTION,65,30},&value));
+    assert(value>50&&value<80&&drag.active);
+    assert(ku_slider_input(&drag,track,100,50,(KuEvent){KU_RELEASE,200,100},&value));
     assert(value==100&&!drag.active);
-    assert(!ku_slider_input(&drag,track,100,(KuEvent){KU_RELEASE,50,30},&value));
+    assert(!ku_slider_input(&drag,track,100,50,(KuEvent){KU_RELEASE,50,30},&value));
+    assert(ku_slider_input(&drag,track,100,50,(KuEvent){KU_PRESS,20,30},&value));
+    assert(value<10&&drag.active); /* Tap the track. */
+    assert(!ku_slider_input(&drag,track,100,50,(KuEvent){KU_CANCEL,0,0},&value));
+    assert(!drag.active);
+    assert(!ku_slider_input(&drag,track,100,50,(KuEvent){KU_MOTION,50,30},&value));
 
     KuRect bar={0,0,64,320};
     q=ku_scroll_thumb(bar,KU_VERTICAL,80,20,100);
