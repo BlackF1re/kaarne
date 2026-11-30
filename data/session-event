@@ -12,6 +12,9 @@ case "${1:-}" in
         if enabled && { [ "${KAARNE_LOCK_ON_START:-0}" = 1 ] || [ -f "$config/lock-on-start" ]; }; then
             exec kaarne-lock --cold
         fi ;;
+    power-tap)
+        [ "$#" -eq 2 ] || exit 2
+        case "$2" in 1|2) exec kaarne --session-transition power-tap "$2" ;; *) exit 2 ;; esac ;;
     toggle)
         enabled || exit 1
         kaarne --session-transition release

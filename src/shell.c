@@ -45,6 +45,9 @@ enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,modal,modal_previous_focus,sleep_cover;
 static Atom lifecycle_atom;
 static bool session_suspending;
+static unsigned long power_key_deadline;
+static char power_key_single[16],power_key_double[16];
+static unsigned long monotonic_ms(void);
 static uint32_t modal_previous_target;
 static int modal_w,modal_h;
 static int battery_fd=-1;
@@ -663,16 +666,51 @@ static bool show_sleep_cover(Shell *s){
     XMapRaised(s->d,sleep_cover);XClearWindow(s->d,sleep_cover);
     kv_sleep_symbol(s->d,sleep_cover);XSync(s->d,False);return true;
 }
+static bool valid_power_key_action(const char *a){
+    return !strcmp(a,"lock")||!strcmp(a,"light")||!strcmp(a,"sleep")||!strcmp(a,"poweroff")||!strcmp(a,"none");
+}
+static int read_power_key(Shell *s){
+    strcpy(power_key_single,"lock");strcpy(power_key_double,"light");
+    char path[sizeof s->config];size_t n=strlen(s->config);
+    if(n<strlen("/desktop.conf")||n>=sizeof path)return 350;
+    memcpy(path,s->config,n+1);
+    char *slash=strrchr(path,'/');if(!slash)return 350;
+    if((size_t)(slash-path)+sizeof "/power-button.conf">sizeof path)return 350;
+    strcpy(slash,"/power-button.conf");
+    FILE *f=fopen(path,"r");if(!f)return 350;
+    char a[16],b[16],extra[2];int ms;
+    int got=fscanf(f,"%15s %15s %d %1s",a,b,&ms,extra);fclose(f);
+    if(got==3&&valid_power_key_action(a)&&valid_power_key_action(b)&&ms>=200&&ms<=750){
+        strcpy(power_key_single,a);strcpy(power_key_double,b);return ms;
+    }
+    return 350;
+}
+static char power_key_pending[16];
+static void queue_power_key(Shell *s,long count){
+    unsigned long now=monotonic_ms();
+    /* A tap wakes a visual blank; never perform an additional action on it. */
+    if(s->blank.window){idle_blank_close(s);power_key_deadline=0;return;}
+    if(session_suspending)return;
+    if(count==2||(power_key_deadline&&(long)(power_key_deadline-now)>=0)){
+        if(!power_key_deadline)read_power_key(s);
+        power_key_deadline=0;strcpy(power_key_pending,power_key_double);
+    }else{
+        int delay=read_power_key(s);
+        power_key_deadline=now+(unsigned long)delay;
+    }
+}
 static void lifecycle(Shell *s,const XClientMessageEvent *e){
     Window reply=(Window)e->data.l[1];
     long op=e->data.l[0];bool ok=true;
     if(op==1){idle_blank_close(s);}
     else if(op==2||op==3){
-        session_suspending=true;idle_blank_close(s);
+        session_suspending=true;power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
         s->idle_sleep.pending=s->idle_dim.pending=s->idle_blank.pending=s->idle_off.pending=false;
         if(op==3)ok=show_sleep_cover(s);
     }else if(op==4){
         close_sleep_cover(s);session_suspending=false;idle_configure(s);
+    }else if(op==5&&(e->data.l[2]==1||e->data.l[2]==2)&&getenv("KAARNE_POWER_KEY_CONTROL")){
+        queue_power_key(s,e->data.l[2]);
     }else ok=false;
     XSync(s->d,False);
     if(reply){
@@ -1739,14 +1777,14 @@ static void event(Shell *s,XEvent *e){
     }
 }
 
-static int lifecycle_request(const char *operation){
-    long op=!strcmp(operation,"release")?1:!strcmp(operation,"prepare")?2:!strcmp(operation,"cover")?3:!strcmp(operation,"wake")?4:0;
-    if(!op)return 2;
+static int lifecycle_request(const char *operation,long count){
+    long op=!strcmp(operation,"release")?1:!strcmp(operation,"prepare")?2:!strcmp(operation,"cover")?3:!strcmp(operation,"wake")?4:!strcmp(operation,"power-tap")?5:0;
+    if(!op||(op==5?(count!=1&&count!=2):count!=0))return 2;
     Display *d=XOpenDisplay(NULL);if(!d)return 1;
     Window root=DefaultRootWindow(d),reply=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
     Atom type=XInternAtom(d,"_KAARNE_SESSION_LIFECYCLE",False);
     XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=root;e.xclient.message_type=type;e.xclient.format=32;
-    e.xclient.data.l[0]=op;e.xclient.data.l[1]=(long)reply;
+    e.xclient.data.l[0]=op;e.xclient.data.l[1]=(long)reply;e.xclient.data.l[2]=count;
     XSendEvent(d,root,False,StructureNotifyMask,&e);XFlush(d);
     unsigned long deadline=monotonic_ms()+10000;int rc=1;
     while(monotonic_ms()<deadline){
@@ -1765,9 +1803,11 @@ done:
 }
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
-    if(argc==3&&!strcmp(argv[1],"--session-transition"))return lifecycle_request(argv[2]);
+    if(argc==3&&!strcmp(argv[1],"--session-transition"))return lifecycle_request(argv[2],0);
+    if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
+       (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
@@ -1794,6 +1834,21 @@ int main(int argc,char **argv){
         if(s->view==NETWORK_SETTINGS&&s->job.fd<0&&
            (tether_refresh||(tether_retry_at&&monotonic_ms()>=tether_retry_at))){
             tether_retry_at=0;query_tether(s,"status");
+        }
+        if(power_key_deadline&&(long)(monotonic_ms()-power_key_deadline)>=0){
+            power_key_deadline=0;strcpy(power_key_pending,power_key_single);
+        }
+        if(*power_key_pending){
+            /* Do not defer a power gesture until a long-running action ends. */
+            if(!session_suspending&&s->job.fd<0){
+                if(!strcmp(power_key_pending,"lock"))spawn_command(s,"kaarne-session-event","toggle");
+                else if(!strcmp(power_key_pending,"sleep"))request_sleep(s,false);
+                else if(!strcmp(power_key_pending,"poweroff"))platform(s,"poweroff",NULL);
+                else if(!strcmp(power_key_pending,"light")){
+                    sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);
+                }
+            }
+            power_key_pending[0]=0;
         }
         if(!session_suspending&&s->job.fd<0){
             const char *helper=getenv("KAARNE_PLATFORM");
@@ -1841,6 +1896,10 @@ int main(int argc,char **argv){
             unsigned long elapsed=monotonic_ms()-battery_last;
             int remain=elapsed>=15000?0:(int)(15000-elapsed);
             if(timeout<0||timeout>remain)timeout=remain;
+        }
+        if(power_key_deadline){
+            long remaining=(long)(power_key_deadline-monotonic_ms());int delay=remaining>0?(int)remaining:0;
+            if(timeout<0||delay<timeout)timeout=delay;
         }
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
         if(s->view==NETWORK_SETTINGS&&tether_retry_at&&s->job.fd<0){

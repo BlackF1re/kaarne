@@ -75,6 +75,27 @@ def save_dpi(value):
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
 
+POWER_ACTIONS=("lock","light","sleep","poweroff","none")
+def power_key_policy(single,double,interval):
+    if single not in POWER_ACTIONS or double not in POWER_ACTIONS or not 200<=int(interval)<=750:
+        raise ValueError("Invalid power button policy")
+    return single+" "+double+" "+str(int(interval))
+
+def power_key_path():
+    return dpi_path().with_name("power-button.conf")
+
+def save_power_key(single,double,interval):
+    value=power_key_policy(single,double,interval)
+    path=power_key_path()
+    path.parent.mkdir(parents=True,exist_ok=True)
+    import tempfile
+    fd,tmp=tempfile.mkstemp(prefix=".power-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"w") as out: out.write(value+"\n")
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
 def battery_thresholds(warning,critical):
     w,c=int(warning),int(critical)
     if not (5<=w<=30 and 2<=c<=10 and w>c):
@@ -210,6 +231,22 @@ def main():
         dpi=tk.StringVar(value=read(dpi_path()) or "auto")
         ttk.Combobox(p,textvariable=dpi,values=DPI_VALUES,state="readonly").pack(fill="x")
         button(p,"Apply DPI",lambda:act(lambda:save_dpi(dpi.get()))).pack(fill="x",pady=8)
+    if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
+        p=page("Power button")
+        try:
+            single,double,interval=(read(power_key_path()) or "lock light 350").split()
+            power_key_policy(single,double,interval)
+        except ValueError:
+            single,double,interval="lock","light","350"
+        s=tk.StringVar(value=single);d=tk.StringVar(value=double);i=tk.StringVar(value=interval)
+        label(p,"Single press")
+        ttk.Combobox(p,textvariable=s,values=POWER_ACTIONS,state="readonly").pack(fill="x")
+        label(p,"Double press")
+        ttk.Combobox(p,textvariable=d,values=POWER_ACTIONS,state="readonly").pack(fill="x")
+        label(p,"Double-press interval (ms)")
+        ttk.Combobox(p,textvariable=i,values=(200,250,300,350,400,450,500,600,750),state="readonly").pack(fill="x")
+        button(p,"Apply",lambda:act(lambda:save_power_key(s.get(),d.get(),i.get()))).pack(fill="x",pady=8)
+        label(p,"Sleep uses the mode selected in Power & Battery.")
     if custom and os.environ.get("KAARNE_BATTERY_POLICY_CONTROL")=="1":
         p=page("Battery")
         label(p,"System-enforced warning and shutdown thresholds while discharging")

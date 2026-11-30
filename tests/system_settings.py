@@ -24,3 +24,9 @@ for warning,critical in ((5,7),(31,3),(10,1),(10,11)):
     else: raise AssertionError("Invalid battery thresholds accepted")
 assert m["battery_thresholds"](10,3)==("10","3")
 assert "auto" in m["DPI_VALUES"] and "144" in m["DPI_VALUES"]
+
+assert m["power_key_policy"]("lock","light",350)=="lock light 350"
+for args in (("invalid","light",350),("sleep","light",751)):
+    try:m["power_key_policy"](*args)
+    except ValueError:pass
+    else:raise AssertionError("Invalid power key preference")

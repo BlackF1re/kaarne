@@ -88,6 +88,17 @@ with tempfile.TemporaryDirectory() as tmp:
         assert commands()==["light-undim","poweroff-idle"],commands()
         print("Opt-in idle poweroff requests exactly once, with no real shutdown: OK")
         shell.terminate();assert shell.wait(timeout=5)==0;shell=None
+        log.unlink()
+        (config/"desktop.conf").write_text("version=1\nidle_minutes=0\n")
+        (config/"power-button.conf").write_text("none poweroff 350\n")
+        shell=subprocess.Popen(["kaarne"],env=dict(env,KAARNE_POWER_KEY_CONTROL="1"))
+        wait(lambda:commands()==["light-undim"],"Power key test startup")
+        subprocess.run(["kaarne","--session-transition","power-tap","1"],env=env,check=True,timeout=12)
+        time.sleep(.6)
+        assert commands()==["light-undim"],commands()
+        subprocess.run(["kaarne","--session-transition","power-tap","2"],env=env,check=True,timeout=12)
+        wait(lambda:commands()==["light-undim","poweroff"],"Power gesture selected by DE")
+        shell.terminate();assert shell.wait(timeout=5)==0;shell=None
         # Disabling the desktop policy also disables startup restore.
         log.unlink()
         shell=subprocess.Popen(["kaarne"],env=dict(env,KAARNE_EXTERNAL_IDLE="1"))
