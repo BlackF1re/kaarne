@@ -54,6 +54,7 @@ $(BUILD)/test-render: tests/render.c $(BUILD)/libkaarne-ui.a
 test-binaries: $(BUILD)/test-input $(BUILD)/test-render
 
 check: all test-binaries
+	sh tests/platform.sh
 	$(BUILD)/test-input
 	$(BUILD)/auth_kaarne --self-test
 	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render

@@ -53,3 +53,6 @@ If a capability is absent, the corresponding new control is hidden.
 `light-off` change the power state independently. The standard adapter uses
 logind and Linux backlight interfaces. Multiple backlight devices are not
 selected implicitly. Older adapters retain their quick-setting operations.
+
+On Debian, brightnessctl and rfkill are recommended command-line packages,
+not resident services. An unsupported or unqualified suspend is not offered.

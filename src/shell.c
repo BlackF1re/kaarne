@@ -553,7 +553,7 @@ static void display_settings(Shell *s){
         ku_slider(&s->ui,(KuRect){96,y,s->w-192,64},s->light_level,100,0);
         target(s,(KuRect){96,y,s->w-192,64},LIGHT,0);
         icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,LIGHT,10);
-    }else text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("No adjustable backlight"));
+    }else text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,(s->probe_pending||s->job.kind==7)?_("Loading…"):_("No adjustable backlight"));
 }
 static void desktop_settings(Shell *s){
     int y=heading(s,_("Desktop settings"),1);
