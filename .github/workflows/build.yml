@@ -105,6 +105,7 @@ jobs:
           python3 tests/lock.py
           python3 tests/idle_session.py
           python3 tests/system_settings.py
+          python3 tests/wifi_settings.py
       - uses: actions/upload-artifact@v4
         if: always() && matrix.arch == 'amd64'
         with:

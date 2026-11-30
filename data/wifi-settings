@@ -1,0 +1,98 @@
+#!/usr/bin/python3
+"""On-demand Kaarne Wi-Fi UI for the existing iwd service."""
+import base64
+import subprocess
+import tkinter as tk
+from tkinter import ttk, simpledialog
+import threading
+import queue
+
+HELPER="/usr/libexec/kaarne/wifi"
+
+def parse(text):
+    stations={}; networks=[]
+    for line in text.splitlines():
+        fields=line.split("\t")
+        if len(fields)==4 and fields[0]=="station":
+            stations[fields[1]]=(base64.b64decode(fields[2]).decode("utf-8","replace"),fields[3])
+        elif len(fields)==7 and fields[0]=="network":
+            _,path,device,name,kind,connected,known=fields
+            networks.append((path,device,base64.b64decode(name).decode("utf-8","replace"),kind,connected=="1",known=="1"))
+    return stations, networks
+
+def main():
+    root=tk.Tk();root.title("Kaarne — Wi-Fi")
+    root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(760,root.winfo_screenheight()-80)}")
+    root.option_add("*Font",("DejaVu Sans",14));root.configure(bg="white")
+    style=ttk.Style(root);style.theme_use("clam");style.configure("TButton",padding=12)
+    tk.Label(root,text="Wi-Fi networks",font=("DejaVu Sans",22,"bold"),bg="white").pack(pady=10)
+    state=tk.StringVar();tk.Label(root,textvariable=state,bg="white",wraplength=520).pack(fill="x",padx=12,pady=4)
+    station=tk.StringVar();combo=ttk.Combobox(root,textvariable=station,state="readonly");combo.pack(fill="x",padx=12,pady=4)
+    body=ttk.Frame(root);body.pack(fill="both",expand=True,padx=12)
+    rows=tk.Listbox(body,exportselection=False);scroll=ttk.Scrollbar(body,command=rows.yview);rows.configure(yscrollcommand=scroll.set)
+    scroll.pack(side="right",fill="y");rows.pack(side="left",fill="both",expand=True)
+    stations={};networks=[];visible=[];paths=[];busy=False;buttons=[];results=queue.Queue()
+    def show(*_):
+        idx=combo.current()
+        if idx<0 or idx>=len(paths):return
+        dev=paths[idx];visible[:]=[n for n in networks if n[1]==dev]
+        visible.sort(key=lambda n:(not n[4],not n[5],n[2].casefold()))
+        rows.delete(0,"end")
+        for _,_,name,kind,connected,known in visible:
+            # Control characters in SSIDs cannot alter layout or messages.
+            name="".join(c if c.isprintable() else "�" for c in name)
+            rows.insert("end",name+"  ·  "+kind+("  ·  selected" if connected else "  ·  saved" if known else ""))
+        state.set(stations[dev][1])
+    combo.bind("<<ComboboxSelected>>",show)
+    def apply_list(text):
+        nonlocal stations,networks
+        old=paths[combo.current()] if 0<=combo.current()<len(paths) else None
+        stations,networks=parse(text);paths[:]=sorted(stations)
+        combo["values"]=[stations[p][0] or p for p in paths]
+        if paths:combo.current(paths.index(old) if old in paths else 0);show()
+        else:rows.delete(0,"end");state.set("No iwd station. Enable Wi-Fi first.")
+    def work(args,secret=None):
+        nonlocal busy
+        if busy:return
+        busy=True;state.set("Working…")
+        for b in buttons:b.state(["disabled"])
+        def thread():
+            try:
+                if args:
+                    subprocess.run([HELPER,*args],input=(secret or "")+"\n",text=True,capture_output=True,check=True,timeout=105)
+                    if args[0]=="scan":
+                        import time
+                        time.sleep(2)
+                data=subprocess.check_output([HELPER,"list"],text=True,timeout=10,stderr=subprocess.PIPE)
+                results.put((data,None))
+            except (OSError,subprocess.SubprocessError) as e:
+                results.put((None,(getattr(e,"stderr",None) or str(e))[:250]))
+        threading.Thread(target=thread,daemon=True).start()
+        def collect():
+            nonlocal busy
+            try:data,error=results.get_nowait()
+            except queue.Empty:root.after(150,collect);return
+            busy=False
+            for b in buttons:b.state(["!disabled"])
+            if error:state.set("Operation failed: "+error)
+            else:apply_list(data)
+        root.after(150,collect)
+    def device_action(op):
+        if 0<=combo.current()<len(paths):work([op,paths[combo.current()]])
+    def connect():
+        selected=rows.curselection()
+        if not selected:return
+        path,_,name,kind,_,known=visible[selected[0]]
+        if kind not in ("open","psk") and not known:
+            state.set("Enterprise network must be provisioned by the system administrator.");return
+        secret=None
+        if kind=="psk":
+            secret=simpledialog.askstring("Wi-Fi password","Password (leave empty for saved credentials):",show="*",parent=root)
+            if secret is None:return
+            if "\n" in secret or "\r" in secret or len(secret.encode("utf-8"))>254:state.set("Invalid password");return
+        work(["connect",path],secret)
+    for title,fn in [("Scan",lambda:device_action("scan")),("Refresh",lambda:work([])),("Connect",connect),("Disconnect",lambda:device_action("disconnect"))]:
+        b=ttk.Button(root,text=title,command=fn);b.pack(fill="x",padx=12,pady=3);buttons.append(b)
+    ttk.Button(root,text="Close",command=root.destroy).pack(fill="x",padx=12,pady=8)
+    work([]);root.mainloop()
+if __name__=="__main__":main()

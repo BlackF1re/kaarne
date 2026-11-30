@@ -184,12 +184,13 @@ def check_ui(size, display, language):
             x0, y0, w0, h0 = geometry(wid)
             cols = 2 if h0 < 780 and w0 >= 800 else 1
             per = max(1, (h0-88)//72)*cols
-            if per < 10:
+            count = 11  # system settings companion is installed; no board settings adapter
+            if per < count:
                 per = max(1, (h0-88-72)//72)*cols
             assert per >= 8
-            shown = min(per, 10)
+            shown = min(per, count)
             rows = (shown+cols-1)//cols
-            step = max(72, min(88, (h0-88-(72 if per < 10 else 0))//rows))
+            step = max(72, min(88, (h0-88-(72 if per < count else 0))//rows))
             cw = (w0-48-(cols-1)*8)//cols
             run("xdotool", "mousemove", str(x0+24+(7%cols)*(cw+8)+cw//2),
                 str(y0+88+(7//cols)*step+32), "click", "1")

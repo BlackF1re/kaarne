@@ -18,7 +18,7 @@ LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
 .PHONY: all clean check test-binaries install pot
-all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/desktop $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
+all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
 
 $(BUILD):
 	mkdir -p $@
@@ -38,6 +38,9 @@ $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
 $(BUILD)/desktop: src/desktop.c | $(BUILD)
+	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
+
+$(BUILD)/wifi: src/wifi.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
 
 $(BUILD)/auth_kaarne: src/lock.c $(BUILD)/visual.o $(BUILD)/libkaarne-ui.a
@@ -82,6 +85,8 @@ check: all test-binaries
 install: all
 	install -Dm755 $(BUILD)/kaarne $(DESTDIR)$(PREFIX)/bin/kaarne
 	install -Dm755 $(BUILD)/desktop $(DESTDIR)$(LIBEXECDIR)/desktop
+	install -Dm755 $(BUILD)/wifi $(DESTDIR)$(LIBEXECDIR)/wifi
+	install -Dm755 data/wifi-settings $(DESTDIR)$(PREFIX)/bin/kaarne-wifi-settings
 	install -Dm755 $(BUILD)/auth_kaarne $(DESTDIR)$(LIBEXECDIR)/auth_kaarne
 	install -Dm755 $(BUILD)/saver_kaarne $(DESTDIR)$(LIBEXECDIR)/saver_kaarne
 	install -Dm755 data/lock-wake-parent $(DESTDIR)$(LIBEXECDIR)/lock-wake-parent

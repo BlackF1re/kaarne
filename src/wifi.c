@@ -1,0 +1,127 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+/* Short-lived iwd client and credential agent. No resident network daemon. */
+#define _POSIX_C_SOURCE 200809L
+#include <gio/gio.h>
+#include <stdio.h>
+#include <string.h>
+#define IWD "net.connman.iwd"
+#define AGENT "/org/kaarne/WifiAgent"
+static GDBusConnection *bus;
+static const char *owner;
+static char secret[256];
+static const char *network;
+static GMainLoop *loop;
+static int status=1;
+static GVariant *call(const char *dest,const char *path,const char *iface,const char *method,GVariant *args,int ms){
+    GError *err=NULL;
+    GVariant *r=g_dbus_connection_call_sync(bus,dest,path,iface,method,args,NULL,G_DBUS_CALL_FLAGS_NONE,ms,NULL,&err);
+    if(err){fprintf(stderr,"%s\n",err->message);g_error_free(err);}
+    return r;
+}
+static int list(void){
+    GVariant *r=call(owner,"/","org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,5000);
+    if(!r)return 1;
+    if(!g_variant_is_of_type(r,G_VARIANT_TYPE("(a{oa{sa{sv}}})"))){g_variant_unref(r);return 1;}
+    GVariant *objects=g_variant_get_child_value(r,0);
+    GVariantIter iter;g_variant_iter_init(&iter,objects);
+    const char *path;GVariant *ifaces;
+    while(g_variant_iter_next(&iter,"{&o@a{sa{sv}}}",&path,&ifaces)){
+        GVariant *station=g_variant_lookup_value(ifaces,IWD ".Station",G_VARIANT_TYPE("a{sv}"));
+        if(station){
+            GVariant *device=g_variant_lookup_value(ifaces,IWD ".Device",G_VARIANT_TYPE("a{sv}"));
+            const char *name="",*state="";
+            if(device)g_variant_lookup(device,"Name","&s",&name);
+            g_variant_lookup(station,"State","&s",&state);
+            gchar *encoded=g_base64_encode((const guchar *)name,strlen(name));
+            printf("station\t%s\t%s\t%s\n",path,encoded,state);
+            g_free(encoded);if(device)g_variant_unref(device);g_variant_unref(station);
+        }
+        GVariant *net=g_variant_lookup_value(ifaces,IWD ".Network",G_VARIANT_TYPE("a{sv}"));
+        if(net){
+            const char *name="",*type="",*device="";gboolean connected=FALSE;
+            if(g_variant_lookup(net,"Name","&s",&name)&&g_variant_lookup(net,"Type","&s",&type)&&
+               g_variant_lookup(net,"Device","&o",&device)){
+                g_variant_lookup(net,"Connected","b",&connected);
+                gchar *encoded=g_base64_encode((const guchar *)name,strlen(name));
+                GVariant *known=g_variant_lookup_value(net,"KnownNetwork",G_VARIANT_TYPE_OBJECT_PATH);
+                printf("network\t%s\t%s\t%s\t%s\t%d\t%d\n",path,device,encoded,type,connected?1:0,known?1:0);
+                if(known)g_variant_unref(known);
+                g_free(encoded);
+            }
+            g_variant_unref(net);
+        }
+        g_variant_unref(ifaces);
+    }
+    g_variant_unref(objects);g_variant_unref(r);return 0;
+}
+static void agent(GDBusConnection *c,const gchar *sender,const gchar *path,const gchar *iface,
+                  const gchar *method,GVariant *params,GDBusMethodInvocation *inv,gpointer data){
+    (void)c;(void)path;(void)iface;(void)data;
+    if(g_strcmp0(sender,owner)){
+        g_dbus_method_invocation_return_dbus_error(inv,IWD ".Agent.Error.Canceled","Wrong service");return;
+    }
+    if(!strcmp(method,"RequestPassphrase")){
+        const char *requested;g_variant_get(params,"(&o)",&requested);
+        if(!strcmp(requested,network)&&secret[0]){
+            g_dbus_method_invocation_return_value(inv,g_variant_new("(s)",secret));return;
+        }
+    }else if(!strcmp(method,"Cancel")||!strcmp(method,"Release")){
+        g_dbus_method_invocation_return_value(inv,NULL);return;
+    }
+    g_dbus_method_invocation_return_dbus_error(inv,IWD ".Agent.Error.Canceled","Credential unavailable");
+}
+static const GDBusInterfaceVTable vt={.method_call=agent};
+static void connected(GObject *source,GAsyncResult *res,gpointer data){
+    (void)data;
+    GError *err=NULL;
+    GVariant *r=g_dbus_connection_call_finish(G_DBUS_CONNECTION(source),res,&err);
+    if(r){status=0;g_variant_unref(r);}
+    if(err){fprintf(stderr,"%s\n",err->message);g_error_free(err);}
+    g_main_loop_quit(loop);
+}
+static int connect_network(const char *path){
+    network=path;
+    if(fgets(secret,sizeof secret,stdin)){
+        size_t n=strcspn(secret,"\r\n");
+        if(!secret[n]&&!feof(stdin))return 1;
+        secret[n]=0;
+    }
+    GError *err=NULL;
+    const char *xml="<node><interface name='" IWD ".Agent'>"
+        "<method name='RequestPassphrase'><arg type='o' direction='in'/><arg type='s' direction='out'/></method>"
+        "<method name='Cancel'><arg type='s' direction='in'/></method><method name='Release'/></interface></node>";
+    GDBusNodeInfo *info=g_dbus_node_info_new_for_xml(xml,&err);
+    if(!info){g_clear_error(&err);return 1;}
+    guint id=g_dbus_connection_register_object(bus,AGENT,info->interfaces[0],&vt,NULL,NULL,&err);
+    if(!id){g_clear_error(&err);g_dbus_node_info_unref(info);return 1;}
+    /* The daemon's unique bus name is pinned; no unrelated client receives secrets. */
+    GVariant *r=call(owner,"/net/connman/iwd",IWD ".AgentManager","RegisterAgent",g_variant_new("(o)",AGENT),5000);
+    if(r){
+        g_variant_unref(r);
+        loop=g_main_loop_new(NULL,FALSE);
+        g_dbus_connection_call(bus,owner,path,IWD ".Network","Connect",NULL,NULL,G_DBUS_CALL_FLAGS_NONE,90000,NULL,connected,NULL);
+        g_main_loop_run(loop);g_main_loop_unref(loop);
+        r=call(owner,"/net/connman/iwd",IWD ".AgentManager","UnregisterAgent",g_variant_new("(o)",AGENT),5000);
+        if(r)g_variant_unref(r);
+    }
+    volatile char *wipe=secret;for(size_t i=0;i<sizeof secret;i++)wipe[i]=0;
+    g_dbus_connection_unregister_object(bus,id);g_dbus_node_info_unref(info);
+    return status;
+}
+int main(int argc,char **argv){
+    if(argc<2||argc>3)return 2;
+    if(argc==3&&(!g_variant_is_object_path(argv[2])||!g_str_has_prefix(argv[2],"/net/connman/iwd/")))return 2;
+    GError *err=NULL;bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,&err);
+    if(!bus){if(err){fprintf(stderr,"%s\n",err->message);g_error_free(err);}return 1;}
+    GVariant *r=call("org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)",IWD),5000);
+    if(!r){g_object_unref(bus);return 1;}
+    g_variant_get(r,"(&s)",&owner);
+    int rc=2;
+    if(argc==2&&!strcmp(argv[1],"list"))rc=list();
+    else if(argc==3&&!strcmp(argv[1],"connect"))rc=connect_network(argv[2]);
+    else if(argc==3&&(!strcmp(argv[1],"scan")||!strcmp(argv[1],"disconnect"))){
+        GVariant *reply=call(owner,argv[2],IWD ".Station",!strcmp(argv[1],"scan")?"Scan":"Disconnect",NULL,10000);
+        rc=reply?0:1;if(reply)g_variant_unref(reply);
+    }
+    g_variant_unref(r);g_object_unref(bus);return rc;
+}

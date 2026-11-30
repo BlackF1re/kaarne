@@ -742,7 +742,7 @@ static void display_settings(Shell *s){
 static const char *network_chooser(void){
     const char *p=getenv("KAARNE_NETWORK_COMMAND");
     if(p&&*p)return p;
-    if(access("/usr/bin/iwgtk",X_OK)==0)return "/usr/bin/iwgtk";
+    if(access("/usr/bin/kaarne-wifi-settings",X_OK)==0&&access("/usr/libexec/kaarne/wifi",X_OK)==0&&access("/usr/bin/iwctl",X_OK)==0)return "/usr/bin/kaarne-wifi-settings";
     if(access("/usr/bin/nm-connection-editor",X_OK)==0)return "/usr/bin/nm-connection-editor";
     return NULL;
 }
@@ -1700,7 +1700,7 @@ static void event(Shell *s,XEvent *e){
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
