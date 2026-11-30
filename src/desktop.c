@@ -237,8 +237,7 @@ static int icons(int argc,char **argv){
                 const guchar *s=src+y*stride+x*n;
                 unsigned gray=(77u*s[0]+150u*s[1]+29u*s[2])>>8;
                 unsigned alpha=n==4?s[3]:255;
-                gray=(gray*alpha+255*(255-alpha)+127)/255;
-                pixels[(y+(ICON_SIZE-h)/2)*ICON_SIZE+x+(ICON_SIZE-w)/2]=(unsigned char)((gray+8)/17);
+                pixels[(y+(ICON_SIZE-h)/2)*ICON_SIZE+x+(ICON_SIZE-w)/2]=(unsigned char)(((alpha+8)/17)*16+(gray+8)/17);
             }
             g_object_unref(p);
         }

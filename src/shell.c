@@ -43,9 +43,17 @@ static Window overlay;
 static int overlay_h, overlay_y, root_w, root_h;
 static int active_surface, pending_power;
 static int history[16],history_count;
+static int view_pages[FOLDER_CHOOSE+1];
+static uint32_t view_focus[FOLDER_CHOOSE+1];
+static int filtered[APP_LIMIT],filtered_count,filtered_category=-1;
+static uint64_t filtered_epoch=UINT64_MAX;
+static char filtered_query[256];
 static int dropdown, menu_app=-1, editing, config_changed, snapshot_count;
 static int selected_page,current_folder,rename_kind,rename_target,keyboard,keyboard_ru,keyboard_shift,keyboard_num;
 static int widget_index;
+static char memory_text[64],storage_text[64];
+static int memory_percent=-1,disk_percent=-1;
+static KuRect clock_widget;
 static Window last_active, watched_active;
 static int fullscreen_active;
 static int platform_pb626;
@@ -190,6 +198,7 @@ static void sample(Shell *s){
     }
 }
 static void resource_text(char *mem,size_t m,char *disk,size_t d){
+    memory_percent=disk_percent=-1;
     unsigned long total=0,available=0,v;char key[64],unit[32];
     FILE *f=fopen("/proc/meminfo","r");
     if(f){char line[256];while(fgets(line,sizeof line,f)){
@@ -198,14 +207,16 @@ static void resource_text(char *mem,size_t m,char *disk,size_t d){
             else if(!strcmp(key,"MemAvailable:"))available=v;
         }
     }fclose(f);}
-    if(total&&available<=total)snprintf(mem,m,_("%lu / %lu MiB"),(total-available)/1024,total/1024);
+    if(total&&available<=total){snprintf(mem,m,_("%lu / %lu MiB"),(total-available)/1024,total/1024);memory_percent=(int)((total-available)*100.0/total);}
     else snprintf(mem,m,"%s",_("Unknown"));
     struct statvfs st;
     if(!statvfs(getenv("HOME")?getenv("HOME"):"/",&st)){
         double free_gib=(double)st.f_bavail*st.f_frsize/1073741824.0;
         snprintf(disk,d,_("%.1f GiB free"),free_gib);
+        if(st.f_blocks)disk_percent=(int)((st.f_blocks-st.f_bavail)*100.0/st.f_blocks);
     }else snprintf(disk,d,"%s",_("Unknown"));
 }
+static void sample_resources(void){resource_text(memory_text,sizeof memory_text,storage_text,sizeof storage_text);}
 static void target(Shell *s,KuRect r,int action,int arg){
     if(r.w<=0||r.h<=0||s->target_count>=TARGET_LIMIT)return;
     int i=s->target_count++;
@@ -244,29 +255,41 @@ static int matches(Shell *s,int i){
     if(s->category>0&&!strstr(a->categories,categories[s->category]))return 0;
     return contains_fold(a->name,s->query)||contains_fold(a->detail,s->query)||contains_fold(a->id,s->query);
 }
+static void update_filter(Shell *s){
+    if(filtered_epoch==s->catalog_epoch&&filtered_category==s->category&&!strcmp(filtered_query,s->query))return;
+    filtered_count=0;for(int i=0;i<s->app_count;i++)if(matches(s,i))filtered[filtered_count++]=i;
+    filtered_epoch=s->catalog_epoch;filtered_category=s->category;snprintf(filtered_query,sizeof filtered_query,"%s",s->query);
+}
 static void remember_icon(int app){
     for(int i=0;i<visible_count;i++)if(visible_apps[i]==app)return;
     if(visible_count<ICON_CACHE)visible_apps[visible_count++]=app;
 }
-static void draw_icon(Shell *s,KuRect r,int app){
+static void draw_icon_bg(Shell *s,KuRect r,int app,KuColor background){
     remember_icon(app);
     Icon *icon=icon_get(s,s->apps[app].id);
     if(s->ui.clipped){KuRect q=ku_intersect(r,s->ui.clip);if(!q.w||!q.h)return;}
     int side=min(ICON_SIZE,min(r.w,r.h));if(side<=0)return;
     if(icon&&icon->found&&icon_image){
         for(int y=0;y<side;y++)for(int x=0;x<side;x++){
-            unsigned n=icon->data[(y*ICON_SIZE/side)*ICON_SIZE+x*ICON_SIZE/side]&15u;
-            if(s->theme==1)n=15-n;else if(s->theme==2)n=n>=8?15:0;
+            unsigned pixel=icon->data[(y*ICON_SIZE/side)*ICON_SIZE+x*ICON_SIZE/side];
+            unsigned n=pixel&15u,a=pixel>>4,bg=background==KU_SURFACE?14u:15u;
+            if(s->theme==1){n=15-n;bg=background==KU_SURFACE?2u:0u;}
+            else if(s->theme==2){n=n>=8?15:0;bg=15;}
+            n=(n*a+bg*(15-a)+7)/15;
             XPutPixel(icon_image,x,y,gray[n]);
         }
         XPutImage(s->d,s->ui.drawable,s->ui.gc,icon_image,0,0,r.x+(r.w-side)/2,r.y+(r.h-side)/2,(unsigned)side,(unsigned)side);
     }else {side=min(40,side);ku_icon(&s->ui,(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side},KU_GRID,KU_INK);}
 }
+static void draw_icon(Shell *s,KuRect r,int app){draw_icon_bg(s,r,app,KU_PAPER);}
 static void tile(Shell *s,KuRect r,int app,int action,int arg,int selected){
     unsigned f=flags(s);
     if(selected||f)ku_surface(&s->ui,r,16,selected?KU_SURFACE:KU_PAPER,KU_INK,f?3:2);
     if(app>=0){
-        draw_icon(s,(KuRect){r.x+4,r.y+2,r.w-8,r.h-((s->show_labels||s->view==APPS)?36:4)},app);
+        int area=r.h-((s->show_labels||s->view==APPS)?36:4),side=min(64,min(r.w-8,area-4));
+        if(side>=24){KuRect icon={r.x+(r.w-side)/2,r.y+(area-side)/2,side,side};
+            ku_surface(&s->ui,icon,16,KU_SURFACE,KU_SURFACE,0);
+            draw_icon_bg(s,(KuRect){icon.x+6,icon.y+6,side-12,side-12},app,KU_SURFACE);}
         if(s->show_labels||s->view==APPS)ku_text(&s->ui,(KuRect){r.x+4,r.y+r.h-34,r.w-8,32},KU_SECONDARY,KU_INK,s->apps[app].name,true);
     }else ku_icon(&s->ui,(KuRect){r.x+(r.w-32)/2,r.y+(r.h-32)/2,32,32},KU_PLUS,KU_MUTED);
     target(s,r,action,arg);
@@ -294,44 +317,83 @@ static int heading(Shell *s,const char *name,int back){
     else text(s,(KuRect){24,12,s->w-48,64},KU_TITLE,KU_INK,name);
     return 88;
 }
+static void quick_tile(Shell *s,KuRect r,KuIcon icon,const char *label,const char *value,int action,int arg){
+    ku_surface(&s->ui,r,16,KU_PAPER,KU_CONTROL,2);
+    if(flags(s))ku_surface(&s->ui,r,16,KU_PAPER,KU_INK,3);
+    ku_icon(&s->ui,(KuRect){r.x+12,r.y+10,28,28},icon,KU_INK);
+    text(s,(KuRect){r.x+12,r.y+40,r.w-24,26},KU_SECONDARY,KU_INK,label);
+    if(value)text(s,(KuRect){r.x+12,r.y+66,r.w-24,24},KU_META,KU_MUTED,value);
+    target(s,r,action,arg);
+}
+static void resource_tile(Shell *s,KuRect r,const char *label,const char *value,int percent){
+    ku_surface(&s->ui,r,16,KU_PAPER,flags(s)?KU_INK:KU_CONTROL,flags(s)?3:2);
+    text(s,(KuRect){r.x+12,r.y+6,r.w-24,28},KU_SECONDARY,KU_MUTED,label);
+    text(s,(KuRect){r.x+12,r.y+34,r.w-24,32},KU_BODY,KU_INK,value);
+    if(percent>=0)ku_progress(&s->ui,(KuRect){r.x+12,r.y+r.h-22,r.w-24,10},percent,100);
+    target(s,r,GO,STATUS);
+}
+static void home_tools(Shell *s,int x,int y,int width,int height,int landscape){
+    int n=0;char light[32],wifi[32];
+    const char *labels[4],*values[4];KuIcon icons[4];int actions[4];
+    if(s->wifi>=0||s->wifi_enabled>=0){
+        snprintf(wifi,sizeof wifi,"%s",s->wifi==1?_("Connected"):_("Disconnected"));
+        labels[n]=_("Wi-Fi");values[n]=wifi;icons[n]=KU_WIFI;actions[n++]=QUICK_OPEN;
+    }
+    if(s->light>=0){snprintf(light,sizeof light,"%d%%",s->light);labels[n]=_("Frontlight");values[n]=light;icons[n]=KU_SUN;actions[n++]=QUICK_OPEN;}
+    labels[n]=_("Keyboard");values[n]=NULL;icons[n]=KU_KEYBOARD;actions[n++]=KEYBOARD;
+    if(getenv("KAARNE_REFRESH_COMMAND")){labels[n]=_("Full refresh");values[n]=NULL;icons[n]=KU_REFRESH;actions[n++]=REFRESH;}
+    if(n<4){labels[n]=_("Quick settings");values[n]=NULL;icons[n]=KU_SETTINGS;actions[n++]=QUICK_OPEN;}
+    if(n<4){labels[n]=_("Settings");values[n]=NULL;icons[n]=KU_SETTINGS;actions[n++]=GO;}
+    int columns=landscape?2:n,step=(width-(columns-1)*8)/columns;
+    if(height<96)return;
+    for(int i=0;i<n;i++)quick_tile(s,(KuRect){x+(i%columns)*(step+8),y+(i/columns)*104,step,96},icons[i],labels[i],values[i],actions[i],actions[i]==GO?SETTINGS:0);
+    int top=y+((n+columns-1)/columns)*104;
+    int count=0;
+    char battery[32],frontlight[32],clock[32],windows_count[32];
+    time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);
+    snprintf(battery,sizeof battery,s->battery>=0?"%d%%":"—",s->battery);
+    snprintf(frontlight,sizeof frontlight,s->light>=0?"%d%%":"—",s->light);
+    if(s->widget_mask&32)read_windows(s);
+    snprintf(windows_count,sizeof windows_count,"%d",s->window_count);
+    const char *names[]={_("Memory"),_("Storage"),_("Battery"),_("Clock"),_("Frontlight"),_("Open windows")};
+    const char *data[]={memory_text,storage_text,battery,clock,frontlight,windows_count};
+    int percents[]={memory_percent,disk_percent,s->battery,-1,s->light,-1};
+    int cols=landscape?1:2,w=(width-(cols-1)*8)/cols;
+    for(int i=0;i<6;i++)if(s->widget_mask&(1<<i)){
+        KuRect r={x+(count%cols)*(w+8),top+(count/cols)*104,w,96};
+        if(r.y+r.h>y+height)break;
+        resource_tile(s,r,names[i],data[i],percents[i]);
+        if(i==3)clock_widget=r;
+        if(i==5)s->targets[s->target_count-1].arg=WINDOWS;
+        count++;
+    }
+}
 static void home(Shell *s,int edit){
+    clock_widget=(KuRect){0};
     int columns=cols(s),count=page_size(s),rws=count/columns;
-    int grid_height=min(rws*136,s->body_h-(s->widget_mask&&s->h>680?248:160));
-    int gap=8,w=(s->w-48-(columns-1)*gap)/columns,h=max(64,(grid_height-(rws-1)*gap)/rws);
+    int landscape=s->w>s->h&&s->w>=900&&!edit;
+    int width=s->w-48,side=landscape?min(300,width/3):0,grid_width=width-side-(landscape?16:0);
+    int available=s->body_h-(s->widget_mask&&s->h>680?248:160);
+    int grid_height=min(rws*136,available);
+    if(!edit&&!landscape&&s->body_h>=680)grid_height=min(grid_height,max(rws*64+(rws-1)*8,s->body_h-360));
+    int gap=8,w=(grid_width-(columns-1)*gap)/columns,h=max(64,(grid_height-(rws-1)*gap)/rws);
     s->page=clamp(s->page,0,page_count(s)-1);
     for(int i=0;i<count;i++){
-        int slot=s->page*count+i;
-        if(slot>=SLOT_LIMIT)break;
+        int slot=s->page*count+i;if(slot>=SLOT_LIMIT)break;
         Slot *p=&s->slots[slot];int a=p->id&&!p->state?app_find(s,p->id):-1;
+        KuRect r={24+(i%columns)*(w+gap),12+(i/columns)*(h+gap),w,h};
         if(p->state==4&&p->folder>0&&p->folder<=FOLDER_LIMIT&&s->folder_names[p->folder-1]){
-            KuRect r={24+(i%columns)*(w+gap),12+(i/columns)*(h+gap),w,h};
             folder_tile(s,r,p->folder,edit?EDIT_PICK:FOLDER_OPEN,edit?slot:p->folder,edit&&s->edit_slot==slot);continue;
         }
         if((a<0&&!edit)||(edit&&p->state!=0))continue;
-        KuRect r={24+(i%columns)*(w+gap),12+(i/columns)*(h+gap),w,h};
         tile(s,r,a,edit?EDIT_PICK:APP,edit?slot:a,edit&&s->edit_slot==slot);
     }
-    int y=grid_height+20;
-    if(!edit&&s->body_h-y>=300){
-        int half=(s->w-56)/2;
-        row(s,(KuRect){24,y,half,72},_("Quick settings"),s->wifi==1?_("Wi-Fi connected"):NULL,QUICK_OPEN,0);
-        row(s,(KuRect){32+half,y,s->w-56-half,72},_("Settings"),NULL,GO,SETTINGS);y+=80;
-    }
-    if(!edit&&s->body_h-y>=216&&s->widget_mask){
-        char a[64],b[64],battery[32],light[32],clock[32],windows_count[32];resource_text(a,sizeof a,b,sizeof b);
-        time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);
-        snprintf(battery,sizeof battery,s->battery>=0?"%d%%":"—",s->battery);
-        snprintf(light,sizeof light,s->light>=0?"%d%%":"—",s->light);
-        if(s->widget_mask&32)read_windows(s);
-        snprintf(windows_count,sizeof windows_count,"%d",s->window_count);
-        const char *names[]={_("Memory"),_("Storage"),_("Battery"),_("Clock"),_("Frontlight"),_("Open windows")};
-        const char *values[]={a,b,battery,clock,light,windows_count};
-        int half=(s->w-56)/2,shown=0,max_items=2*max(1,(s->body_h-y-148)/80);
-        for(int i=0;i<6&&shown<max_items;i++)if(s->widget_mask&(1<<i)){
-            row(s,(KuRect){24+(shown%2)*(half+8),y+(shown/2)*80,half,72},names[i],values[i],GO,i==5?WINDOWS:STATUS);shown++;
-        }
-    }
     int py=s->body_h-140;
+    if(!edit){
+        int y=12+rws*h+(rws-1)*gap+12;
+        if(landscape)home_tools(s,24+grid_width+16,12,side,py-20,1);
+        else home_tools(s,24,y,width,py-y-8,0);
+    }
     pagination(s,py,s->page,page_count(s));
     if(edit){
         int w2=(s->w-64)/3;
@@ -403,12 +465,11 @@ static void applications(Shell *s){
     int available=bottom-y-76,list=s->list||keyboard||picking;
     if(keyboard&&available<72){draw_keyboard(s);return;}
     int columns=cols(s),per=list?max(1,available/80):columns*max(1,available/112);
-    int count=0;for(int i=0;i<s->app_count;i++)if(matches(s,i))count++;
+    update_filter(s);int count=filtered_count;
     int pages=max(1,(count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
-    int start=s->app_page*per,index=0,shown=0;
-    for(int i=0;i<s->app_count&&shown<per;i++){
-        if(!matches(s,i))continue;
-        if(index++<start)continue;
+    int start=s->app_page*per,shown=0;
+    for(int index=start;index<count&&shown<per;index++){
+        int i=filtered[index];
         if(list){
             KuRect r={24,y+shown*80,s->w-48,72};
             draw_icon(s,(KuRect){r.x,r.y,64,r.h},i);
@@ -423,7 +484,11 @@ static void applications(Shell *s){
             tile(s,(KuRect){24+(shown%columns)*(tw+8),y+(shown/columns)*112,tw,104},i,APP,i,0);
         }shown++;
     }
-    if(!count)ku_text(&s->ui,(KuRect){24,y,s->w-48,80},KU_BODY,KU_MUTED,s->job.kind==1?_("Loading applications…"):_("No matching applications"),true);
+    if(!count){
+        ku_icon(&s->ui,(KuRect){(s->w-40)/2,y+4,40,40},KU_SEARCH,KU_MUTED);
+        ku_text(&s->ui,(KuRect){24,y+48,s->w-48,56},KU_BODY,KU_INK,s->job.kind==1?_("Loading applications…"):_("No matching applications"),true);
+        if(*s->query&&bottom-y>=192)button(s,(KuRect){(s->w-240)/2,y+112,240,64},_("Clear search"),KU_SECONDARY_BUTTON,QUERY,-1);
+    }
     pagination(s,bottom-68,s->app_page,pages);
     if(keyboard)draw_keyboard(s);
 }
@@ -558,7 +623,7 @@ static void widgets(Shell *s){
     button(s,(KuRect){24,s->body_h-68,s->w-48,64},_("Refresh values"),KU_SECONDARY_BUTTON,RESCAN,0);
 }
 static void widget_settings(Shell *s){
-    int y=heading(s,widget_name(widget_index),1);char a[64],b[64];resource_text(a,sizeof a,b,sizeof b);
+    int y=heading(s,widget_name(widget_index),1);const char *a=memory_text,*b=storage_text;
     ku_surface(&s->ui,(KuRect){24,y,s->w-48,112},20,KU_SURFACE,KU_LINE,2);
     text(s,(KuRect){48,y+8,s->w-96,44},KU_BODY,KU_INK,widget_name(widget_index));
     text(s,(KuRect){48,y+52,s->w-96,48},KU_SECONDARY,KU_MUTED,widget_index==0?a:widget_index==1?b:_("Updates on request"));
@@ -566,8 +631,8 @@ static void widget_settings(Shell *s){
     button(s,(KuRect){24,y+208,s->w-48,64},_("Refresh values"),KU_SECONDARY_BUTTON,RESCAN,0);
 }
 static void status_view(Shell *s){
-    int y=heading(s,_("System status"),1);char a[64],b[64],c[64];
-    resource_text(a,sizeof a,b,sizeof b);
+    int y=heading(s,_("System status"),1);char c[64];
+    const char *a=memory_text,*b=storage_text;
     row(s,(KuRect){24,y,s->w-48,80},_("Memory"),a,RESCAN,0);
     row(s,(KuRect){24,y+88,s->w-48,80},_("Storage"),b,RESCAN,0);
     if(s->battery>=0)snprintf(c,sizeof c,"%d%%",s->battery);else snprintf(c,sizeof c,"%s",_("Unknown"));
@@ -830,11 +895,14 @@ static void go(Shell *s,int view){
     if(s->quick)show_quick(s);
     if(editing&&view!=EDIT){cancel_edit(s);}
     if(view==EDIT&&!editing)begin_edit(s);
-    if(view!=s->view){if(view<=WINDOWS)history_count=0;else if(history_count<16)history[history_count++]=s->view;}
-    keyboard=0;s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=0;s->input=(KuInput){0};dropdown=0;
-    if(view==HOME||view==STATUS)sample(s);
+    if(view!=s->view){
+        view_pages[s->view]=s->app_page;view_focus[s->view]=s->input.focus;
+        if(view<=WINDOWS)history_count=0;else if(history_count<16)history[history_count++]=s->view;
+    }
+    keyboard=0;s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
+    if(view==HOME||view==STATUS){sample(s);sample_resources();}
     if(view==APPS&&s->watch<0)s->need_catalog=1;
-    if(view==PAGES)selected_page=s->page;
+    if(view==PAGES&&s->previous!=RENAME)selected_page=s->page;
     activate(s,s->win);s->dirty=1;s->damage=(KuRect){0};draw_panels(s,0,1);
 }
 static void spawn_command(Shell *s,const char *file,const char *arg){
@@ -874,9 +942,9 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case APP_MENU:if(arg>=0&&arg<s->app_count){menu_app=arg;snprintf(menu_id,sizeof menu_id,"%s",s->apps[arg].id);go(s,PROPERTIES);}break;
     case WINDOW:if(arg>=0&&arg<s->window_count)activate(s,s->windows[arg]);break;
     case CLOSE_WINDOW:if(arg>=0&&arg<s->window_count)close_window(s,s->windows[arg]);break;
-    case QUERY:keyboard=1;if(s->ic)XSetICFocus(s->ic);break;
+    case QUERY:if(arg==-1){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->app_page=0;}else keyboard=1;if(s->ic)XSetICFocus(s->ic);break;
     case MODE:s->list=arg;s->app_page=0;break;
-    case CATEGORY:s->category=arg;go(s,APPS);break;
+    case CATEGORY:s->category=arg;view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);break;
     case QUICK_OPEN:show_quick(s);break;
     case DISMISS:s->confirm=0;s->message[0]=0;break;
     case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else s->confirm=arg-1;break;
@@ -1004,7 +1072,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case SYSTEM_SETTINGS:spawn_command(s,getenv("KAARNE_SETTINGS_COMMAND")?getenv("KAARNE_SETTINGS_COMMAND"):"pb626-control-center",NULL);break;
     case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
-    case RESCAN:sample(s);s->need_catalog=1;break;
+    case RESCAN:sample(s);sample_resources();s->need_catalog=1;break;
     case EXIT_SHELL:s->running=0;break;
     default:break;
     }
@@ -1038,7 +1106,7 @@ static void key(Shell *s,XKeyEvent *e){
     KeySym sym=NoSymbol;char buf[128];int n=0;
     if(s->ic&&e->window==s->win){Status status;n=Xutf8LookupString(s->ic,e,buf,sizeof buf,&sym,&status);if(status==XBufferOverflow)n=0;}
     else n=XLookupString(e,buf,sizeof buf,&sym,NULL);
-    if((e->state&Mod4Mask)&&sym==XK_Home){go(s,HOME);return;}
+    if((e->state&Mod4Mask)&&sym==XK_Home){action(s,GO,HOME,(KuRect){0},0);return;}
     if(((e->state&Mod4Mask)&&sym>=XK_F1&&sym<=XK_F3)||(getenv("KAARNE_HARDWARE_KEYS")&&sym>=XK_F9&&sym<=XK_F11)){
         if(sym>=XK_F9&&sym<=XK_F11)sym=XK_F1+(sym-XK_F9);
         if(sym==XK_F3)show_quick(s);else go(s,sym==XK_F1?APPS:WINDOWS);
@@ -1077,7 +1145,7 @@ static void key(Shell *s,XKeyEvent *e){
     if((sym==XK_Return||sym==XK_space)&&selected){action(s,selected->action,selected->arg,selected->rect,selected->rect.x+selected->rect.w/2);return;}
     if(sym==XK_Left||sym==XK_Page_Up)action(s,PREV,0,(KuRect){0},0);
     else if(sym==XK_Right||sym==XK_Page_Down)action(s,NEXT,0,(KuRect){0},0);
-    else if(sym==XK_Menu)go(s,SETTINGS);
+    else if(sym==XK_Menu){if(selected&&selected->action==APP)action(s,APP_MENU,selected->arg,selected->rect,0);else go(s,SETTINGS);}
 }
 static Window create_window(Shell *s,int override,int w,int h){
     XSetWindowAttributes a={0};a.override_redirect=override;a.background_pixel=WhitePixel(s->d,DefaultScreen(s->d));
@@ -1162,12 +1230,12 @@ int main(int argc,char **argv){
     if(platform_pb626){setenv("KAARNE_KEYBOARD_COMMAND","/usr/libexec/kaarne/keyboard",0);}
     Shell *s=calloc(1,sizeof *s);if(!s)return 1;
     s->job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
-    config_load(s);keyboard_ru=strstr(setlocale(LC_CTYPE,NULL),"ru")!=NULL;ku_edit_init(&s->edit,s->query,sizeof s->query);
+    config_load(s);s->page=s->start_page;keyboard_ru=strstr(setlocale(LC_CTYPE,NULL),"ru")!=NULL;ku_edit_init(&s->edit,s->query,sizeof s->query);
     sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGTERM);sigaddset(&signals,SIGINT);sigaddset(&signals,SIGCHLD);
     sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
     if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
     fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
-    sample(s);s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
+    sample(s);sample_resources();s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
     panels(s);
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
@@ -1198,7 +1266,7 @@ int main(int argc,char **argv){
         }
         job_timeout(s);
         int minute=(int)(time(NULL)/60);
-        if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&(s->widget_mask&8)){s->dirty=1;s->damage=(KuRect){0};}}
+        if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
     }
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);

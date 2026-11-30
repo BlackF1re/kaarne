@@ -485,3 +485,6 @@ msgstr "Выйти из сеанса"
 
 msgid "End the desktop session?"
 msgstr "Завершить сеанс?"
+
+msgid "Clear search"
+msgstr "Очистить поиск"

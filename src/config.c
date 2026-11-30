@@ -80,6 +80,7 @@ void config_save(Shell *s){
 }
 int slot_empty(const Slot *p){return !p->id&&p->state!=4;}
 void slots_index(Shell *s){
+    s->catalog_epoch++;
     for(int i=0;i<s->app_count;i++)s->apps[i].slot=-1;
     for(int i=0;i<s->slot_count;i++)if(s->slots[i].id){
         int a=app_find(s,s->slots[i].id);if(a>=0)s->apps[a].slot=i;
