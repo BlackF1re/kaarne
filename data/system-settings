@@ -347,7 +347,7 @@ def main():
                 line=ttk.Frame(p);line.pack(fill="x",pady=4)
                 ttk.Label(line,text=gesture,width=7).pack(side="left")
                 ttk.Combobox(line,textvariable=entries[k*3+j],values=tuple(map(display_action,available)),state="readonly",width=10).pack(side="left",expand=True,fill="x")
-        button(p,"Apply (next session)",lambda:act(save_buttons,hold.get(),double.get(),[stored_action(v.get()) for v in entries])).pack(fill="x",pady=8)
+        button(p,"Apply",lambda:act(save_buttons,hold.get(),double.get(),[stored_action(v.get()) for v in entries])).pack(fill="x",pady=8)
     if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
         p=page("Power button")
         try:

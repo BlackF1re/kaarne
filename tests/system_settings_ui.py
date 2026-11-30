@@ -60,8 +60,8 @@ with tempfile.TemporaryDirectory() as directory:
             button("Apply hostname").invoke()
             wait(lambda: any(x[:2]==("/mock/provider","hostname") for x in requests))
             wait(lambda:not button("Apply hostname").instate(["disabled"]))
-            choose("Buttons");button("Apply (next session)").invoke()
-            wait(lambda:not button("Apply (next session)").instate(["disabled"]))
+            choose("Buttons");button("Apply").invoke()
+            wait(lambda:not button("Apply").instate(["disabled"]))
             assert (config/"buttons.conf").read_text().split()[:2]==["500","350"]
             choose("Power button");button("Apply").invoke()
             wait(lambda:not button("Apply").instate(["disabled"]))

@@ -53,6 +53,7 @@ static int tab_count,tab_offset;
 static KuRect tab_more;
 static bool tab_more_pressed,logout_requested;
 static void draw_tabs(Shell *);
+static int tab_wrap(KuCanvas *,const char *,int,char [128][256]);
 static Atom lifecycle_atom,physical_button,display_request,keyboard_request;
 static KaButtons physical_keys;
 static bool physical_enabled,pointer_fallback,pointer_vertical;
@@ -75,7 +76,7 @@ static struct { KuRangeDrag drag; Target target; Window window; int value,maximu
 static void slider_cancel(Shell *s){if(slider.drag.active){slider.drag.active=false;ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}
 static int slider_value(Window w,int action,int fallback){return slider.drag.active&&slider.window==w&&slider.target.action==action?slider.value:fallback;}
 static int history[16],history_count;
-static int view_pages[STATUS_LABEL_SETTINGS+1];
+static int view_pages[STATUS_LABEL_SETTINGS+1],body_page_max;
 static uint32_t view_focus[STATUS_LABEL_SETTINGS+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
@@ -436,6 +437,7 @@ static int rows(Shell *s,int available){return max(1,min(s->rows,(available+8)/7
 static int page_size(Shell *s){int reserve=s->h>680&&s->widget_mask?248:160;return cols(s)*rows(s,s->body_h-reserve);}
 static int page_count(Shell *s){return max(1,(s->slot_count+page_size(s)-1)/page_size(s));}
 static void pagination(Shell *s,int y,int p,int count){
+    body_page_max=max(0,count-1);
     KuRect r={24,y,s->w-48,64};
     ku_pagination(&s->ui,r,p,count,0);
     if(p>0)target(s,(KuRect){24,y,64,64},PREV,0);
@@ -1015,13 +1017,19 @@ static void desktop_settings(Shell *s){
     char value[64];snprintf(value,sizeof value,"%d × %d",s->columns,s->rows);
     text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,_("Grid"));y+=32;
     KuRect r={24,y,s->w-48,64};ku_dropdown(&s->ui,r,value,dropdown,flags(s));target(s,r,GRID,-1);y+=72;
+    int compact=s->body_h-y<240&&s->w>=440,half=(s->w-56)/2;
     if(dropdown){
         const char *names[]={"3 × 4","4 × 5","5 × 6","4 × 3"};
-        for(int i=0;i<4;i++){KuRect o={24,y+i*64,s->w-48,64};ku_option(&s->ui,o,names[i],flags(s));target(s,o,GRID,i);}
+        int cols=compact?2:1,w=(s->w-48-(cols-1)*8)/cols;
+        for(int i=0;i<4;i++){KuRect o={24+(i%cols)*(w+8),y+(i/cols)*64,w,64};ku_option(&s->ui,o,names[i],flags(s));target(s,o,GRID,i);}
     }else{
-        row(s,(KuRect){24,y,s->w-48,80},_("Pages"),_("Manage desktop pages"),GO,PAGES);y+=88;
-        row(s,(KuRect){24,y,s->w-48,80},_("Edit layout"),_("Move or remove shortcuts"),GO,EDIT);y+=88;
-        int half=(s->w-56)/2;
+        if(compact){
+            row(s,(KuRect){24,y,half,80},_("Pages"),_("Manage desktop pages"),GO,PAGES);
+            row(s,(KuRect){32+half,y,half,80},_("Edit layout"),_("Move or remove shortcuts"),GO,EDIT);y+=88;
+        }else{
+            row(s,(KuRect){24,y,s->w-48,80},_("Pages"),_("Manage desktop pages"),GO,PAGES);y+=88;
+            row(s,(KuRect){24,y,s->w-48,80},_("Edit layout"),_("Move or remove shortcuts"),GO,EDIT);y+=88;
+        }
         button(s,(KuRect){24,y,half,64},_("New folder"),KU_SECONDARY_BUTTON,FOLDER_NEW,0);
         button(s,(KuRect){32+half,y,s->w-56-half,64},_("New shortcut"),KU_SECONDARY_BUTTON,SHORTCUT_NEW,0);
     }
@@ -1067,10 +1075,11 @@ static void hidden_view(Shell *s){
 static void appearance(Shell *s){
     int y=heading(s,_("Appearance"),1);
     const char *names[]={_("Light"),_("Dark"),_("Monochrome")};
+    int cols=s->body_h<600&&s->w>=600?3:1,tw=(s->w-48-(cols-1)*8)/cols;
     for(int i=0;i<3;i++){
-        KuRect r={24,y+i*72,s->w-48,64};ku_radio(&s->ui,r,names[i],flags(s)|(s->theme==i?KU_SELECTED:0));target(s,r,THEME,i);
+        KuRect r={24+(i%cols)*(tw+8),y+(i/cols)*72,tw,64};ku_radio(&s->ui,r,names[i],flags(s)|(s->theme==i?KU_SELECTED:0));target(s,r,THEME,i);
     }
-    y+=224;
+    y+=((3+cols-1)/cols)*72+8;
     int preview=slider_value(s->win,FONT_SCALE,s->font_percent-85);
     char label[64];snprintf(label,sizeof label,_("Text size: %d%%"),85+preview);
     text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
@@ -1182,14 +1191,13 @@ static void widget_settings(Shell *s){
     button(s,(KuRect){24,y+208,s->w-48,64},_("Refresh values"),KU_SECONDARY_BUTTON,RESCAN,0);
 }
 static void status_view(Shell *s){
-    int y=heading(s,_("System status"),1);char c[64];
-    const char *a=memory_text,*b=storage_text;
-    row(s,(KuRect){24,y,s->w-48,80},_("Memory"),a,RESCAN,0);
-    row(s,(KuRect){24,y+88,s->w-48,80},_("Storage"),b,RESCAN,0);
-    if(s->battery>=0)battery_label(s->battery_state,c);else snprintf(c,sizeof c,"%s",_("Unknown"));
-    row(s,(KuRect){24,y+176,s->w-48,80},_("Battery"),c,RESCAN,0);
-    row(s,(KuRect){24,y+264,s->w-48,80},_("Wi-Fi"),s->wifi<0?_("Unknown"):s->wifi?_("Connected"):_("Disconnected"),RESCAN,0);
-    if(s->light>=0){snprintf(c,sizeof c,"%d%%",s->light);row(s,(KuRect){24,y+352,s->w-48,80},_("Frontlight"),c,RESCAN,0);}
+    int y=heading(s,_("System status"),1);char battery[64],light[64];
+    if(s->battery>=0)battery_label(s->battery_state,battery);else snprintf(battery,sizeof battery,"%s",_("Unknown"));
+    snprintf(light,sizeof light,"%d%%",s->light);
+    const char *names[]={_("Memory"),_("Storage"),_("Battery"),_("Wi-Fi"),_("Frontlight")};
+    const char *values[]={memory_text,storage_text,battery,s->wifi<0?_("Unknown"):s->wifi?_("Connected"):_("Disconnected"),light};
+    int count=s->light>=0?5:4,cols=s->body_h-y<count*88&&s->w>=440?2:1,w=(s->w-48-(cols-1)*8)/cols;
+    for(int i=0;i<count;i++)row(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*88,w,80},names[i],values[i],RESCAN,0);
 }
 static void properties(Shell *s){
     int y=heading(s,_("Application"),1);
@@ -1276,8 +1284,12 @@ static void form_view(Shell *s){
     if(!rename&&!keyboard){check(s,(KuRect){24,top+((end-begin+columns-1)/columns)*104,s->w-48,64},_("Run in terminal"),s->form_terminal,FORM_TERMINAL,0);}
     int bottom=keyboard?keyboard_top(s):s->body_h;
     int half=(s->w-56)/2;
-    button(s,(KuRect){24,bottom-68,half,64},keyboard?_("Hide keyboard"):_("Cancel"),KU_SECONDARY_BUTTON,keyboard?KEY_DONE:FORM_CANCEL,0);
-    button(s,(KuRect){32+half,bottom-68,s->w-56-half,64},_("Save"),KU_PRIMARY,FORM_SAVE,0);
+    /* The keyboard already has a Done key. Do not overlap the text field
+       with a second footer in short landscape work areas. */
+    if(!keyboard||bottom-68>=y){
+        button(s,(KuRect){24,bottom-68,half,64},keyboard?_("Hide keyboard"):_("Cancel"),KU_SECONDARY_BUTTON,keyboard?KEY_DONE:FORM_CANCEL,0);
+        button(s,(KuRect){32+half,bottom-68,s->w-56-half,64},_("Save"),KU_PRIMARY,FORM_SAVE,0);
+    }
     if(keyboard)draw_keyboard(s);
 }
 static const char *lock_command(void){
@@ -1285,22 +1297,22 @@ static const char *lock_command(void){
     return p&&*p?p:access("/usr/bin/xsecurelock",X_OK)==0?"/usr/bin/kaarne-lock":NULL;
 }
 static void power(Shell *s){
-    int y=heading(s,_("Power"),1);
-    if(lock_command()){row(s,(KuRect){24,y,s->w-48,80},_("Lock"),NULL,POWER_ACTION,1);y+=88;}
-    if(can_sleep()){
-        unsigned modes=sleep_modes();
-        row(s,(KuRect){24,y,s->w-48,80},_("Sleep"),modes?sleep_mode_label(s->sleep_mode):NULL,POWER_ACTION,7);y+=88;
-    }
-    row(s,(KuRect){24,y,s->w-48,80},_("Restart"),NULL,POWER_ACTION,2);
-    row(s,(KuRect){24,y+88,s->w-48,80},_("Power off"),NULL,POWER_ACTION,3);
-    row(s,(KuRect){24,y+176,s->w-48,80},_("Log out"),NULL,POWER_ACTION,6);
+    int y=heading(s,_("Power"),1),n=0;
+    const char *names[5],*details[5];int args[5];
+    if(lock_command()){names[n]=_("Lock");details[n]=NULL;args[n++]=1;}
+    if(can_sleep()){names[n]=_("Sleep");details[n]=sleep_modes()?sleep_mode_label(s->sleep_mode):NULL;args[n++]=7;}
+    names[n]=_("Restart");details[n]=NULL;args[n++]=2;
+    names[n]=_("Power off");details[n]=NULL;args[n++]=3;
+    names[n]=_("Log out");details[n]=NULL;args[n++]=6;
+    int cols=s->body_h-y<n*88&&s->w>=440?2:1,w=(s->w-48-(cols-1)*8)/cols;
+    for(int i=0;i<n;i++)row(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*88,w,80},names[i],details[i],POWER_ACTION,args[i]);
 }
 static void body(Shell *s){
     ku_target(&s->ui,s->win);
     KuRect full={0,0,s->w,s->body_h};
     KuRect damage=s->damage.w>0?ku_intersect(full,s->damage):full;
     ku_clip(&s->ui,damage);ku_clear(&s->ui,damage);
-    s->target_count=0;visible_count=0;
+    s->target_count=0;visible_count=0;body_page_max=0;
     switch(s->view){
     case HOME:home(s,0);break;case EDIT:home(s,1);break;case APPS:case FOLDER_PICK:applications(s);break;
     case WINDOWS:windows(s);break;case SETTINGS:settings(s);break;case DESKTOP:desktop_settings(s);break;
@@ -1321,15 +1333,21 @@ static void body(Shell *s){
 static void modal_draw(Shell *s){
     if(!modal)return;
     ku_target(&s->ui,modal);
-    {
-        int w=max(1,min(modal_w-48,640)),x=(modal_w-w)/2,y=max(0,(modal_h-240)/2);
-        KuRect r={x,y,w,240};s->target_count=0;
-        ku_dialog(&s->ui,r,s->confirm?_("Confirm action"):_("Operation failed"),
-            s->confirm==1?_("Restart the device?"):s->confirm==2?_("Power off the device?"):
-            s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->confirm==5?_("End the desktop session?"):s->message);
-        button(s,(KuRect){x+24,y+152,(w-56)/2,64},_("Cancel"),KU_SECONDARY_BUTTON,DISMISS,0);
-        button(s,(KuRect){x+32+(w-56)/2,y+152,(w-56)/2,64},s->confirm?_("Confirm"):_("Close"),KU_PRIMARY,s->confirm?CONFIRM:DISMISS,0);
-    }
+    int w=max(1,min(modal_w-48,640)),x=(modal_w-w)/2;
+    const char *detail=s->confirm==1?_("Restart the device?"):s->confirm==2?_("Power off the device?"):
+        s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->confirm==5?_("End the desktop session?"):s->message;
+    char lines[128][256]={{0}};
+    int count=tab_wrap(&s->ui,detail,max(1,w-48),lines);
+    int lh=max(32,32*s->font_percent/100);
+    int shown=min(count,max(1,(modal_h-240)/lh+1));
+    int extra=(shown-1)*lh,h=240+extra,y=max(0,(modal_h-h)/2);
+    s->target_count=0;
+    ku_dialog(&s->ui,(KuRect){x,y,w,h},s->confirm?_("Confirm action"):_("Operation failed"),"");
+    for(int i=0;i<shown;i++)text(s,(KuRect){x+24,y+80+i*lh,w-48,lh},KU_SECONDARY,KU_INK,i==shown-1&&shown<count?"…":lines[i]);
+    if(s->confirm){
+        button(s,(KuRect){x+24,y+152+extra,(w-56)/2,64},_("Cancel"),KU_SECONDARY_BUTTON,DISMISS,0);
+        button(s,(KuRect){x+32+(w-56)/2,y+152+extra,(w-56)/2,64},_("Confirm"),KU_PRIMARY,CONFIRM,0);
+    }else button(s,(KuRect){x+24,y+152+extra,w-48,64},_("Close"),KU_PRIMARY,DISMISS,0);
     s->dirty=0;s->damage=(KuRect){0};
 }
 static void modal_open(Shell *s){
@@ -1682,7 +1700,7 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
 static void platform(Shell *s,const char *op,const char *value){
     const char *helper=getenv("KAARNE_PLATFORM");
     if(!helper||!*helper){snprintf(s->message,sizeof s->message,"%s",_("System action unavailable"));return;}
-    if(s->job.kind==2)job_cancel(s);
+    if(s->job.kind==2||s->job.kind==10)job_cancel(s);
     if(!run_command(s,helper,op,value))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 }
 static void request_sleep(Shell *s,bool idle){
@@ -1718,7 +1736,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     switch(a){
     case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;go(s,arg);break;
     case BACK:{int v=history_count?history[--history_count]:HOME;int n=history_count;go(s,v);history_count=v<=WINDOWS?0:n;break;}
-    case PREV:case NEXT:{int delta=a==NEXT?1:-1;if(s->view==HOME||s->view==EDIT){s->page=clamp(s->page+delta,0,page_count(s)-1);if(!editing)config_save(s);}else s->app_page=max(0,s->app_page+delta);break;}
+    case PREV:case NEXT:{int delta=a==NEXT?1:-1;if(s->view==HOME||s->view==EDIT){s->page=clamp(s->page+delta,0,page_count(s)-1);if(!editing)config_save(s);}else s->app_page=clamp(s->app_page+delta,0,body_page_max);break;}
     case APP:{
         if(arg<0||arg>=s->app_count)break;
         unsigned long now=monotonic_ms();
@@ -1945,7 +1963,12 @@ static void click(Shell *s,XButtonEvent *e,int press){
     Target *t=s->targets;int n=s->target_count,which=1;
     if(e->button!=Button1&&e->button!=Button3)return;
     if(modal){if(e->window!=modal)return;which=4;}
-    else if(e->window==s->top){if(!press)show_quick(s);return;}
+    else if(e->window==s->top){
+        if(press){pressed_window=e->window;pressed_button=e->button;}
+        else if(pressed_window==s->top&&pressed_button==Button1&&e->button==Button1&&ku_contains((KuRect){0,0,root_w,64},e->x,e->y))show_quick(s);
+        if(!press)pressed_window=None;
+        return;
+    }
     if(e->window==tabs_dock){
         if(modal||s->quick||e->button!=Button1)return;
         Window w=None;for(int i=0;i<tab_count;i++)if(ku_contains(tab_rects[i],e->x,e->y)){w=tab_windows[i];break;}
@@ -2083,6 +2106,14 @@ static void physical_pointer(Shell *s){
     XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=s->root;e.xclient.message_type=display_request;e.xclient.format=32;
     e.xclient.data.l[0]=2;e.xclient.data.l[1]=pointer_vertical?2:1;XSendEvent(s->d,s->root,False,StructureNotifyMask,&e);XFlush(s->d);
 }
+static void reload_buttons(Shell *s){
+    if(!*s->config)return;
+    char path[sizeof s->config];memcpy(path,s->config,strlen(s->config)+1);
+    char *slash=strrchr(path,'/');
+    if(slash&&(size_t)(slash-path)+sizeof "/buttons.conf"<=sizeof path){
+        strcpy(slash,"/buttons.conf");FILE *f=fopen(path,"r");if(f){(void)ka_buttons_load(&physical_keys,f);fclose(f);}
+    }
+}
 static void physical_edge(Shell *s,const XClientMessageEvent *e){
     if(!physical_enabled)return;
     long k=e->data.l[0],v=e->data.l[1];
@@ -2097,7 +2128,11 @@ static void physical_edge(Shell *s,const XClientMessageEvent *e){
         if(k==2&&v==1){pointer_vertical=!pointer_vertical;physical_pointer(s);}
         else if(k<2&&v){int step=(v==2?28:12)*(k==0?-1:1);XTestFakeRelativeMotionEvent(s->d,pointer_vertical?0:step,pointer_vertical?step:0,CurrentTime);physical_pointer(s);}
         else if(k==3&&v==1){XTestFakeButtonEvent(s->d,1,True,CurrentTime);XTestFakeButtonEvent(s->d,1,False,CurrentTime);XFlush(s->d);}
-    }else ka_buttons_edge(&physical_keys,(int)k,(int)v,monotonic_ms(),physical_action,s);
+    }else{
+        bool idle=true;for(int i=0;i<KA_KEYS;i++)if(physical_keys.keys[i].down||physical_keys.keys[i].pending){idle=false;break;}
+        if(v==1&&idle)reload_buttons(s);
+        ka_buttons_edge(&physical_keys,(int)k,(int)v,monotonic_ms(),physical_action,s);
+    }
 }
 static void keyboard_focus_policy(Shell *s,Window w){
     if(!physical_enabled||!getenv("KAARNE_KEYBOARD_COMMAND")||session_suspending)return;
@@ -2119,13 +2154,7 @@ static int setup(Shell *s){
     physical_enabled=getenv("KAARNE_PHYSICAL_BUTTONS")!=NULL;
     pointer_fallback=physical_enabled&&getenv("KAARNE_POINTER_FALLBACK")!=NULL;
     ka_buttons_defaults(&physical_keys);
-    if(physical_enabled&&*s->config){
-        char path[sizeof s->config];memcpy(path,s->config,strlen(s->config)+1);
-        char *slash=strrchr(path,'/');
-        if(slash&&(size_t)(slash-path)+sizeof "/buttons.conf"<=sizeof path){
-            strcpy(slash,"/buttons.conf");FILE *f=fopen(path,"r");if(f){(void)ka_buttons_load(&physical_keys,f);fclose(f);}
-        }
-    }
+    if(physical_enabled)reload_buttons(s);
     s->wm_delete=atom(s,"WM_DELETE_WINDOW");s->wm_protocols=atom(s,"WM_PROTOCOLS");
     s->utf8=atom(s,"UTF8_STRING");s->name=atom(s,"_NET_WM_NAME");s->active=atom(s,"_NET_ACTIVE_WINDOW");
     s->clients=atom(s,"_NET_CLIENT_LIST");s->net_state=atom(s,"_NET_WM_STATE");s->skip_taskbar=atom(s,"_NET_WM_STATE_SKIP_TASKBAR");
@@ -2186,7 +2215,8 @@ static void event(Shell *s,XEvent *e){
     case UnmapNotify:if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
     case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible){s->dirty=1;s->damage=(KuRect){0};}draw_panels(s,0,1);}break;
     case FocusIn:if(e->xfocus.window==s->win&&s->ic)XSetICFocus(s->ic);break;
-    case FocusOut:if(slider.drag.active&&e->xfocus.window==slider.window&&e->xfocus.mode==NotifyNormal)slider_cancel(s);if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);ku_cancel(&s->input);break;
+    case FocusOut:if(e->xfocus.window==overlay&&s->quick&&!modal&&e->xfocus.mode==NotifyNormal&&e->xfocus.detail!=NotifyInferior){slider_cancel(s);s->quick=0;XUnmapWindow(s->d,overlay);ku_cancel(&s->input);s->input.focus=0;s->dirty=1;s->damage=(KuRect){0};}
+        if(slider.drag.active&&e->xfocus.window==slider.window&&e->xfocus.mode==NotifyNormal)slider_cancel(s);if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);ku_cancel(&s->input);break;
     case ButtonPress:click(s,&e->xbutton,1);break;
     case ButtonRelease:click(s,&e->xbutton,0);break;
     case MotionNotify:slider_motion(s,&e->xmotion);break;
@@ -2356,7 +2386,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;job_read(s);if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==NETWORK_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==NETWORK_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+            int kind=s->job.kind;uint64_t epoch=s->catalog_epoch;job_read(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==NETWORK_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==NETWORK_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
         }
         job_timeout(s);
         if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}

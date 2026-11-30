@@ -45,7 +45,30 @@ def check(position, display):
             wait(lambda:not pathlib.Path("/proc/"+str(children[-2].pid)).exists() or children[-2].poll() is not None,"Hold closes app")
             previews=pathlib.Path("build/previews");previews.mkdir(parents=True,exist_ok=True)
             run("import","-window","root",str(previews/f"tabs-edge-{position}.png"))
-            print("Application tabs: edge",position,"switch and hold close OK")
+            # A very long title forces overflow. The dedicated end target
+            # must switch pages instead of activating/closing the last tab.
+            long="Long window "+("title "*39)+"title"
+            spawn("xterm","-title",long,"-e","sleep","60")
+            c=wait(lambda:find(long),"Long-title app")
+            wait(lambda:active(c),"Long-title app active")
+            spawn("xterm","-title","Overflow last","-e","sleep","60")
+            d=wait(lambda:find("Overflow last"),"Final app")
+            wait(lambda:active(d),"Final app active")
+            time.sleep(.3)
+            x,y,w,h=geom(tabs)
+            edge_x=x+w-30 if position==1 else x+w//2
+            edge_y=y+h//2 if position==1 else y+h-30
+            # First page contains htop; page forward to the long-title window.
+            run("xdotool","mousemove",str(edge_x),str(edge_y),"click","1")
+            run("xdotool","mousemove",str(x+30),str(y+30),"click","1")
+            wait(lambda:active(c),"Overflow reaches long title")
+            run("xdotool","mousemove",str(edge_x),str(edge_y),"click","1")
+            run("xdotool","mousemove",str(x+30),str(y+30),"click","1")
+            wait(lambda:active(d),"Overflow reaches final app")
+            run("xdotool","mousemove",str(edge_x),str(edge_y),"click","1")
+            run("xdotool","mousemove",str(x+30),str(y+30),"click","1")
+            wait(lambda:active(b),"Final page returns to first")
+            print("Application tabs: edge",position,"switch, hold close and overflow OK")
         finally:
             for child in reversed(children):
                 if child.poll() is None:

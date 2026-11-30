@@ -61,3 +61,5 @@ UX invariants: overflow tabs reserve a disjoint 64px target, including a return 
 The on-demand system and Wi-Fi settings share the same Tk palette, pixel typography and control sizing helper; they inherit the saved theme and text scale. Network action buttons use a two-column touch layout and unavailable actions are disabled.
 
 System settings enumerate sections immediately and load slow providers only on demand. A bounded one-shot worker performs provider calls; the Tk event loop stays responsive, duplicate changes are disabled during an operation, and all widget updates occur on the UI thread. Errors remain visible and a failed call never reports success.
+
+Short work areas use compact columns on the fixed settings screens; the shortcut editor suppresses its duplicate footer when the keyboard needs the space. Error dialogs wrap messages and expose a single Close action. Hardware button assignments are read at the next idle gesture, with no extra polling service or session restart.
