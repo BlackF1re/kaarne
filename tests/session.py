@@ -76,6 +76,21 @@ with tempfile.TemporaryDirectory() as tmp:
             time.sleep(.1)
         assert "new.desktop" not in config.read_text()
         print("Session startup, 1000 entries, live installation and removal: OK")
+        shell.send_signal(signal.SIGTERM)
+        assert shell.wait(timeout=5)==0
+        shell=None
+        # A malformed XDG config path must report failure, never silently succeed.
+        blocked=root/"blocked"
+        blocked.write_text("not a directory")
+        bad_env=dict(env,XDG_CONFIG_HOME=str(blocked))
+        shell=subprocess.Popen(["kaarne"],env=bad_env,stderr=subprocess.PIPE,text=True)
+        time.sleep(1)
+        assert shell.poll() is None
+        shell.send_signal(signal.SIGTERM)
+        _,errors=shell.communicate(timeout=5)
+        assert "cannot save" in errors,errors
+        shell=None
+        print("Configuration write errors: OK")
     finally:
         if shell:
             shell.send_signal(signal.SIGTERM)

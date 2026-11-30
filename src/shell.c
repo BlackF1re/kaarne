@@ -381,7 +381,7 @@ static void home(Shell *s,int edit){
     s->page=clamp(s->page,0,page_count(s)-1);
     for(int i=0;i<count;i++){
         int slot=s->page*count+i;if(slot>=SLOT_LIMIT)break;
-        Slot *p=&s->slots[slot];int a=p->id&&!p->state?app_find(s,p->id):-1;
+        Slot empty={0};Slot *p=slot<s->slot_count?&s->slots[slot]:&empty;int a=p->id&&!p->state?app_find(s,p->id):-1;
         KuRect r={24+(i%columns)*(w+gap),12+(i/columns)*(h+gap),w,h};
         if(p->state==4&&p->folder>0&&p->folder<=FOLDER_LIMIT&&s->folder_names[p->folder-1]){
             folder_tile(s,r,p->folder,edit?EDIT_PICK:FOLDER_OPEN,edit?slot:p->folder,edit&&s->edit_slot==slot);continue;
@@ -546,7 +546,7 @@ static void pages(Shell *s){
     int start=clamp(s->app_page,0,max(0,(count-1)/per))*per;
     for(int i=0;i<per&&start+i<count;i++){
         int n=start+i;char name[160];
-        if(s->page_names[n])snprintf(name,sizeof name,"%s",s->page_names[n]);else snprintf(name,sizeof name,_("Page %d"),n+1);
+        if(page_name(s,n))snprintf(name,sizeof name,"%s",page_name(s,n));else snprintf(name,sizeof name,_("Page %d"),n+1);
         KuRect r={24,y+i*72,s->w-48-72,64};
         ku_row(&s->ui,r,name,n==s->start_page?_("Start page"):NULL,flags(s)|(n==selected_page?KU_SELECTED:0));target(s,r,SELECT_PAGE,n);
         icon_button(s,(KuRect){s->w-88,r.y,64,64},KU_CLOSE,DELETE_PAGE,n);
@@ -908,7 +908,7 @@ static int begin_edit(Shell *s){
 }
 static void cancel_edit(Shell *s){
     for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);
-    memset(s->slots,0,(size_t)s->slot_count*sizeof(Slot));
+    if(s->slot_count)memset(s->slots,0,(size_t)s->slot_count*sizeof(Slot));
     if(snapshot_count)memcpy(s->slots,snapshot,(size_t)snapshot_count*sizeof(Slot));
     s->slot_count=snapshot_count;
     free(snapshot);snapshot=NULL;snapshot_count=0;editing=0;s->edit_slot=-1;slots_index(s);
@@ -945,7 +945,7 @@ static void mark_hidden(Shell *s,int app,int state){
     if(app<0||app>=s->app_count)return;
     const char *id=s->apps[app].id;int i;
     for(i=0;i<s->slot_count;i++)if(s->slots[i].id&&!strcmp(s->slots[i].id,id))break;
-    if(i==s->slot_count){if(i>=SLOT_LIMIT)return;s->slots[i].id=strdup(id);if(!s->slots[i].id)return;s->slot_count++;}
+    if(i==s->slot_count){if(i>=SLOT_LIMIT||!slots_reserve(s,i+1))return;s->slots[i].id=strdup(id);if(!s->slots[i].id)return;s->slot_count++;}
     s->slots[i].state=state;s->slots[i].folder=0;slots_index(s);config_save(s);
 }
 static void action(Shell *s,int a,int arg,KuRect r,int x){
@@ -995,8 +995,8 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case GRID:if(arg<0)dropdown=!dropdown;else{int c[]={3,4,5,4},rr[]={4,5,6,3};if(arg<4){s->columns=c[arg];s->rows=rr[arg];s->page=0;config_save(s);}dropdown=0;}break;
     case EDIT_PICK:
         if(arg<0||arg>=SLOT_LIMIT)break;
-        if(s->edit_slot<0){if(!slot_empty(&s->slots[arg])&&(s->slots[arg].state==0||s->slots[arg].state==4))s->edit_slot=arg;}
-        else if(s->slots[arg].state==0||s->slots[arg].state==4){
+        if(s->edit_slot<0){if(arg<s->slot_count&&!slot_empty(&s->slots[arg])&&(s->slots[arg].state==0||s->slots[arg].state==4))s->edit_slot=arg;}
+        else if((arg>=s->slot_count||s->slots[arg].state==0||s->slots[arg].state==4)&&slots_reserve(s,arg+1)){
             Slot tmp=s->slots[arg];s->slots[arg]=s->slots[s->edit_slot];s->slots[s->edit_slot]=tmp;
             if(arg>=s->slot_count)s->slot_count=arg+1;
             s->edit_slot=-1;slots_index(s);
@@ -1014,16 +1014,16 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
         s->font_percent=arg?clamp(s->font_percent+arg,85,120):85+ku_range_value(r,KU_HORIZONTAL,x,0,35);
         ku_font_scale(&s->ui,s->font_percent);panels(s);config_save(s);break;
-    case ADD_PAGE:{int n=page_count(s)*page_size(s);if(n+page_size(s)<=SLOT_LIMIT){s->slot_count=n+page_size(s);selected_page=n/page_size(s);config_save(s);}break;}
+    case ADD_PAGE:{int n=page_count(s)*page_size(s);if(n+page_size(s)<=SLOT_LIMIT&&slots_reserve(s,n+page_size(s))){s->slot_count=n+page_size(s);selected_page=n/page_size(s);config_save(s);}break;}
     case SELECT_PAGE:selected_page=arg;break;
     case PAGE_OPEN:s->page=selected_page;config_save(s);go(s,HOME);break;
     case PAGE_START:s->start_page=selected_page;config_changed=1;break;
     case PAGE_UP:case PAGE_DOWN:{
         int to=selected_page+(a==PAGE_UP?-1:1);
-        if(to>=0&&to<page_count(s)){page_swap(s,selected_page,to,page_size(s));selected_page=to;config_save(s);}break;}
+        if(to>=0&&to<page_count(s)&&page_swap(s,selected_page,to,page_size(s))){selected_page=to;config_save(s);}break;}
     case PAGE_RENAME:{
         rename_kind=1;rename_target=selected_page;
-        if(s->page_names[selected_page])snprintf(s->form_name,sizeof s->form_name,"%s",s->page_names[selected_page]);
+        if(page_name(s,selected_page))snprintf(s->form_name,sizeof s->form_name,"%s",page_name(s,selected_page));
         else snprintf(s->form_name,sizeof s->form_name,_("Page %d"),selected_page+1);
         go(s,RENAME);break;}
     case FOLDER_NEW:{
@@ -1065,6 +1065,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         if(!*s->form_name){snprintf(s->message,sizeof s->message,"%s",_("Name is required"));break;}
         if(s->view==RENAME){
             char *name=strdup(s->form_name);if(!name)break;
+            if(rename_kind==1&&!pages_reserve(s,rename_target+1)){free(name);break;}
             char **where=rename_kind==1?&s->page_names[rename_target]:&s->folder_names[rename_target];
             free(*where);*where=name;config_save(s);go(s,rename_kind==1?PAGES:FOLDER);
         }else{
@@ -1300,9 +1301,10 @@ int main(int argc,char **argv){
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);
     if(signal_fd>=0)close(signal_fd);
-    catalog_free(s);for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);
+    catalog_free(s);for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);free(s->slots);
     icon_cache_clear(s);
-    for(int i=0;i<PAGE_LIMIT;i++)free(s->page_names[i]);
+    for(int i=0;i<s->page_capacity;i++)free(s->page_names[i]);
+    free(s->page_names);
     for(int i=0;i<FOLDER_LIMIT;i++)free(s->folder_names[i]);
     if(icon_image)XDestroyImage(icon_image);
     XFreeColors(s->d,s->ui.colormap,gray,16,0);

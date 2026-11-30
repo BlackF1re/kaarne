@@ -20,6 +20,25 @@ static int save_error(Shell *s,int err){
     return 0;
 }
 static int bounded(int v,int lo,int hi,int fallback){return v<lo||v>hi?fallback:v;}
+static int memory_error(Shell *s){snprintf(s->message,sizeof s->message,"%s",_("Not enough memory"));s->dirty=1;s->damage=(KuRect){0};return 0;}
+int slots_reserve(Shell *s,int need){
+    if(need<0||need>SLOT_LIMIT)return 0;
+    if(need<=s->slot_capacity)return 1;
+    int n=s->slot_capacity?s->slot_capacity:16;
+    while(n<need)n*=2;
+    Slot *p=realloc(s->slots,(size_t)n*sizeof *p);if(!p)return memory_error(s);
+    memset(p+s->slot_capacity,0,(size_t)(n-s->slot_capacity)*sizeof *p);
+    s->slots=p;s->slot_capacity=n;return 1;
+}
+int pages_reserve(Shell *s,int need){
+    if(need<0||need>PAGE_LIMIT)return 0;
+    if(need<=s->page_capacity)return 1;
+    int n=s->page_capacity?s->page_capacity:8;while(n<need)n*=2;
+    char **p=realloc(s->page_names,(size_t)n*sizeof *p);if(!p)return memory_error(s);
+    memset(p+s->page_capacity,0,(size_t)(n-s->page_capacity)*sizeof *p);
+    s->page_names=p;s->page_capacity=n;return 1;
+}
+const char *page_name(const Shell *s,int page){return page>=0&&page<s->page_capacity?s->page_names[page]:NULL;}
 void config_load(Shell *s){
     s->columns=4;s->rows=3;s->auto_add=1;s->show_labels=1;s->panel_height=72;s->panel_visible=1;s->widget_mask=3;s->font_percent=100;s->panel_keys=7;
     const char *base=getenv("XDG_CONFIG_HOME");
@@ -46,19 +65,21 @@ void config_load(Shell *s){
             else if(sscanf(line,"font=%d",&v)==1)s->font_percent=bounded(v,85,120,100);
             else if(sscanf(line,"page=%d",&v)==1)s->page=bounded(v,0,SLOT_LIMIT-1,0);
             else if(sscanf(line,"start=%d",&v)==1)s->start_page=bounded(v,0,SLOT_LIMIT-1,0);
-            else if(sscanf(line,"count=%d",&v)==1)s->slot_count=bounded(v,0,SLOT_LIMIT,0);
+            else if(sscanf(line,"count=%d",&v)==1){v=bounded(v,0,SLOT_LIMIT,0);if(v>s->slot_count&&slots_reserve(s,v))s->slot_count=v;}
             else if(sscanf(line,"slot=%d %d %n",&n,&v,&version)==2&&n>=0&&n<SLOT_LIMIT&&v>=0&&v<=3&&version>0){
                 char *id=line+version;id[strcspn(id,"\r\n")]=0;
-                if(strlen(id)>4096)continue;
+                if(strlen(id)>4096||!slots_reserve(s,n+1))continue;
                 free(s->slots[n].id);s->slots[n]=(Slot){.id=*id?strdup(id):NULL,.state=v};
                 if(n>=s->slot_count)s->slot_count=n+1;
             }else if(sscanf(line,"folder_slot=%d %d",&n,&v)==2&&n>=0&&n<SLOT_LIMIT&&v>0&&v<=FOLDER_LIMIT){
+                if(!slots_reserve(s,n+1))continue;
                 free(s->slots[n].id);s->slots[n]=(Slot){.state=4,.folder=v};if(n>=s->slot_count)s->slot_count=n+1;
             }else if(sscanf(line,"member=%d %d",&n,&v)==2&&n>=0&&n<SLOT_LIMIT&&v>0&&v<=FOLDER_LIMIT){
-                s->slots[n].folder=v;
+                if(n<s->slot_count&&s->slots[n].state==3)s->slots[n].folder=v;
             }else if(sscanf(line,"folder_name=%d %n",&n,&version)==1&&n>=0&&n<FOLDER_LIMIT&&version>0){
                 char *name=line+version;name[strcspn(name,"\r\n")]=0;free(s->folder_names[n]);s->folder_names[n]=strndup(name,159);
             }else if(sscanf(line,"page_name=%d %n",&n,&version)==1&&n>=0&&n<PAGE_LIMIT&&version>0){
+                if(!pages_reserve(s,n+1))continue;
                 char *name=line+version;name[strcspn(name,"\r\n")]=0;free(s->page_names[n]);s->page_names[n]=strndup(name,159);
             }
         }
@@ -77,7 +98,7 @@ int config_save(Shell *s){
     fprintf(f,"version=1\ncolumns=%d\nrows=%d\nauto=%d\nlabels=%d\ntheme=%d\nwidgets=%d\npanel=%d\nvisible=%d\npage=%d\nstart=%d\ncount=%d\nposition=%d\nkeys=%d\nfont=%d\n",
         s->columns,s->rows,s->auto_add,s->show_labels,s->theme,s->widget_mask,s->panel_height,s->panel_visible,s->page,s->start_page,s->slot_count,s->panel_position,s->panel_keys,s->font_percent);
     for(int i=0;i<FOLDER_LIMIT;i++)if(s->folder_names[i])fprintf(f,"folder_name=%d %s\n",i,s->folder_names[i]);
-    for(int i=0;i<PAGE_LIMIT;i++)if(s->page_names[i])fprintf(f,"page_name=%d %s\n",i,s->page_names[i]);
+    for(int i=0;i<s->page_capacity;i++)if(s->page_names[i])fprintf(f,"page_name=%d %s\n",i,s->page_names[i]);
     for(int i=0;i<s->slot_count;i++){
         Slot *p=&s->slots[i];
         if(p->id){fprintf(f,"slot=%d %d %s\n",i,p->state,p->id);if(p->state==3)fprintf(f,"member=%d %d\n",i,p->folder);}
@@ -101,7 +122,7 @@ void slots_index(Shell *s){
 }
 int slot_allocate(Shell *s){
     for(int i=0;i<s->slot_count;i++)if(slot_empty(&s->slots[i]))return i;
-    if(s->slot_count>=SLOT_LIMIT)return -1;
+    if(s->slot_count>=SLOT_LIMIT||!slots_reserve(s,s->slot_count+1))return -1;
     return s->slot_count++;
 }
 void slots_reconcile(Shell *s){
@@ -114,7 +135,7 @@ void slots_reconcile(Shell *s){
     if(s->auto_add)for(int a=0;a<s->app_count;a++){
         if(s->apps[a].slot>=0)continue;
         while(hole<s->slot_count&&!slot_empty(&s->slots[hole]))hole++;
-        if(hole>=SLOT_LIMIT)break;
+        if(hole>=SLOT_LIMIT||!slots_reserve(s,hole+1))break;
         char *id=strdup(s->apps[a].id);if(!id)break;
         s->slots[hole]=(Slot){.id=id};s->apps[a].slot=hole;
         if(hole==s->slot_count)s->slot_count++;
@@ -122,17 +143,20 @@ void slots_reconcile(Shell *s){
     }
     if(changed||access(s->config,F_OK))config_save(s);
 }
-void page_swap(Shell *s,int a,int b,int per){
+int page_swap(Shell *s,int a,int b,int per){
     if(per<=0||per>30||a<0||b<0||a>=PAGE_LIMIT||b>=PAGE_LIMIT||
-        (a+1)*per>SLOT_LIMIT||(b+1)*per>SLOT_LIMIT)return;
-    int end=(a>b?a+1:b+1)*per;if(end>s->slot_count)s->slot_count=end;
+        (a+1)*per>SLOT_LIMIT||(b+1)*per>SLOT_LIMIT)return 0;
+    int end=(a>b?a+1:b+1)*per;
+    int named=page_name(s,a)||page_name(s,b);
+    if(!slots_reserve(s,end)||(named&&!pages_reserve(s,a>b?a+1:b+1)))return 0;
+    if(end>s->slot_count)s->slot_count=end;
     for(int i=0;i<per;i++){
         Slot tmp=s->slots[a*per+i];s->slots[a*per+i]=s->slots[b*per+i];s->slots[b*per+i]=tmp;
     }
-    char *name=s->page_names[a];s->page_names[a]=s->page_names[b];s->page_names[b]=name;
+    if(named){char *name=s->page_names[a];s->page_names[a]=s->page_names[b];s->page_names[b]=name;}
     if(s->page==a)s->page=b;else if(s->page==b)s->page=a;
     if(s->start_page==a)s->start_page=b;else if(s->start_page==b)s->start_page=a;
-    slots_index(s);
+    slots_index(s);return 1;
 }
 int page_remove(Shell *s,int page,int per){
     if(per<=0||per>30||page<0||page>=PAGE_LIMIT||s->slot_count<=per)return 0;
@@ -141,7 +165,7 @@ int page_remove(Shell *s,int page,int per){
     Slot moved[30]={0};memcpy(moved,s->slots+base,(size_t)n*sizeof(Slot));
     memmove(s->slots+base,s->slots+base+n,(size_t)(s->slot_count-base-n)*sizeof(Slot));
     s->slot_count-=n;memset(s->slots+s->slot_count,0,(size_t)n*sizeof(Slot));
-    free(s->page_names[page]);memmove(s->page_names+page,s->page_names+page+1,(size_t)(PAGE_LIMIT-page-1)*sizeof(char *));s->page_names[PAGE_LIMIT-1]=NULL;
+    if(page<s->page_capacity){free(s->page_names[page]);memmove(s->page_names+page,s->page_names+page+1,(size_t)(s->page_capacity-page-1)*sizeof(char *));s->page_names[s->page_capacity-1]=NULL;}
     if(s->start_page==page)s->start_page=0;else if(s->start_page>page)s->start_page--;
     if(s->page>=page)s->page=s->start_page;
     for(int i=0;i<n;i++)if(!slot_empty(&moved[i])){
