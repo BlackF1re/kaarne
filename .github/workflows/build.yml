@@ -103,6 +103,7 @@ jobs:
           python3 tests/session.py
           python3 tests/ui.py
           python3 tests/tabs.py
+          python3 tests/touch_power.py
           python3 tests/lock.py
           python3 tests/idle_session.py
           python3 tests/system_settings.py

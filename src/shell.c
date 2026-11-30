@@ -850,7 +850,7 @@ static void settings(Shell *s){
 static int light_controls(Shell *s,int w,int y){
     if(s->light_level>=0){
         bool separate=s->light_enabled>=0;
-        bool enabled=s->job.kind!=4&&s->job.kind!=7&&s->light_can_set;
+        bool enabled=s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=8&&s->job.kind!=9&&s->light_can_set;
         int level=separate?s->light_level:s->light;
         int preview=slider_value(s->ui.drawable,LIGHT,level);
         char value[32];snprintf(value,sizeof value,"%d%%",preview);
@@ -859,7 +859,7 @@ static int light_controls(Shell *s,int w,int y){
         int left=24;
         if(separate){
             KuRect toggle={24,y,64,64};
-            bool can=s->job.kind!=4&&s->job.kind!=7&&s->light_can_toggle;
+            bool can=s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=8&&s->job.kind!=9&&s->light_can_toggle;
             ku_round_control(&s->ui,toggle,s->light_enabled?2:1,can?flags(s):KU_UNAVAILABLE);
             target_enabled(s,toggle,LIGHT,101,can);left+=72;
         }
@@ -1376,7 +1376,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     }
     if((s->status_mask&STATUS_LIGHT)&&s->light>=0){
         right-=56;
-        ku_light_status(&s->ui,(KuRect){right,0,56,62},s->light_enabled>=0?s->light_enabled!=0:s->light>0,KU_ACTION);
+        ku_light_status(&s->ui,(KuRect){right,0,56,62},s->light>0,KU_ACTION);
         right-=8;
     }
     if(s->status_mask&STATUS_CLOCK){

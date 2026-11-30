@@ -37,4 +37,13 @@ def snap(n,name):
 with (out/f"{prefix}.tsv").open("w") as f:
     snap(1,"Выбор изображения выключения — пусто")
     p.source=Image.linear_gradient("L").resize((700,900));p.draw();snap(2,"Выбор изображения выключения — предпросмотр")
+# The picker uses a native Tk Scale. Drive its actual slider with X11
+# events and confirm the variable moves while the mouse button is held.
+r.update()
+x,y=p.scale.coords(1);end,_=p.scale.coords(4)
+ox,oy=p.scale.winfo_rootx(),p.scale.winfo_rooty()
+subprocess.run(["xdotool","mousemove",str(ox+x),str(oy+y),"mousedown","1"],check=True);r.update()
+subprocess.run(["xdotool","mousemove",str(ox+end),str(oy+y)],check=True);r.update()
+assert p.zoom.get()>3.5,"Picker zoom thumb did not follow motion"
+subprocess.run(["xdotool","mouseup","1"],check=True);r.update()
 r.destroy()

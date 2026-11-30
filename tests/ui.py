@@ -156,6 +156,8 @@ def check_ui(size, display, language):
             # The handle follows real pointer motion before release; hardware
             # brightness does not change until release, even outside the track.
             capture("light-drag-before")
+            bulb_crop=f"56x62+{width-162}+0"
+            assert signature("quick-settings",bulb_crop)!=signature("light-drag-before",bulb_crop),"Frontlight icon did not follow power state"
             track_x=qx+168;track_w=qw-264;track_y=qy+164
             center=track_x+16+round((track_w-33)*.37)
             run("xdotool","mousemove",str(center+5),str(track_y),"mousedown","1")
@@ -298,6 +300,21 @@ def check_ui(size, display, language):
             wait(lambda:"status_mask=30\n" in config.read_text(),"Clock visibility preference")
             run("xdotool","mousemove",str(x0+80),str(y0+192),"click","1")
             wait(lambda:"status_mask=31\n" in config.read_text(),"Clock visibility restored")
+            key("Menu")
+            run("xdotool","mousemove",str(x0+24+(6%cols)*(cw+8)+cw//2),str(y0+88+(6//cols)*step+32),"click","1")
+            time.sleep(.2)
+            # Ordinary Display settings use the same capture/release control.
+            dx=x0+168;dw=w0-264;dy=y0+164
+            before=log.read_text().splitlines()
+            capture("display-drag-before")
+            run("xdotool","mousemove",str(dx+dw-17),str(dy),"mousedown","1")
+            run("xdotool","mousemove",str(dx-10),str(dy))
+            capture("display-drag-preview")
+            assert signature("display-drag-before",f"{dw}x64+{dx}+{dy-32}")!=signature("display-drag-preview",f"{dw}x64+{dx}+{dy-32}")
+            assert log.read_text().splitlines()==before
+            run("xdotool","mouseup","1")
+            wait(lambda:(fake/"brightness").read_text().strip()=="1","Display slider committed at release")
+            assert log.read_text().splitlines()==before+["light-level 1"]
             assert shell.poll() is None
             print("EWMH, fullscreen, quick settings and screenshots:", size, language)
         finally:

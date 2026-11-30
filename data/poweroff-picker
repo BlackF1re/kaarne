@@ -37,7 +37,9 @@ class Picker:
                               variable=self.zoom, orient="horizontal",
                               length=400, label="Zoom")
         self.scale.pack()
-        self.scale.bind("<ButtonRelease-1>", lambda e: self.draw())
+        # Tk owns the drag capture; re-render the expensive image only on commit.
+        self.scale.bind("<ButtonRelease-1>", lambda e: self.root.after_idle(self.draw))
+        self.scale.bind("<KeyRelease>", lambda e: self.root.after_idle(self.draw))
         for title, action in (("Choose image", self.choose), ("Rotate 90°", self.rotate),
                               ("Save image", self.save), ("Use white screen", self.clear),
                               ("Close", root.destroy)):

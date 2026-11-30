@@ -30,3 +30,6 @@ for args in (("invalid","light",350),("sleep","light",751)):
     try:m["power_key_policy"](*args)
     except ValueError:pass
     else:raise AssertionError("Invalid power key preference")
+
+assert "touch-toggle" in m["BUTTON_ACTIONS"] and "touch-toggle" in m["POWER_ACTIONS"]
+assert m["power_key_policy"]("touch-toggle","none",350)=="touch-toggle none 350"

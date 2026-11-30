@@ -686,3 +686,6 @@ msgstr "Строка состояния"
 
 msgid "Date"
 msgstr "Дата"
+
+msgid "Automatic"
+msgstr "Автоматически"
