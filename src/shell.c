@@ -1041,7 +1041,9 @@ static void key(Shell *s,XKeyEvent *e){
     if((e->state&Mod4Mask)&&sym==XK_Home){go(s,HOME);return;}
     if(((e->state&Mod4Mask)&&sym>=XK_F1&&sym<=XK_F3)||(getenv("KAARNE_HARDWARE_KEYS")&&sym>=XK_F9&&sym<=XK_F11)){
         if(sym>=XK_F9&&sym<=XK_F11)sym=XK_F1+(sym-XK_F9);
-        if(sym>XK_F3)return;if(sym==XK_F3)show_quick(s);else go(s,sym==XK_F1?APPS:WINDOWS);return;}
+        if(sym==XK_F3)show_quick(s);else go(s,sym==XK_F1?APPS:WINDOWS);
+        return;
+    }
     if(sym==XK_Escape){
         if(s->quick)show_quick(s);
         else if(s->confirm||*s->message)action(s,DISMISS,0,(KuRect){0},0);
