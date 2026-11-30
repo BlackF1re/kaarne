@@ -6,8 +6,8 @@ out="$(pwd)/build/layout"
 mkdir -p "$out"
 python3 tests/instrument-canvas.py src/canvas.c build/export-canvas.c
 flags=(-D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 '-DLOCALEDIR="/usr/share/locale"' '-DKAARNE_HELPER="/usr/libexec/kaarne/desktop"')
-read -ra cflags <<< "$(pkg-config --cflags x11 xft fontconfig xext)"
-read -ra libs <<< "$(pkg-config --libs x11 xft fontconfig xext)"
+read -ra cflags <<< "$(pkg-config --cflags x11 xft fontconfig xext xtst)"
+read -ra libs <<< "$(pkg-config --libs x11 xft fontconfig xext xtst)"
 common=(build/export-canvas.c src/controls.c src/input.c tests/export-trace.c src/visual.c)
 gcc "${flags[@]}" "${cflags[@]}" tests/export-shell.c src/catalog.c src/config.c src/battery.c "${common[@]}" "${libs[@]}" -o build/export-shell
 gcc "${flags[@]}" "${cflags[@]}" tests/export-lock.c "${common[@]}" "${libs[@]}" -lcrypt -o build/export-lock

@@ -3,6 +3,7 @@ set -eu
 export XDG_CURRENT_DESKTOP=Kaarne
 export XDG_SESSION_DESKTOP=kaarne
 export DESKTOP_SESSION=kaarne
+if command -v xsetroot >/dev/null 2>&1; then xsetroot -solid white; fi
 # The session owns its clients. Hardware packages may supply an executable
 # WM adapter or keyboard layout, but they do not launch the clients.
 if [ -n "${KAARNE_WM:-}" ]; then

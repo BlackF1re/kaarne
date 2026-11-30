@@ -48,7 +48,7 @@ static Window overlay,modal,modal_previous_focus,sleep_cover;
 static Atom lifecycle_atom,physical_button,display_request,keyboard_request;
 static KaButtons physical_keys;
 static bool physical_enabled,pointer_fallback,pointer_vertical;
-static unsigned physical_wake_mask;
+
 static bool session_suspending;
 static unsigned long power_key_deadline;
 static char power_key_single[16],power_key_double[16];
@@ -709,7 +709,7 @@ static void lifecycle(Shell *s,const XClientMessageEvent *e){
     long op=e->data.l[0];bool ok=true;
     if(op==1){idle_blank_close(s);}
     else if(op==2||op==3){
-        session_suspending=true;ka_buttons_cancel(&physical_keys);physical_wake_mask=0;power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
+        session_suspending=true;ka_buttons_cancel(&physical_keys);power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
         s->idle_sleep.pending=s->idle_dim.pending=s->idle_blank.pending=s->idle_off.pending=false;
         if(op==3)ok=show_sleep_cover(s);
     }else if(op==4){
@@ -1730,11 +1730,11 @@ static void physical_pointer(Shell *s){
 static void physical_edge(Shell *s,const XClientMessageEvent *e){
     if(!physical_enabled)return;
     long k=e->data.l[0],v=e->data.l[1];
-    if(k==-1){ka_buttons_cancel(&physical_keys);physical_wake_mask=0;return;}
+    if(k==-1){ka_buttons_cancel(&physical_keys);return;}
     if(k<0||k>=KA_KEYS||v<0||v>2)return;
     if(session_suspending){ka_buttons_cancel(&physical_keys);return;}
     XResetScreenSaver(s->d);
-    if(s->blank.window){if(v==1)physical_wake_mask|=1u<<k;if(v==0){idle_blank_close(s);physical_wake_mask=0;ka_buttons_cancel(&physical_keys);}return;}
+    if(s->blank.window){if(v==0){idle_blank_close(s);ka_buttons_cancel(&physical_keys);}return;}
     if(pointer_fallback){
         if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
         XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
@@ -1747,7 +1747,6 @@ static void keyboard_focus_policy(Shell *s,Window w){
     if(!physical_enabled||!getenv("KAARNE_KEYBOARD_COMMAND")||session_suspending)return;
     XClassHint hint={0};if(w)XGetClassHint(s->d,w,&hint);
     bool typing=hint.res_class&&(!strcasecmp(hint.res_class,"XTerm")||!strcasecmp(hint.res_class,"NEdit"));
-    if(hint.res_name&&!strcmp(hint.res_name,"pb626-monitor"))typing=false;
     if(hint.res_name)XFree(hint.res_name);
     if(hint.res_class)XFree(hint.res_class);
     XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=s->root;e.xclient.message_type=keyboard_request;e.xclient.format=32;
