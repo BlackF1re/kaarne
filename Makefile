@@ -85,6 +85,7 @@ install: all
 	install -Dm755 $(BUILD)/auth_kaarne $(DESTDIR)$(LIBEXECDIR)/auth_kaarne
 	install -Dm755 $(BUILD)/saver_kaarne $(DESTDIR)$(LIBEXECDIR)/saver_kaarne
 	install -Dm755 data/lock-wake-parent $(DESTDIR)$(LIBEXECDIR)/lock-wake-parent
+	install -Dm755 data/system-settings $(DESTDIR)$(PREFIX)/bin/kaarne-system-settings
 	install -Dm755 data/poweroff-picker $(DESTDIR)$(PREFIX)/bin/kaarne-poweroff-picker
 	install -Dm755 data/poweroff-frame $(DESTDIR)$(PREFIX)/bin/kaarne-poweroff-frame
 	install -d $(DESTDIR)$(PREFIX)/bin

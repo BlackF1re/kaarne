@@ -39,7 +39,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH
+    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,modal,modal_previous_focus;
@@ -689,11 +689,13 @@ static void settings(Shell *s){
         {_("Network"),_("Wi-Fi and sharing"),GO,NETWORK_SETTINGS},
         {_("Power & Battery"),_("Sleep after inactivity"),GO,POWER_SETTINGS},
         {_("System status"),_("Battery, network and resources"),GO,STATUS},
+        {_("System settings"),_("CPU, storage, date and time"),GENERIC_SYSTEM_SETTINGS,0},
         {_("Device settings"),NULL,SYSTEM_SETTINGS,0}};
     int count=(int)(sizeof v/sizeof v[0]);
     const char *external=getenv("KAARNE_SETTINGS_COMMAND");if(!external||!*external)count--;
     for(int i=0;i<count;){
-        if((v[i].arg==DISPLAY_SETTINGS&&s->light_level<0)||
+        if((v[i].action==GENERIC_SYSTEM_SETTINGS&&(access("/usr/bin/kaarne-system-settings",X_OK)!=0||access("/usr/bin/python3",X_OK)!=0))||
+           (v[i].arg==DISPLAY_SETTINGS&&s->light_level<0)||
            (v[i].arg==NETWORK_SETTINGS&&s->wifi_enabled<0&&s->wifi<0&&!getenv("KAARNE_TETHER_COMMAND"))){
             memmove(v+i,v+i+1,(size_t)(count-i-1)*sizeof v[0]);count--;
         }else i++;
@@ -1522,6 +1524,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
         if(s->light_enabled>=0)value=max(1,value);
         char b[16];snprintf(b,sizeof b,"%d",value);platform(s,s->light_enabled>=0?"light-level":"frontlight",b);break;}
+    case GENERIC_SYSTEM_SETTINGS:spawn_command(s,"/usr/bin/kaarne-system-settings",NULL);break;
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
     case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
@@ -1697,7 +1700,7 @@ static void event(Shell *s,XEvent *e){
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");

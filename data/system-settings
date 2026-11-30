@@ -1,0 +1,179 @@
+#!/usr/bin/python3
+"""On-demand Kaarne system settings. No daemon, no privileged UI."""
+import datetime
+import glob
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+
+def run(*args):
+    return subprocess.run(args, text=True, capture_output=True, check=True,
+                          timeout=12, env=dict(os.environ, LC_ALL="C")).stdout.strip()
+
+def read(path):
+    try:
+        return Path(path).read_text().strip()
+    except OSError:
+        return ""
+
+def governors(root="/sys"):
+    policies=sorted(Path(root).glob("devices/system/cpu/cpufreq/policy*"))
+    if not policies:
+        return [], []
+    available=[set(read(p/"scaling_available_governors").split()) for p in policies]
+    return sorted(set.intersection(*available)), [read(p/"scaling_governor") for p in policies]
+
+def removable_devices(data):
+    result=[]
+    def visit(node, inherited=False):
+        removable=inherited or node.get("rm") in (True,1,"1") or node.get("hotplug") in (True,1,"1")
+        points=[x for x in (node.get("mountpoints") or []) if x]
+        path=node.get("path","")
+        if (removable and node.get("type") in ("disk","part") and node.get("fstype")
+                and path.startswith("/dev/") and all(x.startswith(("/media/","/run/media/","/mnt/")) for x in points)):
+            result.append((path, str(node.get("label") or ""), str(node.get("size") or ""), points))
+        for child in node.get("children",[]):
+            visit(child,removable)
+    for node in data.get("blockdevices",[]):
+        visit(node)
+    return result
+
+def local_time(date, clock):
+    value=date+" "+clock
+    parsed=datetime.datetime.strptime(value,"%Y-%m-%d %H:%M:%S")
+    if parsed.strftime("%Y-%m-%d %H:%M:%S") != value:
+        raise ValueError("Use YYYY-MM-DD and HH:MM:SS")
+    return value
+
+def platform(op,*args):
+    helper=os.environ.get("KAARNE_PLATFORM")
+    if helper and os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1":
+        return run(helper,op,*args)
+    if op=="timezone": return run("timedatectl","set-timezone",*args)
+    if op=="ntp": return run("timedatectl","set-ntp",*args)
+    if op=="set-time": return run("timedatectl","set-time",*args)
+    if op=="hostname": return run("hostnamectl","hostname",*args)
+    if op=="governor":
+        choices,_=governors()
+        if len(args)!=1 or args[0] not in choices: raise ValueError("Unsupported governor")
+        policies=sorted(Path("/sys/devices/system/cpu/cpufreq").glob("policy*/scaling_governor"))
+        if not policies or not all(os.access(p,os.W_OK) for p in policies):
+            raise PermissionError("No authorized CPU settings provider")
+        for p in policies: p.write_text(args[0]+"\n")
+        return ""
+    raise ValueError("Unsupported operation")
+
+def main():
+    import tkinter as tk
+    from tkinter import ttk, messagebox
+    root=tk.Tk()
+    root.title("Kaarne — System settings")
+    root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(790,root.winfo_screenheight()-80)}")
+    root.configure(bg="white")
+    root.option_add("*Font",("DejaVu Sans",14))
+    root.option_add("*Background","white")
+    root.option_add("*Foreground","black")
+    style=ttk.Style(root);style.theme_use("clam")
+    style.configure("TButton",padding=12)
+    style.configure("TNotebook.Tab",padding=(12,10))
+    status=tk.StringVar(value="")
+    tk.Label(root,text="System settings",font=("DejaVu Sans",22,"bold"),anchor="w").pack(fill="x",padx=16,pady=10)
+    tabs=ttk.Notebook(root);tabs.pack(fill="both",expand=True,padx=12)
+    tk.Label(root,textvariable=status,wraplength=540,anchor="w",justify="left").pack(fill="x",padx=16,pady=6)
+    ttk.Button(root,text="Close",command=root.destroy).pack(fill="x",padx=12,pady=8)
+    def page(title):
+        p=ttk.Frame(tabs,padding=12);tabs.add(p,text=title);return p
+    def label(p,text): ttk.Label(p,text=text,wraplength=520).pack(fill="x",pady=(12,4))
+    def button(p,text,fn): return ttk.Button(p,text=text,command=fn)
+    def act(fn,refresh=None):
+        try:
+            fn()
+            status.set("Saved")
+            if refresh: refresh()
+        except (OSError,ValueError,subprocess.SubprocessError) as exc:
+            status.set("Operation failed: "+(getattr(exc,"stderr",None) or str(exc)).strip()[:400])
+    custom=bool(os.environ.get("KAARNE_PLATFORM") and os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1")
+    # CPU: intersection of available governors; no guessing hardware or frequency.
+    choices,current=governors()
+    if choices:
+        p=page("CPU");label(p,"CPU frequency governor")
+        value=tk.StringVar(value=current[0] if len(set(current))==1 else "")
+        select=ttk.Combobox(p,values=choices,textvariable=value,state="readonly");select.pack(fill="x",pady=8)
+        def refresh_cpu():
+            _,actual=governors()
+            status.set("Current: "+", ".join(sorted(set(actual))))
+        b=button(p,"Apply",lambda:act(lambda:platform("governor",value.get()),refresh_cpu));b.pack(fill="x",pady=8)
+        if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")): b.state(["disabled"])
+    # Time, NTP and hostname: standard systemd interfaces.
+    if shutil.which("timedatectl"):
+        p=page("Date & time")
+        summary=tk.StringVar()
+        ttk.Label(p,textvariable=summary,wraplength=520).pack(fill="x")
+        def refresh_time():
+            try: summary.set(run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized"))
+            except (OSError,subprocess.SubprocessError): summary.set("Time service unavailable")
+        refresh_time()
+        for title,op in [("Enable automatic time","true"),("Disable automatic time","false")]:
+            button(p,title,lambda op=op:act(lambda:platform("ntp",op),refresh_time)).pack(fill="x",pady=4)
+        label(p,"Time zone")
+        zone=tk.StringVar(value=read("/etc/timezone"))
+        try: zones=run("timedatectl","list-timezones").splitlines()
+        except (OSError,subprocess.SubprocessError): zones=[]
+        combo=ttk.Combobox(p,textvariable=zone,values=zones);combo.pack(fill="x")
+        def filter_zones(_):
+            combo["values"]=[x for x in zones if zone.get().casefold() in x.casefold()]
+        combo.bind("<KeyRelease>",filter_zones)
+        def set_zone():
+            if zone.get() not in zones: raise ValueError("Select an available time zone")
+            platform("timezone",zone.get())
+        button(p,"Apply time zone",lambda:act(set_zone,refresh_time)).pack(fill="x",pady=4)
+        now=datetime.datetime.now()
+        date=tk.StringVar(value=now.strftime("%Y-%m-%d"));clock=tk.StringVar(value=now.strftime("%H:%M:%S"))
+        label(p,"Local date and time (automatic time must be off)")
+        row=ttk.Frame(p);row.pack(fill="x")
+        ttk.Entry(row,textvariable=date,width=12).pack(side="left",fill="x",expand=True)
+        ttk.Entry(row,textvariable=clock,width=10).pack(side="left",fill="x",expand=True)
+        button(p,"Set date and time",lambda:act(lambda:platform("set-time",local_time(date.get(),clock.get())),refresh_time)).pack(fill="x",pady=4)
+    if shutil.which("hostnamectl"):
+        p=page("Identity");label(p,"Computer name")
+        host=tk.StringVar(value=os.uname().nodename)
+        ttk.Entry(p,textvariable=host).pack(fill="x")
+        button(p,"Apply hostname",lambda:act(lambda:platform("hostname",host.get()))).pack(fill="x",pady=8)
+    # Storage adapter has a narrowly scoped removable-media contract.
+    storage=os.environ.get("KAARNE_STORAGE_COMMAND")
+    if storage or (shutil.which("lsblk") and shutil.which("udisksctl")):
+        p=page("Storage");label(p,"Removable storage")
+        listing=tk.Listbox(p,height=7,exportselection=False);listing.pack(fill="both",expand=True)
+        devices=[]
+        def refresh_storage():
+            nonlocal devices
+            try:
+                if storage:
+                    raw=json.loads(run(storage,"list"))
+                    devices=[(x["path"],x.get("label",""),x.get("size",""),x.get("mountpoints",[])) for x in raw]
+                else: devices=removable_devices(json.loads(run("lsblk","-J","-o","PATH,TYPE,RM,HOTPLUG,FSTYPE,LABEL,SIZE,MOUNTPOINTS")))
+                listing.delete(0,"end")
+                for dev,name,size,points in devices:
+                    listing.insert("end",f"{dev} {name} {size} "+("Mounted" if points else "Not mounted"))
+            except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:
+                devices=[];listing.delete(0,"end");status.set("Storage unavailable: "+str(exc)[:200])
+        def storage_action(op):
+            selected=listing.curselection()
+            if not selected: raise ValueError("Select a device")
+            dev,_,_,points=devices[selected[0]]
+            if op=="mount" and points: raise ValueError("Already mounted")
+            if op=="unmount" and not points: raise ValueError("Not mounted")
+            if storage: run(storage,op,dev)
+            else: run("udisksctl",op,"-b",dev,"--no-user-interaction")
+        for title,op in [("Mount","mount"),("Unmount safely","unmount")]:
+            button(p,title,lambda op=op:act(lambda:storage_action(op),refresh_storage)).pack(fill="x",pady=4)
+        button(p,"Refresh",refresh_storage).pack(fill="x",pady=4);refresh_storage()
+    if not tabs.tabs():
+        p=page("System");label(p,"No supported system settings interfaces detected.")
+    root.mainloop()
+
+if __name__=="__main__":
+    main()

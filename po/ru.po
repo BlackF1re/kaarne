@@ -653,3 +653,6 @@ msgstr "Сохрани документы перед включением авт
 
 msgid "Enabled inactivity stages must have increasing times"
 msgstr "Время активных ступеней должно возрастать"
+
+msgid "CPU, storage, date and time"
+msgstr "Процессор, накопители, дата и время"
