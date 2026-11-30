@@ -1,3 +1,4 @@
+import hashlib
 import os
 import pathlib
 import re
@@ -45,8 +46,10 @@ def check_ui(size, display, language):
             subprocess.run(["import", "-window", "root", str(PREVIEWS / (size + "-" + name + ".png"))],
                            env=env, check=True, timeout=15)
         def signature(name, crop):
-            return run("convert", str(PREVIEWS / (size + "-" + name + ".png")),
-                       "-crop", crop, "+repage", "-format", "%[signature]", "info:")
+            pixels = subprocess.check_output(["convert", str(PREVIEWS / (size + "-" + name + ".png")),
+                       "-crop", crop, "+repage", "-depth", "8", "rgb:-"], env=env, timeout=10)
+            assert pixels, "Empty image crop"
+            return hashlib.sha256(pixels).hexdigest()
         def visible(name):
             return bool(run("xdotool", "search", "--onlyvisible", "--name", "^" + name + "$"))
         def active(wid):
@@ -89,9 +92,17 @@ def check_ui(size, display, language):
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open")
             key("Escape")
-            capture("battery-full")
             battery_crop = "74x62+%d+0" % (width-98)
-            assert signature("home", battery_crop) != signature("battery-full", battery_crop)
+            before = signature("home", battery_crop)
+            def battery_updated():
+                capture("battery-full")
+                return signature("battery-full", battery_crop) != before
+            # Test actual displayed pixels. The mock sysfs emits no uevent,
+            # so allow the production 15-second fallback deadline.
+            deadline = time.monotonic()+20
+            while not battery_updated():
+                assert time.monotonic()<deadline, "Battery change not painted"
+                time.sleep(.5)
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open again")
             key("Shift+Tab")

@@ -875,6 +875,7 @@ static void draw_battery(Shell *s){
 static void battery_changed(Shell *s){
     if(!sample_battery(s))return;
     draw_battery(s);
+    XFlush(s->d);
     if(!modal&&s->visible&&(s->view==STATUS||(s->view==HOME&&(s->widget_mask&4)))){
         s->dirty=1;s->damage=(KuRect){0};
     }
@@ -1357,7 +1358,7 @@ static int setup(Shell *s){
 static void event(Shell *s,XEvent *e){
     if(XFilterEvent(e,None))return;
     switch(e->type){
-    case Expose:if(e->xexpose.count==0){if(modal&&e->xexpose.window==modal)modal_draw(s);else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
+    case Expose:if(e->xexpose.count==0){if(modal&&e->xexpose.window==modal){if(s->confirm||*s->message)modal_draw(s);}else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
     case ConfigureNotify:
         if(e->xconfigure.window==s->root)geometry(s);
         else if(e->xconfigure.window==s->win){s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}

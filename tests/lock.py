@@ -44,7 +44,9 @@ with tempfile.TemporaryDirectory() as tmp:
             raise
         return lock
     try:
-        start("Xvfb", ":95", "-screen", "0", "758x1024x16", "-nolisten", "tcp")
+        # Match the reader's non-composited X11 environment. XComposite
+        # puts the lock tree under a special overlay not visited by xdotool search.
+        start("Xvfb", ":95", "-screen", "0", "758x1024x16", "-extension", "Composite", "-nolisten", "tcp")
         wait(lambda: run("xdpyinfo"), "X server")
         setup = start("kaarne-lock-settings")
         wait(lambda: run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Lock Settings$"), "Settings")
