@@ -89,6 +89,7 @@ jobs:
           "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-visual
           "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/kaarne --version
           xvfb-run -a -s '-screen 0 758x1024x16' "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-render
+          xvfb-run -a -s '-screen 0 758x1024x16' "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-idle
       - name: Native checks
         if: matrix.arch == 'amd64'
         shell: bash
@@ -102,6 +103,7 @@ jobs:
           python3 tests/session.py
           python3 tests/ui.py
           python3 tests/lock.py
+          python3 tests/idle_session.py
       - uses: actions/upload-artifact@v4
         if: always() && matrix.arch == 'amd64'
         with:

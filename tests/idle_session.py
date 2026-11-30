@@ -1,0 +1,62 @@
+"""Test real X11 IDLETIME and the optional provider, without changing host power."""
+import os
+import pathlib
+import subprocess
+import tempfile
+import time
+import signal
+
+with tempfile.TemporaryDirectory() as tmp:
+    root=pathlib.Path(tmp)
+    config=root/"config/kaarne"
+    config.mkdir(parents=True)
+    (config/"desktop.conf").write_text("version=1\nidle_minutes=0\nidle_dim_minutes=1\nidle_dim_percent=75\n")
+    (root/"data/applications").mkdir(parents=True)
+    helper=root/"platform"
+    helper.write_text("#!/bin/sh\nset -eu\nprintf '%s\\n' \"$*\" >> \"$KAARNE_TEST_LOG\"\n")
+    helper.chmod(0o755)
+    log=root/"platform.log"
+    env=dict(os.environ,DISPLAY=":96",XDG_CONFIG_HOME=str(root/"config"),
+             XDG_DATA_HOME=str(root/"data"),XDG_DATA_DIRS=str(root/"empty"),
+             KAARNE_PLATFORM=str(helper),KAARNE_IDLE_LIGHT_CONTROL="1",
+             KAARNE_TEST_LOG=str(log),KAARNE_SYSFS_ROOT=str(root/"sys"),LC_ALL="C.UTF-8")
+    env.pop("KAARNE_EXTERNAL_IDLE",None)
+    def commands():
+        return log.read_text().splitlines() if log.exists() else []
+    def wait(fn,label,seconds=5):
+        deadline=time.monotonic()+seconds
+        while time.monotonic()<deadline:
+            if fn():return
+            time.sleep(.1)
+        raise AssertionError(f"{label}: {commands()}")
+    def input_event():
+        subprocess.run(["xdotool","mousemove","1","1","mousemove","3","3","key","Shift_L"],env=env,check=True,timeout=5)
+    x=subprocess.Popen(["Xvfb",":96","-screen","0","758x1024x16","-nolisten","tcp"])
+    shell=None
+    try:
+        wait(lambda: subprocess.run(["xdpyinfo"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0,"X server")
+        shell=subprocess.Popen(["kaarne"],env=env)
+        wait(lambda: commands()==["light-undim"],"Startup recovery")
+        input_event()
+        wait(lambda: commands().count("light-dim 75")==1,"Real inactivity dim",65)
+        time.sleep(2)
+        assert commands()==["light-undim","light-dim 75"],commands()
+        input_event()
+        wait(lambda: commands()==["light-undim","light-dim 75","light-undim"],"Activity restores light")
+        assert shell.poll() is None
+        print("Actual IDLETIME dim, no repeated requests, input restores light: OK")
+        shell.send_signal(signal.SIGTERM)
+        assert shell.wait(timeout=5)==0
+        shell=None
+        # Disabling the desktop policy also disables startup restore.
+        log.unlink()
+        shell=subprocess.Popen(["kaarne"],env=dict(env,KAARNE_EXTERNAL_IDLE="1"))
+        time.sleep(1)
+        assert shell.poll() is None and not log.exists(),commands()
+        print("External inactivity owner: no desktop light operations")
+    finally:
+        if shell is not None and shell.poll() is None:
+            shell.terminate()
+            try:shell.wait(timeout=5)
+            except subprocess.TimeoutExpired:shell.kill();shell.wait()
+        x.terminate();x.wait(timeout=5)

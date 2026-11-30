@@ -48,7 +48,7 @@ def check_ui(size, display, language):
         tether.chmod(0o755)
         env = dict(os.environ, DISPLAY=display, XDG_DATA_HOME=str(root / "data"),
                    KAARNE_TETHER_COMMAND=str(tether), KAARNE_TETHER_LOG=str(tether_log), KAARNE_TETHER_STATE=str(tether_state),
-                   KAARNE_SYSFS_ROOT=str(root / "sys"), KAARNE_PLATFORM=str(helper), KAARNE_TEST_LOG=str(log), KAARNE_SLEEP_MODE_CONTROL="1",
+                   KAARNE_SYSFS_ROOT=str(root / "sys"), KAARNE_PLATFORM=str(helper), KAARNE_TEST_LOG=str(log), KAARNE_SLEEP_MODE_CONTROL="1", KAARNE_IDLE_LIGHT_CONTROL="1",
                    XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
                    LC_ALL=language)
         def run(*args):
@@ -139,6 +139,8 @@ def check_ui(size, display, language):
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open")
             capture("quick-settings")
+            wait(lambda: log.exists() and log.read_text().splitlines()==["light-undim"], "Transient light recovery")
+            log.unlink()
             quick = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$").splitlines()[0]
             qx, qy, qw, qh = geometry(quick)
             # The same disabled target must reject repeated pointer and keyboard activation.
@@ -217,6 +219,18 @@ def check_ui(size, display, language):
                 print(config.read_text(), flush=True)
                 raise
             capture("sleep-settings")
+            run("xdotool", "mousemove", str(x0+w0//2), str(y0+248), "click", "1")
+            time.sleep(.3)
+            # Select the 2-minute dim stage on the three-column page.
+            run("xdotool", "mousemove", str(x0+24+2*(mode_width+8)+mode_width//2),
+                str(y0+120), "click", "1")
+            wait(lambda: "idle_dim_minutes=2\n" in config.read_text(), "Dim timeout preference")
+            # Four reduction buttons; select 75%.
+            pct_width=(w0-72)//4
+            run("xdotool", "mousemove", str(x0+24+2*(pct_width+8)+pct_width//2),
+                str(y0+392), "click", "1")
+            wait(lambda: "idle_dim_percent=75\n" in config.read_text(), "Dim reduction preference")
+            capture("dim-settings")
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick power")
             key("Shift+Tab")

@@ -617,14 +617,13 @@ static void idle_configure(Shell *s){
 }
 static void idle_init(Shell *s){
     if(getenv("KAARNE_EXTERNAL_IDLE"))return;
+    if(idle_light_available()){s->idle_dim_active=true;s->idle_restore_pending=true;}
     int error,major,minor,count;
     if(!XSyncQueryExtension(s->d,&s->idle_event_base,&error)||!XSyncInitialize(s->d,&major,&minor))return;
     XSyncSystemCounter *c=XSyncListSystemCounters(s->d,&count);
     for(int i=0;c&&i<count;i++)if(!strcmp(c[i].name,"IDLETIME")){s->idle_counter=c[i].counter;break;}
     if(c)XSyncFreeSystemCounterList(c);
     idle_configure(s);
-    /* Recover an interrupted transient override from a previous shell. */
-    if(s->idle_counter&&idle_light_available()){s->idle_dim_active=true;s->idle_restore_pending=true;}
 }
 static int idle_event(Shell *s,XEvent *e){
     if(!s->idle_counter||e->type!=s->idle_event_base+XSyncAlarmNotify)return 0;
@@ -748,7 +747,7 @@ static void power_settings(Shell *s){
             text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,_("Saved sleep mode unavailable"));y+=48;
         }
     }
-    if(!s->idle_counter||!can_sleep()){
+    if(!s->idle_counter||(!can_sleep()&&!idle_light_available())){
         text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,
             getenv("KAARNE_EXTERNAL_IDLE")?_("Inactivity is managed by the system"):_("Automatic sleep unavailable"));
         return;
@@ -758,6 +757,10 @@ static void power_settings(Shell *s){
         if(s->idle_dim_minutes)snprintf(dim,sizeof dim,_("%d min"),s->idle_dim_minutes);
         else snprintf(dim,sizeof dim,"%s",_("Never"));
         row(s,(KuRect){24,y,s->w-48,80},_("Dim frontlight"),dim,GO,IDLE_DIM_SETTINGS);y+=88;
+    }
+    if(!can_sleep()){
+        text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("Automatic sleep unavailable"));
+        return;
     }
     text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,_("Sleep after inactivity"));y+=48;
     const int minutes[]={0,5,10,15,30,60};
