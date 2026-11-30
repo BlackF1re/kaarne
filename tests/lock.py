@@ -40,11 +40,11 @@ with tempfile.TemporaryDirectory() as tmp:
             wait(lambda: run("xdotool","search","--onlyvisible","--name","^Kaarne Unlock$"),"Authentication surface")
         except AssertionError:
             print(run("xwininfo", "-root", "-tree"), flush=True)
-            print(run("ps", "-eo", "pid,ppid,comm"), flush=True)
+            print("locker state", lock.poll(), flush=True)
             raise
         return lock
     try:
-        start("Xvfb", ":95", "-screen", "0", "758x1024x16", "-nolisten", "tcp")
+        start("Xvfb", ":95", "-screen", "0", "758x1024x16", "-extension", "Composite", "-nolisten", "tcp")
         wait(lambda: run("xdpyinfo"), "X server")
         setup = start("kaarne-lock-settings")
         wait(lambda: run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Lock Settings$"), "Settings")

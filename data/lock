@@ -1,15 +1,29 @@
 #!/bin/sh
 set -eu
-if [ -n "${XDG_CONFIG_HOME:-}" ] && [ "${XDG_CONFIG_HOME#/}" != "$XDG_CONFIG_HOME" ]; then
-    config=$XDG_CONFIG_HOME/kaarne/lock.conf
-else
-    config=${HOME:?}/.config/kaarne/lock.conf
+umask 077
+cold=0
+if [ "${1:-}" = --cold ]; then cold=1; shift; fi
+config=${XDG_CONFIG_HOME:-${HOME:?}/.config}/kaarne/lock.conf
+runtime=${XDG_RUNTIME_DIR:-}
+# The normal locker never stores an unfiltered screenshot.
+work=$(mktemp -d "${runtime:-${TMPDIR:-/tmp}}/kaarne-lock.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' HUP INT TERM
+if [ "$cold" = 0 ] && [ "${KAARNE_LOCK_BACKGROUND:-blur}" = blur ]; then
+    if /usr/libexec/kaarne/saver_kaarne capture "$work/filtered.pgm"; then
+        export KAARNE_LOCK_BACKDROP="$work/filtered.pgm"
+    fi
 fi
+export XSECURELOCK_GLOBAL_SAVER=/usr/libexec/kaarne/saver_kaarne
+export XSECURELOCK_BACKGROUND_COLOR=white
+export XSECURELOCK_BLANK_TIMEOUT=-1
 if [ "${KAARNE_TOUCH_LOCK:-0}" = 1 ] && { [ -e "$config" ] || [ -L "$config" ]; }; then
     export XSECURELOCK_AUTH=/usr/libexec/kaarne/auth_kaarne
     test -x "$XSECURELOCK_AUTH" || exit 1
-    export XSECURELOCK_SAVER=saver_blank
-    export XSECURELOCK_BACKGROUND_COLOR=white
-    export XSECURELOCK_AUTH_TIMEOUT=300
 fi
-exec xsecurelock "$@"
+if [ "$cold" = 1 ]; then
+    # No previous desktop; activate auth only after secure grabs are confirmed.
+    xsecurelock -- /usr/libexec/kaarne/lock-wake-parent
+else
+    xsecurelock "$@"
+fi

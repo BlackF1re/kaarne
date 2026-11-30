@@ -36,7 +36,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS
+    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay;
@@ -588,6 +588,7 @@ static void appearance(Shell *s){
     target(s,(KuRect){96,y,s->w-192,64},FONT_SCALE,0);
     icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,FONT_SCALE,5);y+=72;
     row(s,(KuRect){24,y,s->w-48,80},_("Desktop layout"),_("Grid and labels"),GO,DESKTOP);
+    row(s,(KuRect){24,y+88,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
 }
 static void panel_settings(Shell *s){
     int y=heading(s,_("Panels"),1);
@@ -969,6 +970,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case CATEGORY:s->category=arg;view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);break;
     case QUICK_OPEN:show_quick(s);break;
     case DISMISS:s->confirm=0;s->message[0]=0;break;
+    case POWEROFF_IMAGE:spawn_command(s,"/usr/bin/kaarne-poweroff-picker",NULL);break;
     case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
     case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else s->confirm=arg-1;break;
     case CONFIRM:

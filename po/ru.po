@@ -559,3 +559,9 @@ msgstr "Введите PIN"
 
 msgid "Clear"
 msgstr "Очистить"
+
+msgid "Power-off image"
+msgstr "Изображение при выключении"
+
+msgid "Choose, rotate and crop"
+msgstr "Выбор, поворот и обрезка"

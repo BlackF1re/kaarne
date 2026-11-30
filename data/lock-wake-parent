@@ -1,0 +1,3 @@
+#!/bin/sh
+# Called by XSecureLock after securing the screen.
+kill -USR2 "$PPID"

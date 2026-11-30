@@ -19,5 +19,6 @@ else
 fi
 trap 'kill "$wm" 2>/dev/null || :' EXIT
 trap 'exit 1' INT TERM HUP
+if [ "${KAARNE_LOCK_ON_START:-0}" = 1 ]; then kaarne-lock --cold || exit 1; fi
 /usr/libexec/kaarne/desktop autostart &
 kaarne

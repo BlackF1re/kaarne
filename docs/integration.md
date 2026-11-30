@@ -42,3 +42,9 @@ CI creates Debian 13 packages for seven architectures. Download the matching art
 Set `KAARNE_HARDWARE_KEYS=1` to reserve F9, F10 and F11 for applications, windows and quick settings. Map the device buttons through the existing input backend. Full refresh uses KAARNE_REFRESH_COMMAND.
 
 The standalone session reads XDG autostart entries in user/system precedence order.
+
+## Session visuals
+
+Kaarne owns screen-lock presentation. The XSecureLock saver paints a filtered snapshot (checkerboard lightening and fixed-point 3×3 Gaussian, based on the GPL PB626 implementation) and an original sleeping-book symbol. Authentication draws on the same backdrop. No raw screen capture is saved; the filtered snapshot is private and temporary. The filter is decorative, not privacy protection: set KAARNE_LOCK_BACKGROUND=white for sensitive content. Use `kaarne-lock --cold` for a white-background authentication at startup, optionally via KAARNE_LOCK_ON_START=1. The touch authentication remains opt-in pending qualification. XSecureLock itself owns grabs and authentication.
+
+Appearance → Power-off image stores a user-owned PNG. `kaarne-poweroff-frame WIDTH HEIGHT` writes a bounded PGM to stdout, with a white default. A platform may invoke it as the session user and transfer the final frame to its scanout device before poweroff; Kaarne never opens device nodes or calls a board-specific helper. Pillow/Tk are optional on-demand dependencies. No stock proprietary artwork is redistributed.
