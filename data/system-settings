@@ -48,6 +48,39 @@ def local_time(date, clock):
         raise ValueError("Use YYYY-MM-DD and HH:MM:SS")
     return value
 
+DPI_VALUES=("auto","96","120","144","168","192","216")
+def dpi_path():
+    return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"kaarne/application-dpi"
+
+def apply_dpi(value):
+    if value not in DPI_VALUES: raise ValueError("Unsupported DPI")
+    if value=="auto":
+        # Remove only the override we own; preserve all other X resources.
+        resources=run("xrdb","-query")
+        resources="\n".join(line for line in resources.splitlines()
+                            if line.split(":",1)[0].strip()!="Xft.dpi")+"\n"
+        subprocess.run(["xrdb","-nocpp","-load"],input=resources,text=True,check=True,timeout=12)
+    else:
+        subprocess.run(["xrdb","-nocpp","-merge"],input="Xft.dpi: "+value+"\n",text=True,check=True,timeout=12)
+
+def save_dpi(value):
+    apply_dpi(value)
+    path=dpi_path()
+    path.parent.mkdir(parents=True,exist_ok=True)
+    import tempfile
+    fd,tmp=tempfile.mkstemp(prefix=".dpi-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"w") as out: out.write(value+"\n")
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+def battery_thresholds(warning,critical):
+    w,c=int(warning),int(critical)
+    if not (5<=w<=30 and 2<=c<=10 and w>c):
+        raise ValueError("Warning must exceed shutdown; ranges 5–30 and 2–10 percent")
+    return str(w),str(c)
+
 def platform(op,*args):
     helper=os.environ.get("KAARNE_PLATFORM")
     if helper and os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1":
@@ -171,9 +204,36 @@ def main():
         for title,op in [("Mount","mount"),("Unmount safely","unmount")]:
             button(p,title,lambda op=op:act(lambda:storage_action(op),refresh_storage)).pack(fill="x",pady=4)
         button(p,"Refresh",refresh_storage).pack(fill="x",pady=4);refresh_storage()
-    if not tabs.tabs():
-        p=page("System");label(p,"No supported system settings interfaces detected.")
+    if shutil.which("xrdb"):
+        p=page("Scaling")
+        label(p,"Application DPI (new application windows)")
+        dpi=tk.StringVar(value=read(dpi_path()) or "auto")
+        ttk.Combobox(p,textvariable=dpi,values=DPI_VALUES,state="readonly").pack(fill="x")
+        button(p,"Apply DPI",lambda:act(lambda:save_dpi(dpi.get()))).pack(fill="x",pady=8)
+    if custom and os.environ.get("KAARNE_BATTERY_POLICY_CONTROL")=="1":
+        p=page("Battery")
+        label(p,"System-enforced warning and shutdown thresholds while discharging")
+        w=tk.StringVar();c=tk.StringVar()
+        def refresh_battery():
+            warning,critical=platform("battery-status").split()
+            warning,critical=battery_thresholds(warning,critical)
+            w.set(warning);c.set(critical)
+        try: refresh_battery()
+        except (OSError,ValueError,subprocess.SubprocessError) as exc:
+            status.set("Battery policy unavailable: "+str(exc)[:200])
+        label(p,"Warning (%)")
+        ttk.Combobox(p,textvariable=w,values=tuple(range(5,31)),state="readonly").pack(fill="x")
+        label(p,"Shutdown (%)")
+        ttk.Combobox(p,textvariable=c,values=tuple(range(2,11)),state="readonly").pack(fill="x")
+        button(p,"Apply thresholds",lambda:act(lambda:platform("battery-settings",*battery_thresholds(w.get(),c.get())),refresh_battery)).pack(fill="x",pady=8)
+        label(p,"Emergency protection remains active even when the desktop is closed.")
     root.mainloop()
 
 if __name__=="__main__":
-    main()
+    if sys.argv[1:]==["--apply-dpi"]:
+        value=read(dpi_path())
+        if value: apply_dpi(value)
+    elif len(sys.argv)==1:
+        main()
+    else:
+        sys.exit(2)

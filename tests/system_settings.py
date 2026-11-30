@@ -17,3 +17,10 @@ for date in ("2026-02-30","2026-1-1"):
 data={"blockdevices":[{"path":"/dev/sda","type":"disk","rm":False,"children":[{"path":"/dev/sda1","type":"part","fstype":"ext4","mountpoints":["/"]}]},{"path":"/dev/sdb","type":"disk","rm":True,"children":[{"path":"/dev/sdb1","type":"part","fstype":"vfat","mountpoints":[None],"size":"8G"},{"path":"/dev/sdb2","type":"part","fstype":"ext4","mountpoints":["/usr"]}]}]}
 assert m["removable_devices"](data)==[("/dev/sdb1","","8G",[])]
 print("System settings: common governors, valid dates and removable-only storage OK")
+
+for warning,critical in ((5,7),(31,3),(10,1),(10,11)):
+    try: m["battery_thresholds"](warning,critical)
+    except ValueError: pass
+    else: raise AssertionError("Invalid battery thresholds accepted")
+assert m["battery_thresholds"](10,3)==("10","3")
+assert "auto" in m["DPI_VALUES"] and "144" in m["DPI_VALUES"]

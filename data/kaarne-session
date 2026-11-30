@@ -19,6 +19,9 @@ else
 fi
 trap 'kill "$wm" 2>/dev/null || :' EXIT
 trap 'exit 1' INT TERM HUP
+if command -v kaarne-system-settings >/dev/null 2>&1; then
+    kaarne-system-settings --apply-dpi || echo 'Kaarne: could not restore application DPI' >&2
+fi
 kaarne-session-event startup || exit 1
 /usr/libexec/kaarne/desktop autostart &
 kaarne
