@@ -1237,7 +1237,7 @@ static void draw_battery(Shell *s){
     ku_clear(&s->ui,(KuRect){x,0,74,62});
     char label[16];battery_label(s->battery_state,label);
     ku_battery(&s->ui,x,0,s->battery,s->battery_state.status==BAT_CHARGING,
-               s->battery_state.status==BAT_FULL,label);
+               s->battery_state.status==BAT_FULL,s->battery_label_visible?label:"");
 }
 static void battery_changed(Shell *s){
     if(!sample_battery(s))return;
@@ -1713,6 +1713,8 @@ static void physical_action(void *ctx,const char *a){
     XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
     if(!strcmp(a,"keyboard"))spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);
     else if(!strcmp(a,"recent-apps"))go(s,WINDOWS);
+    else if(!strcmp(a,"desktop-home"))go(s,HOME);
+    else if(!strcmp(a,"applications"))go(s,APPS);
     else if(!strcmp(a,"light-toggle")){sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);}
     else if(!strcmp(a,"refresh")){
         XEvent x={0};x.xclient.type=ClientMessage;x.xclient.window=s->root;x.xclient.message_type=display_request;x.xclient.format=32;x.xclient.data.l[0]=1;

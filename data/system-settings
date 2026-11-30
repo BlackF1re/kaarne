@@ -75,7 +75,7 @@ def save_dpi(value):
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
 
-BUTTON_ACTIONS=("none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu",*(f"F{i}" for i in range(1,12)),"keyboard","refresh","light-toggle","recent-apps")
+BUTTON_ACTIONS=("none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu",*(f"F{i}" for i in range(1,12)),"keyboard","refresh","light-toggle","recent-apps","desktop-home","applications")
 BUTTON_DEFAULTS=("Left","none","none","Right","none","none","keyboard","recent-apps","none","Menu","refresh","none")
 def save_buttons(hold,double,actions):
     if not (300<=int(hold)<=2000 and 200<=int(double)<=750 and len(actions)==12 and all(a in BUTTON_ACTIONS for a in actions)):
@@ -141,20 +141,57 @@ def main():
     root=tk.Tk()
     root.title("Kaarne — System settings")
     root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(790,root.winfo_screenheight()-80)}")
-    root.configure(bg="white")
-    root.option_add("*Font",("DejaVu Sans",14))
-    root.option_add("*Background","white")
-    root.option_add("*Foreground","black")
+    # Pixel-based typography, shared with the native Kaarne design tokens.
+    prefs=dict(line.split("=",1) for line in read(dpi_path().with_name("desktop.conf")).splitlines() if "=" in line)
+    try: scale=max(85,min(120,int(prefs.get("font","100"))))/100
+    except ValueError: scale=1
+    dark=prefs.get("theme")=="1"; mono=prefs.get("theme")=="2"
+    paper,surface,line,control,muted,disabled,action,ink=("#000000","#222222","#444444","#888888","#bbbbbb","#666666","#dddddd","#ffffff") if dark else ("#ffffff","#eeeeee","#cccccc","#777777","#555555","#999999","#222222","#000000")
+    if mono: surface=line=paper; control=muted=disabled=action=ink
+    family="DejaVu Sans"
+    body=(family,-round(24*scale)); secondary=(family,-round(20*scale)); title=(family,-round(32*scale),"bold")
+    root.configure(bg=paper)
+    root.option_add("*Font",body)
+    root.option_add("*Background",paper)
+    root.option_add("*Foreground",ink)
+    root.option_add("*Listbox.selectBackground",action)
+    root.option_add("*Listbox.selectForeground",paper)
+    root.option_add("*TCombobox*Listbox.font",body)
     style=ttk.Style(root);style.theme_use("clam")
-    style.configure("TButton",padding=12)
-    style.configure("TNotebook.Tab",padding=(12,10))
+    style.configure(".",font=body,background=paper,foreground=ink,fieldbackground=paper,bordercolor=line,lightcolor=paper,darkcolor=paper,focuscolor=ink)
+    style.configure("TButton",padding=(16,16),background=surface,borderwidth=2)
+    style.map("TButton",background=[("pressed",action),("active",surface)],foreground=[("disabled",disabled),("pressed",paper)])
+    style.configure("TCombobox",padding=10,arrowsize=24)
+    style.map("TCombobox",fieldbackground=[("readonly",paper)],foreground=[("readonly",ink)])
+    style.configure("TEntry",padding=12)
+    style.configure("TLabel",font=body)
+    style.configure("TNotebook",background=paper,borderwidth=0)
+    style.configure("TNotebook.Tab",font=secondary,padding=(12,12),background=surface)
+    style.map("TNotebook.Tab",background=[("selected",action),("active",surface)],foreground=[("selected",paper)])
     status=tk.StringVar(value="")
-    tk.Label(root,text="System settings",font=("DejaVu Sans",22,"bold"),anchor="w").pack(fill="x",padx=16,pady=10)
-    tabs=ttk.Notebook(root);tabs.pack(fill="both",expand=True,padx=12)
+    tk.Label(root,text="System settings",font=title,anchor="w",bg=paper,fg=ink).pack(fill="x",padx=24,pady=8)
+    # A single selector avoids clipped multi-tab headers on narrow readers.
+    section=tk.StringVar(); chooser=ttk.Combobox(root,textvariable=section,state="readonly");chooser.pack(fill="x",padx=24,pady=8)
+    host=ttk.Frame(root);host.pack(fill="both",expand=True,padx=24)
+    pages={}
+    def choose(_=None):
+        for frame in pages.values(): frame.pack_forget()
+        if section.get() in pages: pages[section.get()].pack(fill="both",expand=True)
+    chooser.bind("<<ComboboxSelected>>",choose)
     tk.Label(root,textvariable=status,wraplength=540,anchor="w",justify="left").pack(fill="x",padx=16,pady=6)
     ttk.Button(root,text="Close",command=root.destroy).pack(fill="x",padx=12,pady=8)
     def page(title):
-        p=ttk.Frame(tabs,padding=12);tabs.add(p,text=title);return p
+        outer=ttk.Frame(host);pages[title]=outer
+        canvas=tk.Canvas(outer,bg=paper,highlightthickness=0)
+        bar=ttk.Scrollbar(outer,orient="vertical",command=canvas.yview)
+        bar.pack(side="right",fill="y");canvas.pack(side="left",fill="both",expand=True)
+        canvas.configure(yscrollcommand=bar.set)
+        p=ttk.Frame(canvas,padding=8);item=canvas.create_window(0,0,anchor="nw",window=p)
+        p.bind("<Configure>",lambda _:canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>",lambda e:canvas.itemconfigure(item,width=e.width))
+        canvas.bind("<Button-4>",lambda _:canvas.yview_scroll(-1,"pages"))
+        canvas.bind("<Button-5>",lambda _:canvas.yview_scroll(1,"pages"))
+        chooser.configure(values=tuple(pages));return p
     def label(p,text): ttk.Label(p,text=text,wraplength=520).pack(fill="x",pady=(12,4))
     def button(p,text,fn): return ttk.Button(p,text=text,command=fn)
     def act(fn,refresh=None):
@@ -296,6 +333,7 @@ def main():
         ttk.Combobox(p,textvariable=c,values=tuple(range(2,11)),state="readonly").pack(fill="x")
         button(p,"Apply thresholds",lambda:act(lambda:platform("battery-settings",*battery_thresholds(w.get(),c.get())),refresh_battery)).pack(fill="x",pady=8)
         label(p,"Emergency protection remains active even when the desktop is closed.")
+    if pages: section.set(next(iter(pages)));choose()
     root.mainloop()
 
 if __name__=="__main__":

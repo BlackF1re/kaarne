@@ -9,7 +9,7 @@ typedef struct { bool down, second, pending, held; unsigned long due; } KaKey;
 typedef struct { char action[KA_KEYS][KA_GESTURES][24]; KaKey keys[KA_KEYS]; unsigned hold, twice; } KaButtons;
 typedef void (*KaButtonAction)(void *,const char *);
 static inline bool ka_button_valid(const char *a){
-    const char *allowed[]={"none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","keyboard","refresh","light-toggle","recent-apps"};
+    const char *allowed[]={"none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu","F1","F2","F3","F4","F5","F6","F7","F8","F9","F10","F11","keyboard","refresh","light-toggle","recent-apps","desktop-home","applications"};
     for(unsigned i=0;i<sizeof allowed/sizeof allowed[0];i++)if(!strcmp(a,allowed[i]))return true;
     return false;
 }

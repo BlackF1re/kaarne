@@ -31,7 +31,8 @@ typedef struct {
     Atom wm_delete,utf8,active,clients,name,net_state,skip_taskbar,net_type,desktop_type,dock_type,close,wm_protocols;
     int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
     int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
-    int panel_position,panel_keys,font_percent;
+    int panel_position,panel_keys,font_percent,battery_label_visible,wifi_label_visible;
+    int tabs_visible,tabs_position,tabs_height,tabs_hold;
     int idle_minutes, idle_event_base, sleep_mode, idle_dim_minutes, idle_dim_percent, idle_blank_minutes, idle_off_minutes;
     XSyncCounter idle_counter;
     KaIdleStage idle_sleep,idle_dim,idle_blank,idle_off;
