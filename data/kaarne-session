@@ -3,25 +3,46 @@ set -eu
 export XDG_CURRENT_DESKTOP=Kaarne
 export XDG_SESSION_DESKTOP=kaarne
 export DESKTOP_SESSION=kaarne
-wm=
+# The session owns its clients. Hardware packages may supply an executable
+# WM adapter or keyboard layout, but they do not launch the clients.
 if [ -n "${KAARNE_WM:-}" ]; then
-    "$KAARNE_WM" &
-    wm=$!
+    wm_command=$KAARNE_WM
 elif command -v openbox >/dev/null 2>&1; then
-    openbox &
-    wm=$!
+    wm_command=openbox
 elif command -v matchbox-window-manager >/dev/null 2>&1; then
-    matchbox-window-manager &
-    wm=$!
+    wm_command=matchbox-window-manager
 else
     printf '%s\n' 'Kaarne requires an X11 window manager.' >&2
     exit 1
 fi
-trap 'kill "$wm" 2>/dev/null || :' EXIT
+supervise() (
+    child=
+    trap 'if [ -n "$child" ]; then kill "$child" 2>/dev/null || :; fi; exit 0' INT TERM HUP
+    failures=0
+    while :; do
+        started=$(date +%s)
+        "$@" & child=$!
+        wait "$child" || :
+        child=
+        if [ "$(($(date +%s)-started))" -ge 60 ]; then failures=0; else failures=$((failures+1)); fi
+        delay=2
+        if [ "$failures" -ge 3 ]; then delay=30; failures=0; fi
+        sleep "$delay"
+    done
+)
+wm= keyboard= shell=
+trap 'kill ${wm:+"$wm"} ${keyboard:+"$keyboard"} ${shell:+"$shell"} 2>/dev/null || :' EXIT
 trap 'exit 1' INT TERM HUP
 if command -v kaarne-system-settings >/dev/null 2>&1; then
     kaarne-system-settings --apply-dpi || echo 'Kaarne: could not restore application DPI' >&2
 fi
+supervise "$wm_command" & wm=$!
+if [ -n "${KAARNE_KEYBOARD_DAEMON:-}" ]; then
+    supervise "$KAARNE_KEYBOARD_DAEMON" & keyboard=$!
+elif command -v matchbox-keyboard >/dev/null 2>&1; then
+    supervise matchbox-keyboard --daemon & keyboard=$!
+fi
 kaarne-session-event startup || exit 1
 /usr/libexec/kaarne/desktop autostart &
-kaarne
+supervise kaarne & shell=$!
+wait "$shell"
