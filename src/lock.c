@@ -25,7 +25,7 @@
 #define LIMIT 36
 typedef struct { int pattern,rows,cols,shuffle,reveal,lines,points; char hash[CRYPT_OUTPUT_SIZE]; } Config;
 typedef struct {
-    Display *d; Window win; KuCanvas ui; Config cfg;
+    Display *d; Window win,parent; KuCanvas ui; Config cfg;
     int setup,stage,w,h,count,order[10],nodes[LIMIT],down,old_x,old_y,dirty;
     int previous_stage,previous_pattern,previous_rows,previous_cols,painted,previous_w,previous_h;
     char previous_notice[128];
@@ -340,19 +340,29 @@ int main(int argc,char **argv){
     }else{
         char *end=NULL;unsigned long v=strtoul(parent,&end,0);
         if(!v||!end||*end)return 1;
-        l.win=(Window)v;
+        l.parent=(Window)v;
+        XWindowAttributes parent_attrs;
+        if(!XGetWindowAttributes(l.d,l.parent,&parent_attrs)){fprintf(stderr,"Kaarne: invalid auth window\n");return 1;}
+        if(parent_attrs.width<240||parent_attrs.height<320){fprintf(stderr,"Kaarne: auth window too small\n");return 1;}
+        l.win=XCreateSimpleWindow(l.d,l.parent,0,0,(unsigned)parent_attrs.width,(unsigned)parent_attrs.height,0,0,WhitePixel(l.d,screen));
+        XStoreName(l.d,l.win,"Kaarne Unlock");
+        XSelectInput(l.d,l.parent,StructureNotifyMask);
+        XMapRaised(l.d,l.win);
     }
     XSelectInput(l.d,l.win,ExposureMask|StructureNotifyMask|(l.setup?KeyPressMask:0));
     XWindowAttributes wa;
-    if(!XGetWindowAttributes(l.d,l.win,&wa)||wa.width<240||wa.height<320)return 1;
+    if(!XGetWindowAttributes(l.d,l.win,&wa)||wa.width<240||wa.height<320){fprintf(stderr,"Kaarne: unable to create lock surface\n");return 1;}
     l.w=wa.width;l.h=wa.height;
-    if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap))return 1;
+    if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap)){fprintf(stderr,"Kaarne: unable to initialize lock canvas\n");return 1;}
     l.dirty=2;int result=0,was=1;
     while(!result){
         while(XPending(l.d)){
             XEvent e;XNextEvent(l.d,&e);
             if(e.type==Expose)l.dirty=2;
-            else if(e.type==ConfigureNotify){l.w=e.xconfigure.width;l.h=e.xconfigure.height;l.dirty=2;}
+            else if(e.type==ConfigureNotify){
+                if(e.xconfigure.window==l.parent)XMoveResizeWindow(l.d,l.win,0,0,(unsigned)e.xconfigure.width,(unsigned)e.xconfigure.height);
+                else if(e.xconfigure.window==l.win){l.w=e.xconfigure.width;l.h=e.xconfigure.height;l.dirty=2;}
+            }
             else if(e.type==DestroyNotify)return 1;
             else if(l.setup&&e.type==KeyPress){char b[16];int n=XLookupString(&e.xkey,b,sizeof b,NULL,NULL);for(int i=0;i<n&&!result;i++)result=key(&l,(unsigned char)b[i]);}
         }
@@ -375,6 +385,6 @@ int main(int argc,char **argv){
         }
     }
     explicit_bzero(l.pin,sizeof l.pin);explicit_bzero(l.first,sizeof l.first);
-    ku_close(&l.ui);if(l.setup)XDestroyWindow(l.d,l.win);XCloseDisplay(l.d);
+    ku_close(&l.ui);XDestroyWindow(l.d,l.win);XCloseDisplay(l.d);
     return result==1?0:1;
 }

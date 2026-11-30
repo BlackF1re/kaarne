@@ -4,6 +4,7 @@ import pathlib
 import subprocess
 import tempfile
 import time
+import signal
 
 with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp)
@@ -29,6 +30,14 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(.12)
         run("xdotool", "mouseup", "1")
         time.sleep(.12)
+    def lock_session():
+        ready=root/"locked"
+        ready.unlink(missing_ok=True)
+        lock=start("kaarne-lock","--","/usr/bin/touch",str(ready))
+        wait(ready.exists,"XSecureLock acquired input grabs")
+        lock.send_signal(signal.SIGUSR2)
+        wait(lambda: run("xdotool","search","--onlyvisible","--name","^Kaarne Unlock$"),"Authentication surface")
+        return lock
     try:
         start("Xvfb", ":95", "-screen", "0", "758x1024x16", "-nolisten", "tcp")
         wait(lambda: run("xdpyinfo"), "X server")
@@ -45,10 +54,8 @@ with tempfile.TemporaryDirectory() as tmp:
         config = root/"kaarne/lock.conf"
         assert config.exists() and config.stat().st_mode & 0o777 == 0o600
         assert "123456" not in config.read_text()
-        lock = start("kaarne-lock")
-        time.sleep(1)
-        run("xdotool", "key", "space")
-        time.sleep(.8)
+        lock = lock_session()
+        time.sleep(.2)
         subprocess.run(["import","-window","root","build/previews/758x1024-lock-pin.png"],env=env,check=True,timeout=10)
         run("xdotool", "key", "1", "1", "1", "1", "1", "1", "Return")
         time.sleep(.8)
@@ -85,10 +92,8 @@ with tempfile.TemporaryDirectory() as tmp:
         gesture(good)
         assert setup.wait(timeout=10)==0
         assert config.read_text().startswith("1 1 5 4 ")
-        lock=start("kaarne-lock")
-        time.sleep(.8)
-        run("xdotool","key","space")
-        time.sleep(.8)
+        lock=lock_session()
+        time.sleep(.2)
         subprocess.run(["import","-window","root","build/previews/758x1024-lock-pattern.png"],env=env,check=True,timeout=10)
         gesture([(110,260),(648,260)])
         assert lock.poll() is None, "Wrong pattern unlocked"
