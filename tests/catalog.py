@@ -49,7 +49,8 @@ with tempfile.TemporaryDirectory() as tmp:
     assert [pixels[i*2305] for i in range(4)] == [1, 1, 1, 0], [pixels[i*2305] for i in range(4)]
     for i in range(3):
         image = pixels[i*2305+1:(i+1)*2305]
-        assert min(value & 15 for value in image) == 0 and max(value & 15 for value in image) == 15
+        composited = [((value & 15) * (value >> 4) + 15 * (15 - (value >> 4)) + 7) // 15 for value in image]
+        assert min(composited) == 0 and max(composited) == 15
         assert any(value >> 4 == 15 for value in image)
     # Inheritance and locale keys must work independently of the default theme.
     child = user / "icons" / "child"

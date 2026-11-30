@@ -19,7 +19,7 @@ def check_ui(size, display, language):
                    XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
                    LC_ALL=language)
         def run(*args):
-            return subprocess.check_output(args, env=env, text=True, stderr=subprocess.DEVNULL).strip()
+            return subprocess.check_output(args, env=dict(env, LC_ALL="C.UTF-8"), text=True, stderr=subprocess.DEVNULL).strip()
         def wait(predicate, label):
             for _ in range(100):
                 try:
@@ -44,9 +44,10 @@ def check_ui(size, display, language):
         children = [x]
         try:
             wait(lambda: run("xdpyinfo"), "Xvfb")
-            wm = subprocess.Popen(["openbox"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            wm_env = dict(env, XDG_DATA_DIRS="/usr/local/share:/usr/share", LC_ALL="C.UTF-8")
+            wm = subprocess.Popen(["openbox"], env=wm_env)
             children.append(wm)
-            wait(lambda: "window id" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "EWMH window manager")
+            wait(lambda: "(WINDOW)" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "EWMH window manager")
             shell = subprocess.Popen(["kaarne"], env=env)
             children.append(shell)
             wait(lambda: visible("Kaarne"), "Shell window")
@@ -75,13 +76,14 @@ def check_ui(size, display, language):
             app = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Test Window$").splitlines()[0]
             run("xdotool", "windowactivate", "--sync", app)
             wait(lambda: active(app), "Application focus")
-            run("wmctrl", "-ir", app, "-b", "add,fullscreen")
+            run("wmctrl", "-ir", hex(int(app)), "-b", "add,fullscreen")
             wait(lambda: "_NET_WM_STATE_FULLSCREEN" in run("xprop", "-id", app, "_NET_WM_STATE"), "Fullscreen property")
-            wait(lambda: "IsUnMapped" in run("xwininfo", "-name", "Kaarne Navigation"), "Fullscreen navigation hidden")
+            nav = run("xdotool", "search", "--name", "^Kaarne Navigation$").splitlines()[0]
+            wait(lambda: "IsUnMapped" in run("xwininfo", "-id", nav), "Fullscreen navigation hidden")
             capture("fullscreen")
             key("Super+F2")
             wait(lambda: active(wid), "Global window switcher")
-            wait(lambda: "IsViewable" in run("xwininfo", "-name", "Kaarne Navigation"), "Navigation restored")
+            wait(lambda: "IsViewable" in run("xwininfo", "-id", nav), "Navigation restored")
             capture("windows")
             assert shell.poll() is None
             print("EWMH, fullscreen, quick settings and screenshots:", size, language)

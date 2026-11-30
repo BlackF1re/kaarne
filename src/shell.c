@@ -364,7 +364,7 @@ static void home_tools(Shell *s,int x,int y,int width,int height,int landscape){
         if(r.y+r.h>y+height)break;
         resource_tile(s,r,names[i],data[i],percents[i]);
         if(i==3)clock_widget=r;
-        if(i==5)s->targets[s->target_count-1].arg=WINDOWS;
+        if(i==5&&s->target_count>0)s->targets[s->target_count-1].arg=WINDOWS;
         count++;
     }
 }
