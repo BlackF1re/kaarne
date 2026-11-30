@@ -21,7 +21,7 @@ typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
     QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;} Target;
-typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count; uint64_t deadline; } Job;
+typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
 typedef struct {
     Display *d;Window root,win,top,bottom;KuCanvas ui;XIM im;XIC ic;
     Atom wm_delete,utf8,active,clients,name,net_state,skip_taskbar,net_type,desktop_type,dock_type,close,wm_protocols;
@@ -41,6 +41,7 @@ typedef struct {
 int catalog_start(Shell *);
 int icons_start(Shell *,const int *,int);
 void job_read(Shell *);
+void job_reap(Shell *);
 void job_cancel(Shell *);
 int app_find(Shell *,const char *);
 void catalog_free(Shell *);

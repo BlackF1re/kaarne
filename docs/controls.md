@@ -44,6 +44,4 @@ Use `ku_slider_input` and `ku_scroll_input` with one caller-owned drag state per
 
 ## Validation
 
-`make check` tests input logic and X11 rendering under Xvfb at 16 and 24 bits. CI cross-compiles the library and test executables for armhf. Neither proves physical E-Ink quality or memory budgets.
-
-The API is experimental. The shell, layout engine, theme switching, dropdown modality and window manager integration are not part of this milestone.
+Run `make check` for input, catalog and X11 rendering tests.

@@ -15,7 +15,7 @@ Version: $version
 Architecture: $arch
 Maintainer: Kaarne Project <kaarne@users.noreply.github.com>
 Depends: libc6, libx11-6, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core
-Recommends: matchbox-window-manager | openbox, libgdk-pixbuf2.0-bin, matchbox-keyboard
+Recommends: matchbox-window-manager | openbox, libgdk-pixbuf2.0-bin, matchbox-keyboard, xsecurelock, xdotool
 Section: x11
 Priority: optional
 Description: Lightweight Linux desktop for electronic paper

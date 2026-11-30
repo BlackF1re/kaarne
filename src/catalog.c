@@ -115,7 +115,7 @@ int job_wait_ms(Shell *s){
     uint64_t now=now_ms();return now>=s->job.deadline?0:(int)(s->job.deadline-now);
 }
 void job_timeout(Shell *s){
-    if(s->job.fd>=0&&job_wait_ms(s)==0){job_cancel(s);snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;}
+    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==5||kind==6)s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
 }
 int request_details(Shell *s,int i){
     if(i<0||i>=s->app_count)return 0;
@@ -145,14 +145,20 @@ static void icon_store(Shell *s,const char *id,const unsigned char *p){
 void job_cancel(Shell *s){
     Job *j=&s->job;
     if(j->fd>=0)close(j->fd);
-    if(j->pid>0){kill(j->pid,SIGKILL);while(waitpid(j->pid,NULL,0)<0&&errno==EINTR){}}
+    if(j->pid>0&&!j->reaped){kill(j->pid,SIGKILL);while(waitpid(j->pid,NULL,0)<0&&errno==EINTR){}}
     for(int i=0;i<j->count;i++)free(j->ids[i]);
     free(j->data);*j=(Job){.fd=-1};
 }
+void job_reap(Shell *s){
+    int status;pid_t pid;
+    while((pid=waitpid(-1,&status,WNOHANG))>0){
+        if(pid==s->job.pid){s->job.reaped=1;s->job.status=status;}
+    }
+}
 void job_read(Shell *s){
-    Job *j=&s->job;char b[8192];ssize_t n;
+    Job *j=&s->job;char b[8192];ssize_t n=0;
     if(j->fd<0)return;
-    while((n=read(j->fd,b,sizeof b))>0){
+    while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
         if(j->len+(size_t)n>JOB_LIMIT){job_cancel(s);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
         if(j->len+(size_t)n+1>j->cap){
             size_t cap=j->cap?j->cap*2:16384;
@@ -162,9 +168,9 @@ void job_read(Shell *s){
         memcpy(j->data+j->len,b,(size_t)n);j->len+=(size_t)n;j->data[j->len]=0;
     }
     if(n<0&&(errno==EAGAIN||errno==EINTR))return;
-    int status=0;pid_t p;
-    do{p=waitpid(j->pid,&status,0);}while(p<0&&errno==EINTR);
-    int ok=p>0&&WIFEXITED(status)&&WEXITSTATUS(status)==0;
+    j->eof=1;job_reap(s);
+    if(!j->reaped)return;
+    int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
     j->pid=0;
     if(ok&&j->kind==1){char empty[1]={0};ku_cancel(&s->input);parse_catalog(s,j->data?j->data:empty);}
     else if(ok&&j->kind==2&&j->len==(size_t)j->count*(1+ICON_SIZE*ICON_SIZE)){

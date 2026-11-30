@@ -631,11 +631,15 @@ static void form_view(Shell *s){
     button(s,(KuRect){32+half,bottom-68,s->w-56-half,64},_("Save"),KU_PRIMARY,FORM_SAVE,0);
     if(keyboard)draw_keyboard(s);
 }
+static const char *lock_command(void){
+    const char *p=getenv("KAARNE_LOCK_COMMAND");
+    return p&&*p?p:access("/usr/bin/xsecurelock",X_OK)==0?"/usr/bin/xsecurelock":NULL;
+}
 static void power(Shell *s){
     int y=heading(s,_("Power"),1);
-    row(s,(KuRect){24,y,s->w-48,80},_("Lock"),NULL,POWER_ACTION,1);
-    row(s,(KuRect){24,y+88,s->w-48,80},_("Restart"),NULL,POWER_ACTION,2);
-    row(s,(KuRect){24,y+176,s->w-48,80},_("Power off"),NULL,POWER_ACTION,3);
+    if(lock_command()){row(s,(KuRect){24,y,s->w-48,80},_("Lock"),NULL,POWER_ACTION,1);y+=88;}
+    row(s,(KuRect){24,y,s->w-48,80},_("Restart"),NULL,POWER_ACTION,2);
+    row(s,(KuRect){24,y+88,s->w-48,80},_("Power off"),NULL,POWER_ACTION,3);
 }
 static void body(Shell *s){
     ku_target(&s->ui,s->win);
@@ -666,9 +670,11 @@ static void body(Shell *s){
 }
 static Target panel_targets[16],overlay_targets[32];
 static int npanel,noverlay;
-static void panels(Shell *s){
+static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
+    if(panel_mode)return;
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
     int ph=s->panel_height;
+    if(redraw_top){
     ku_target(&s->ui,s->top);ku_clear(&s->ui,(KuRect){0,0,root_w,64});
     time_t now=time(NULL);struct tm tm;char clock[64],date[128],battery[32];
     localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);strftime(date,sizeof date,"%a, %e %b",&tm);
@@ -679,6 +685,8 @@ static void panels(Shell *s){
     ku_icon(&s->ui,(KuRect){root_w-168,16,32,32},KU_BATTERY,KU_INK);
     text(s,(KuRect){root_w-128,0,104,64},KU_BODY,KU_INK,battery);
     ku_surface(&s->ui,(KuRect){0,62,root_w,2},0,KU_LINE,KU_LINE,0);
+    }
+    if(redraw_bottom&&s->panel_visible){
     ku_target(&s->ui,s->bottom);ku_clear(&s->ui,(KuRect){0,0,root_w,ph});
     const char *labels[]={_("Home"),_("Applications"),_("Windows"),_("Keyboard")};
     KuIcon icons[]={KU_HOME,KU_GRID,KU_WINDOWS,KU_KEYBOARD};
@@ -694,8 +702,10 @@ static void panels(Shell *s){
         target(s,r,i==3?KEYBOARD:GO,i);
     }
     npanel=min(s->target_count,16);memcpy(panel_targets,s->targets,(size_t)npanel*sizeof(Target));
+    }
     s->target_count=saved;memcpy(s->targets,old,(size_t)saved*sizeof(Target));
 }
+static void panels(Shell *s){draw_panels(s,1,1);}
 static void quick_draw(Shell *s){
     if(!s->quick)return;
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
@@ -716,8 +726,12 @@ static void quick_draw(Shell *s){
         target(s,(KuRect){96,y,w-192,64},LIGHT,0);
         icon_button(s,(KuRect){w-88,y,64,64},KU_PLUS,LIGHT,10);y+=72;
     }
-    button(s,(KuRect){24,y,w-48,64},_("Keyboard"),KU_SECONDARY_BUTTON,KEYBOARD,0);y+=72;
-    if(getenv("KAARNE_REFRESH_COMMAND")){button(s,(KuRect){24,y,w-48,64},_("Full refresh"),KU_SECONDARY_BUTTON,REFRESH,0);y+=72;}
+    int half=(w-56)/2;
+    if(getenv("KAARNE_REFRESH_COMMAND")){
+        button(s,(KuRect){24,y,half,64},_("Keyboard"),KU_SECONDARY_BUTTON,KEYBOARD,0);
+        button(s,(KuRect){32+half,y,w-56-half,64},_("Full refresh"),KU_SECONDARY_BUTTON,REFRESH,0);
+    }else button(s,(KuRect){24,y,w-48,64},_("Keyboard"),KU_SECONDARY_BUTTON,KEYBOARD,0);
+    y+=72;
     button(s,(KuRect){24,y,w-48,64},_("System settings"),KU_SECONDARY_BUTTON,SYSTEM_SETTINGS,0);y+=72;
     button(s,(KuRect){24,y,(w-56)/2,64},_("Kaarne settings"),KU_SECONDARY_BUTTON,GO,SETTINGS);
     button(s,(KuRect){32+(w-56)/2,y,w-56-(w-56)/2,64},_("Power"),KU_SECONDARY_BUTTON,GO,POWER);
@@ -766,15 +780,16 @@ static void geometry(Shell *s){
         XMoveResizeWindow(s->d,s->win,0,top,(unsigned)root_w,(unsigned)max(1,root_h-top-bottom));
     }
     if(XGetWindowAttributes(s->d,s->win,&a)){s->w=a.width;s->h=a.height;s->body_h=a.height;}
-    overlay_h=min(root_h-24,600);overlay_y=root_h-overlay_h-12;
+    overlay_h=min(root_h-24,640);overlay_y=root_h-overlay_h-12;
     XMoveResizeWindow(s->d,overlay,24,overlay_y,(unsigned)max(1,root_w-48),(unsigned)max(1,overlay_h));
     s->dirty=1;s->damage=(KuRect){0};
 }
 static void show_quick(Shell *s){
     s->quick=!s->quick;
     if(s->quick){
+        s->message[0]=0;s->input.focus=0;
         sample(s);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
-    }else {XUnmapWindow(s->d,overlay);Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
+    }else {XUnmapWindow(s->d,overlay);s->message[0]=0;s->input.focus=0;Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
     ku_cancel(&s->input);
 }
 static void snapshot_clear(void){for(int i=0;i<snapshot_count;i++){free(snapshot[i].id);snapshot[i]=(Slot){0};}snapshot_count=0;}
@@ -796,9 +811,9 @@ static void go(Shell *s,int view){
     if(view!=s->view){if(view<=WINDOWS)history_count=0;else if(history_count<16)history[history_count++]=s->view;}
     keyboard=0;s->previous=s->view;s->view=view;s->app_page=0;s->input=(KuInput){0};dropdown=0;
     if(view==HOME||view==STATUS)sample(s);
-    if(view==APPS)s->need_catalog=1;
+    if(view==APPS&&s->watch<0)s->need_catalog=1;
     if(view==PAGES)selected_page=s->page;
-    activate(s,s->win);s->dirty=1;
+    activate(s,s->win);s->dirty=1;s->damage=(KuRect){0};draw_panels(s,0,1);
 }
 static void spawn_command(Shell *s,const char *file,const char *arg){
     if(!file||!*file)return;
@@ -842,7 +857,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case CATEGORY:s->category=arg;go(s,APPS);break;
     case QUICK_OPEN:show_quick(s);break;
     case DISMISS:s->confirm=0;s->message[0]=0;break;
-    case POWER_ACTION:if(arg==1)platform(s,"lock",NULL);else s->confirm=arg-1;break;
+    case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else s->confirm=arg-1;break;
     case CONFIRM:
         if(s->confirm==1)platform(s,"reboot",NULL);
         else if(s->confirm==2)platform(s,"poweroff",NULL);
@@ -975,10 +990,11 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
 }
 static void click(Shell *s,XButtonEvent *e,int press){
     Target *t=s->targets;int n=s->target_count,which=1;
+    if(e->button!=Button1&&e->button!=Button3)return;
     if(e->window==s->top){if(!press)show_quick(s);return;}
     if(e->window==s->bottom){t=panel_targets;n=npanel;which=2;}
     if(e->window==overlay){t=overlay_targets;n=noverlay;which=3;}
-    if(s->quick&&which!=3)return;
+    if(s->quick&&which!=3){if(!press)show_quick(s);return;}
     if(e->button!=Button1&&e->button!=Button3)return;
     if(press){
         ku_cancel(&s->input);active_surface=which;
@@ -1083,14 +1099,14 @@ static int setup(Shell *s){
 static void event(Shell *s,XEvent *e){
     if(XFilterEvent(e,None))return;
     switch(e->type){
-    case Expose:if(e->xexpose.count==0){if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else panels(s);}break;
+    case Expose:if(e->xexpose.count==0){if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
     case ConfigureNotify:
         if(e->xconfigure.window==s->root)geometry(s);
         else if(e->xconfigure.window==s->win){s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
         break;
     case MapNotify:if(e->xmap.window==s->win){s->visible=1;s->dirty=1;}break;
     case UnmapNotify:if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
-    case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible)s->dirty=1;}break;
+    case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible){s->dirty=1;s->damage=(KuRect){0};}draw_panels(s,0,1);}break;
     case FocusIn:if(e->xfocus.window==s->win&&s->ic)XSetICFocus(s->ic);break;
     case FocusOut:if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);ku_cancel(&s->input);break;
     case ButtonPress:click(s,&e->xbutton,1);break;
@@ -1102,15 +1118,7 @@ static void event(Shell *s,XEvent *e){
     case ClientMessage:if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
     }
 }
-static void reap(Shell *s){
-    /* Preserve the active helper's status for its pipe completion. */
-    for(;;){
-        siginfo_t info={0};
-        if(waitid(P_ALL,0,&info,WEXITED|WNOHANG|WNOWAIT)<0||!info.si_pid)break;
-        if(info.si_pid==s->job.pid)break;
-        waitpid(info.si_pid,NULL,WNOHANG);
-    }
-}
+
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
@@ -1138,23 +1146,26 @@ int main(int argc,char **argv){
         
         if(config_changed){config_changed=0;config_save(s);}
         XFlush(s->d);
-        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0}};
+        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0}};
         int timeout=!panel_mode?(int)((60-time(NULL)%60)*1000):-1;
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
         int rc=poll(p,4,timeout);
         if(rc<0){if(errno==EINTR)continue;break;}
         if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
         if(p[1].revents&POLLIN){char buf[16384];while(read(s->watch,buf,sizeof buf)>0){}close(s->watch);s->watch=watch_apps();s->need_catalog=1;for(int i=0;i<ICON_CACHE;i++){free(s->icons[i].id);s->icons[i]=(Icon){0};}}
-        if(p[2].revents&(POLLIN|POLLHUP|POLLERR)){int kind=s->job.kind;job_read(s);if(kind==4&&s->job.fd<0){sample(s);if(s->quick)quick_draw(s);}}
-        job_timeout(s);
+        
         if(p[3].revents&POLLIN){
             struct signalfd_siginfo info;while(read(signal_fd,&info,sizeof info)==sizeof info){
                 if(info.ssi_signo==SIGTERM||info.ssi_signo==SIGINT)s->running=0;
-                else reap(s);
+                else job_reap(s);
             }
         }
+        if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
+            int kind=s->job.kind;job_read(s);if(kind==4&&s->job.fd<0){sample(s);if(s->quick)quick_draw(s);}
+        }
+        job_timeout(s);
         int minute=(int)(time(NULL)/60);
-        if(minute!=clock_minute&&!panel_mode){clock_minute=minute;sample(s);panels(s);if(s->visible&&s->view==HOME&&(s->widget_mask&8)){s->dirty=1;s->damage=(KuRect){0};}}
+        if(minute!=clock_minute&&!panel_mode){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&(s->widget_mask&8)){s->dirty=1;s->damage=(KuRect){0};}}
     }
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);

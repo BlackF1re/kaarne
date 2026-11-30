@@ -22,7 +22,7 @@ Values align with 16-level grayscale. Actual panel output depends on the display
 | Secondary | 20 / 28 px |
 | Metadata | 18 / 24 px |
 
-Roboto preferred; DejaVu Sans fallback via Fontconfig. Grayscale antialiasing. Fixed-width numeric alignment and complex text shaping need further verification.
+Roboto preferred; DejaVu Sans fallback via Fontconfig. Grayscale antialiasing. Text scale: 85–120%.
 
 - Grid: 8 px. Outer margin: 24 px.
 - Target: at least 64 × 64 px; full rows are interactive.
@@ -44,4 +44,4 @@ Roboto preferred; DejaVu Sans fallback via Fontconfig. Grayscale antialiasing. F
 - Dialogs use opaque local surfaces. Confirm destructive actions and explain consequences.
 - The shell does not choose physical waveforms.
 
-The full design is not yet hardware-qualified. Dark and strict monochrome themes are future work; dark mode is not an E-Ink power-saving guarantee.
+Themes: light, dark and monochrome. Light is the default.

@@ -249,3 +249,230 @@ msgstr "%lu / %lu МиБ"
 #, c-format
 msgid "%.1f GiB free"
 msgstr "%.1f ГиБ свободно"
+
+msgid "System"
+msgstr "Система"
+
+msgid "Utilities"
+msgstr "Утилиты"
+
+msgid "Office"
+msgstr "Офис"
+
+msgid "Network"
+msgstr "Сеть"
+
+msgid "Graphics"
+msgstr "Графика"
+
+msgid "Development"
+msgstr "Разработка"
+
+msgid "Multimedia"
+msgstr "Мультимедиа"
+
+msgid "Games"
+msgstr "Игры"
+
+msgid "Education"
+msgstr "Образование"
+
+msgid "Science"
+msgstr "Наука"
+
+msgid "Other"
+msgstr "Прочее"
+
+msgid "Wi-Fi connected"
+msgstr "Wi-Fi подключён"
+
+msgid "Clock"
+msgstr "Часы"
+
+msgid "Shift"
+msgstr "Регистр"
+
+msgid "Space"
+msgstr "Пробел"
+
+msgid "Add application"
+msgstr "Добавить приложение"
+
+msgid "Pages, layout and shortcuts"
+msgstr "Страницы, сетка и ярлыки"
+
+msgid "Categories and hidden applications"
+msgstr "Категории и скрытые приложения"
+
+msgid "Navigation and visibility"
+msgstr "Навигация и видимость"
+
+msgid "Theme and layout"
+msgstr "Тема и компоновка"
+
+msgid "Keyboard and locale"
+msgstr "Клавиатура и локаль"
+
+msgid "Memory and storage"
+msgstr "ОЗУ и хранилище"
+
+msgid "Battery, network and resources"
+msgstr "Батарея, сеть и ресурсы"
+
+msgid "Manage desktop pages"
+msgstr "Управление страницами"
+
+msgid "Move or remove shortcuts"
+msgstr "Перемещение и удаление ярлыков"
+
+msgid "New folder"
+msgstr "Новая папка"
+
+msgid "New shortcut"
+msgstr "Новый ярлык"
+
+msgid "New"
+msgstr "Создать"
+
+msgid "Rename"
+msgstr "Переименовать"
+
+msgid "Move up"
+msgstr "Вверх"
+
+msgid "Move down"
+msgstr "Вниз"
+
+msgid "Open"
+msgstr "Открыть"
+
+#, c-format
+msgid "Text size: %d%%"
+msgstr "Размер текста: %d%%"
+
+msgid "Desktop layout"
+msgstr "Компоновка стола"
+
+msgid "Grid and labels"
+msgstr "Сетка и подписи"
+
+msgid "Top"
+msgstr "Сверху"
+
+msgid "Bottom"
+msgstr "Снизу"
+
+#, c-format
+msgid "Panel height: %d px"
+msgstr "Высота панели: %d px"
+
+msgid "Open system keyboard"
+msgstr "Открыть системную клавиатуру"
+
+msgid "Enabled"
+msgstr "Включено"
+
+msgid "Disabled"
+msgstr "Выключено"
+
+msgid "Updates on request"
+msgstr "Обновление по запросу"
+
+msgid "Show on desktop"
+msgstr "Показать на столе"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Application unavailable"
+msgstr "Приложение недоступно"
+
+msgid "Add to folder"
+msgstr "Добавить в папку"
+
+msgid "Shortcut properties"
+msgstr "Свойства ярлыка"
+
+msgid "Folder"
+msgstr "Папка"
+
+msgid "Empty folder"
+msgstr "Пустая папка"
+
+msgid "Add"
+msgstr "Добавить"
+
+msgid "Dissolve"
+msgstr "Распустить"
+
+msgid "Choose folder"
+msgstr "Выбрать папку"
+
+msgid "Create a folder in desktop settings"
+msgstr "Создай папку в настройках стола"
+
+msgid "Name"
+msgstr "Имя"
+
+msgid "Loading…"
+msgstr "Загрузка…"
+
+msgid "Command"
+msgstr "Команда"
+
+msgid "Working directory"
+msgstr "Рабочий каталог"
+
+msgid "Icon name or path"
+msgstr "Имя или путь иконки"
+
+msgid "Run in terminal"
+msgstr "Запуск в терминале"
+
+msgid "Hide keyboard"
+msgstr "Скрыть клавиатуру"
+
+msgid "Save"
+msgstr "Сохранить"
+
+msgid "Remove page and move its shortcuts?"
+msgstr "Удалить страницу и перенести ярлыки?"
+
+msgid "Dissolve folder and keep its shortcuts?"
+msgstr "Распустить папку и сохранить ярлыки?"
+
+msgid "Kaarne settings"
+msgstr "Настройки Kaarne"
+
+msgid "Applying…"
+msgstr "Применение…"
+
+msgid "Unable to start command"
+msgstr "Не удалось запустить команду"
+
+msgid "System action unavailable"
+msgstr "Системное действие недоступно"
+
+msgid "Unable to start system action"
+msgstr "Не удалось выполнить действие"
+
+msgid "Application service is busy"
+msgstr "Служба приложений занята"
+
+msgid "Name is required"
+msgstr "Укажи имя"
+
+msgid "Command is required"
+msgstr "Укажи команду"
+
+msgid "At least one page is required"
+msgstr "Нужна хотя бы одна страница"
+
+msgid "Catalog limit exceeded"
+msgstr "Превышен размер каталога"
+
+msgid "Shortcut operation failed"
+msgstr "Ошибка операции с ярлыком"
+
+msgid "Application catalog unavailable"
+msgstr "Каталог приложений недоступен"

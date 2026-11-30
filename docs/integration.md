@@ -23,9 +23,12 @@ Use `kaarne --external-panels` with an existing panel.
 | KAARNE_SETTINGS_COMMAND | System settings executable |
 | KAARNE_KEYBOARD_COMMAND | On-screen keyboard executable |
 | KAARNE_REFRESH_COMMAND | Full display refresh executable |
+| KAARNE_LOCK_COMMAND | Session locker executable |
 | KAARNE_ICON_THEME | Icon theme override |
 
-The platform adapter receives an operation and optional argument: `frontlight PERCENT`, `lock`, `reboot`, `poweroff`. Commands execute as the session user. Exit status determines success. Provide system authorization through the distribution.
+The platform adapter receives an operation and optional argument: `frontlight PERCENT`, `wifi-on`, `wifi-off`, `reboot`, `poweroff`. Commands execute as the session user. Exit status determines success. Provide system authorization through the distribution.
+
+Locking uses xsecurelock or KAARNE_LOCK_COMMAND.
 
 Configuration: `$XDG_CONFIG_HOME/kaarne/desktop.conf` (default `~/.config/kaarne/desktop.conf`).
 
