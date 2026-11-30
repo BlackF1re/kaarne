@@ -2,6 +2,7 @@
 #ifndef KAARNE_SHELL_H
 #define KAARNE_SHELL_H
 #include "kaarne/ui.h"
+#include "battery.h"
 #include <libintl.h>
 #include <sys/types.h>
 #include <X11/extensions/sync.h>
@@ -33,6 +34,7 @@ typedef struct {
     XSyncCounter idle_counter;
     XSyncAlarm idle_alarm;
     bool idle_wait_activity,idle_pending;
+    Battery battery_state;
     int battery,light,light_enabled,light_level,wifi,wifi_enabled;
     int tether_state; /* -1 unknown, 0 off, 1 on, 2 pending */
     bool light_can_toggle,light_can_set;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;

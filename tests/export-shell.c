@@ -22,7 +22,7 @@ static void fixture(Shell *s){
         s->slots[i].id=strdup(ids[i]);
     }
     s->slot_count=6;s->catalog_epoch=1;
-    s->battery=82;s->light=s->light_level=45;s->light_enabled=1;s->light_can_set=s->light_can_toggle=true;s->wifi=s->wifi_enabled=1;
+    s->battery=82;s->battery_state=(Battery){82,BAT_CHARGING};s->light=s->light_level=45;s->light_enabled=1;s->light_can_set=s->light_can_toggle=true;s->wifi=s->wifi_enabled=1;
     strcpy(memory_text,"128 / 256 MiB");strcpy(storage_text,"1.8 / 6.8 GiB");memory_percent=50;disk_percent=26;
     custom_platform=1;
     setenv("KAARNE_REFRESH_COMMAND","/bin/true",1);
@@ -35,7 +35,9 @@ static void render(Shell *s,const char *name,int view,int quick){
     trace_begin(s->d,s->root,root_w,root_h,name);
     body(s);panels(s);
     if(quick){XMapRaised(s->d,overlay);quick_draw(s);}
-    trace_end();
+    if(s->confirm||*s->message)modal_open(s);
+    XSync(s->d,False);trace_end();
+    if(modal)modal_close(s);
 }
 static void client_list(Shell *s,int count){
     static Window w[2];

@@ -182,6 +182,53 @@ void ku_text(KuCanvas *c,KuRect r,KuFont f,KuColor col,const char *s,bool center
     flush(c,col,&batch);
     restore_clip(c,clipped,old);
 }
+void ku_battery(KuCanvas *c,int x,int y,int percent,bool charging,bool full,const char *label){
+    const KuRect r={x,y,74,62};
+    bool clipped=c->clipped;KuRect old=c->clip;
+    KuRect outer=clipped?ku_intersect(r,old):r;
+    if(outer.w<=0||outer.h<=0)return;
+    ku_clip(c,outer);
+    KuRect terminal={x+67,y+17,6,13},body={x,y+10,69,28},inside={x+5,y+15,59,18};
+    fill(c,terminal,3,KU_INK);
+    ku_surface(c,body,8,KU_PAPER,KU_INK,3);
+    int p=full?100:max(0,min(100,percent));
+    int units=inside.w*p;
+    int whole=units/100,rem=units%100;
+    if(whole){
+        ku_clip(c,ku_intersect(outer,(KuRect){inside.x,inside.y,whole,inside.h}));
+        fill(c,inside,3,KU_INK);
+    }
+    /* A sub-pixel edge uses the existing gray palette: even a 59px fill
+       has a visually distinct transition for each integer percentage. */
+    if(rem&&whole<inside.w){
+        KuColor edge=rem>=75?KU_INK:rem>=50?KU_MUTED:rem>=25?KU_CONTROL:KU_LINE;
+        ku_clip(c,ku_intersect(outer,(KuRect){inside.x+whole,inside.y,1,inside.h}));
+        fill(c,inside,3,edge);
+    }
+    ku_clip(c,outer);
+    if(charging&&!full){
+        /* Rounded version of the approved lightning silhouette; a paper
+           outline separates the bolt from both empty and filled regions. */
+        XPoint bolt[]={{(short)(x+36),(short)(y+3)},{(short)(x+38),(short)(y+2)},
+            {(short)(x+39),(short)(y+5)},{(short)(x+37),(short)(y+15)},
+            {(short)(x+43),(short)(y+15)},{(short)(x+45),(short)(y+17)},
+            {(short)(x+34),(short)(y+35)},{(short)(x+32),(short)(y+36)},
+            {(short)(x+31),(short)(y+33)},{(short)(x+32),(short)(y+22)},
+            {(short)(x+26),(short)(y+22)},{(short)(x+25),(short)(y+20)},
+            {(short)(x+36),(short)(y+3)}};
+        int n=(int)(sizeof bolt/sizeof bolt[0]);
+        XSetForeground(c->display,c->gc,c->colors[KU_PAPER].pixel);
+        XSetLineAttributes(c->display,c->gc,5,LineSolid,CapRound,JoinRound);
+        XDrawLines(c->display,c->drawable,c->gc,bolt,n,CoordModeOrigin);
+        XSetForeground(c->display,c->gc,c->colors[KU_INK].pixel);
+        XFillPolygon(c->display,c->drawable,c->gc,bolt,n-1,Nonconvex,CoordModeOrigin);
+        XSetLineAttributes(c->display,c->gc,1,LineSolid,CapRound,JoinRound);
+        XDrawLines(c->display,c->drawable,c->gc,bolt,n,CoordModeOrigin);
+        XSetLineAttributes(c->display,c->gc,0,LineSolid,CapButt,JoinMiter);
+    }
+    ku_text(c,(KuRect){x,y+38,69,24},KU_META,KU_INK,label,true);
+    restore_clip(c,clipped,old);
+}
 void ku_edit_field(KuCanvas *c,KuRect r,const char *s,size_t cursor,unsigned flags){
     if(!good(r))return;
     ku_surface(c,r,16,KU_PAPER,flags&KU_FOCUSED?KU_INK:KU_CONTROL,flags&KU_FOCUSED?3:2);

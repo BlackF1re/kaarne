@@ -21,4 +21,5 @@ static inline unsigned kv_pixel(const uint8_t *src,int w,int h,int x,int y){
 }
 int kv_capture(const char *path);
 Pixmap kv_backdrop(Display *d,Window win);
+Pixmap kv_screen_backdrop(Display *d,Window root);
 #endif

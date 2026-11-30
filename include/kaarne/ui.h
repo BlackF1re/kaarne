@@ -54,6 +54,8 @@ void ku_clear(KuCanvas *, KuRect);
 void ku_surface(KuCanvas *, KuRect, int radius, KuColor fill, KuColor border, int stroke);
 void ku_text(KuCanvas *, KuRect, KuFont, KuColor, const char *, bool center);
 void ku_icon(KuCanvas *, KuRect, KuIcon, KuColor);
+/* 74 x 62 status indicator. Label and fill are independent; unknown=-1. */
+void ku_battery(KuCanvas *, int x, int y, int percent, bool charging, bool full, const char *label);
 void ku_button(KuCanvas *, KuRect, const char *, KuButton, unsigned flags);
 void ku_icon_button(KuCanvas *, KuRect, KuIcon, unsigned flags);
 void ku_checkbox(KuCanvas *, KuRect, const char *, unsigned flags);

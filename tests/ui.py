@@ -1,3 +1,4 @@
+import hashlib
 import os
 import pathlib
 import re
@@ -21,6 +22,11 @@ def check_ui(size, display, language):
         (fake / "max_brightness").write_text("100\n")
         (fake / "brightness").write_text("37\n")
         (fake / "bl_power").write_text("4\n")
+        power = root / "sys/class/power_supply/BAT0"
+        power.mkdir(parents=True)
+        (power / "type").write_text("Battery\n")
+        (power / "capacity").write_text("87\n")
+        (power / "status").write_text("Charging\n")
         log = root / "platform.log"
         helper = root / "platform"
         helper.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$KAARNE_TEST_LOG\"\nsleep 1\n"
@@ -60,6 +66,11 @@ def check_ui(size, display, language):
             time.sleep(.15)
             subprocess.run(["import", "-window", "root", str(PREVIEWS / (size + "-" + name + ".png"))],
                            env=env, check=True, timeout=15)
+        def signature(name, crop):
+            pixels = subprocess.check_output(["convert", str(PREVIEWS / (size + "-" + name + ".png")),
+                       "-crop", crop, "+repage", "-depth", "8", "rgb:-"], env=env, timeout=10)
+            assert pixels, "Empty image crop"
+            return hashlib.sha256(pixels).hexdigest()
         def visible(name):
             return bool(run("xdotool", "search", "--onlyvisible", "--name", "^" + name + "$"))
         def active(wid):
@@ -96,6 +107,23 @@ def check_ui(size, display, language):
             wait(placed, "Initial panel and workspace geometry")
             print("Initial geometry:", geometry(status), geometry(wid), geometry(nav))
             capture("home")
+            # Changing the system state, not the percentage alone, selects FULL.
+            (power / "capacity").write_text("100\n")
+            (power / "status").write_text("Full\n")
+            key("Super+F3")
+            wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open")
+            key("Escape")
+            battery_crop = "74x62+%d+0" % (width-98)
+            before = signature("home", battery_crop)
+            def battery_updated():
+                capture("battery-full")
+                return signature("battery-full", battery_crop) != before
+            # Test actual displayed pixels. The mock sysfs emits no uevent,
+            # so allow the production 15-second fallback deadline.
+            deadline = time.monotonic()+20
+            while not battery_updated():
+                assert time.monotonic()<deadline, "Battery change not painted"
+                time.sleep(.5)
             key("Super+F1")
             capture("applications")
             key("Tab")
@@ -121,6 +149,18 @@ def check_ui(size, display, language):
             time.sleep(.4)
             key("Escape")
             wait(lambda: not subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$"], env=env, stdout=subprocess.DEVNULL).returncode == 0, "Quick settings closed")
+            key("Super+F3")
+            wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open for power")
+            key("Shift+Tab")
+            key("Return")
+            wait(lambda: active(wid), "Power view focus")
+            x0, y0, w0, h0 = geometry(wid)
+            capture("power")
+            run("xdotool", "mousemove", str(x0+w0//2), str(y0+304), "click", "1")
+            wait(lambda: visible("Kaarne Dialog"), "Modal shown")
+            dialog = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Dialog$").splitlines()[0]
+            assert geometry(dialog) == (0, 0, width, height)
+            capture("modal")
             # Open the generic Network page using the settings layout rules.
             key("Menu")
             x0, y0, w0, h0 = geometry(wid)

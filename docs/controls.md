@@ -23,6 +23,7 @@ Use a drawable with the matching visual, depth and colormap. Call `ku_target` on
 | API | Function |
 |---|---|
 | ku_surface, ku_text, ku_icon | Shared primitives |
+| ku_battery | 74 × 62 px status battery, charging and full states |
 | ku_button, ku_icon_button | Primary, secondary, quiet, focus, disabled |
 | ku_checkbox, ku_radio, ku_switch | Selection, mixed checkbox, state |
 | ku_field, ku_edit_field | Text field, static caret, error |
@@ -32,7 +33,7 @@ Use a drawable with the matching visual, depth and colormap. Call `ku_target` on
 | ku_scrollbar, ku_pagination | Discrete navigation |
 | ku_status, ku_dialog | Feedback and opaque dialog |
 
-Draw functions do not allocate widget objects or mutate application state. Supply flags explicitly. Clear the damaged background before repainting controls whose bounds or state changed. Compose dialogs and dropdowns with caller-owned options and actions; do not paint a dimming layer.
+Draw functions do not allocate widget objects or mutate application state. Supply flags explicitly. Clear the damaged background before repainting controls whose bounds or state changed. Compose dialogs and dropdowns with caller-owned options and actions. The shell owns the optional frozen, filtered modal backdrop; the controls library does not allocate or capture it.
 
 ## Input
 
