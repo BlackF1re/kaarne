@@ -1,3 +1,6 @@
 #!/bin/sh
-# Called by XSecureLock after securing the screen.
-kill -USR2 "$PPID"
+set -eu
+# Notification is executed after XSecureLock has acquired its input grabs.
+if [ -n "${KAARNE_LOCK_GRABBED:-}" ]; then : >"$KAARNE_LOCK_GRABBED"; fi
+if [ "${KAARNE_LOCK_COLD:-0}" = 1 ]; then kill -USR2 "$PPID"; fi
+if [ "$#" -gt 0 ]; then exec "$@"; fi

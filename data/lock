@@ -1,14 +1,58 @@
 #!/bin/sh
 set -eu
 umask 077
+# A single locker per X display within this user session. The directory is
+# supplied by the login/session manager, never by a privileged caller.
+runtime=${XDG_RUNTIME_DIR:-}
+if [ -n "$runtime" ] && [ -d "$runtime" ] && [ -O "$runtime" ]; then
+    display=$(printf '%s' "${DISPLAY:-default}" | tr -c 'a-zA-Z0-9_.-' '_')
+    state=$runtime/kaarne-lock-$display
+    mkdir -p -m 700 "$state"
+else
+    state=
+fi
+running() {
+    [ -n "$state" ] && [ -r "$state/pid" ] || return 1
+    read -r pid < "$state/pid"
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    [ "$(cat "/proc/$pid/comm" 2>/dev/null || :)" = xsecurelock ] && kill -0 "$pid" 2>/dev/null
+}
+case ${1:-} in
+    --wake)
+        running && kill -USR2 "$pid"
+        exit ;;
+    --request)
+        [ -n "$state" ] || exit 1
+        if ! running; then
+            "$0" </dev/null >/dev/null 2>&1 &
+        fi
+        i=0
+        while [ "$i" -lt 200 ]; do
+            if running && [ -f "$state/grabbed" ] && [ -f "$state/painted" ]; then exit 0; fi
+            i=$((i+1)); sleep .05
+        done
+        exit 1 ;;
+esac
 cold=0
 if [ "${1:-}" = --cold ]; then cold=1; shift; fi
 config=${XDG_CONFIG_HOME:-${HOME:?}/.config}/kaarne/lock.conf
-runtime=${XDG_RUNTIME_DIR:-}
-# The normal locker never stores an unfiltered screenshot.
+if [ -n "$state" ]; then
+    exec 9>"$state/guard"
+    flock -n 9 || exit 1
+    rm -f "$state/pid" "$state/grabbed" "$state/painted"
+    export KAARNE_LOCK_GRABBED="$state/grabbed"
+    export KAARNE_SAVER_READY="$state/painted"
+fi
 work=$(mktemp -d "${runtime:-${TMPDIR:-/tmp}}/kaarne-lock.XXXXXX")
-trap 'rm -rf "$work"' EXIT
+child=
+cleanup() {
+    if [ -n "$child" ]; then kill "$child" 2>/dev/null || :; wait "$child" 2>/dev/null || :; fi
+    rm -rf "$work"
+    if [ -n "$state" ]; then rm -f "$state/pid" "$state/grabbed" "$state/painted"; fi
+}
+trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
+trap 'if [ -n "$child" ]; then kill -USR2 "$child" 2>/dev/null || :; fi' USR2
 if [ "$cold" = 0 ] && [ "${KAARNE_LOCK_BACKGROUND:-blur}" = blur ]; then
     if /usr/libexec/kaarne/saver_kaarne capture "$work/filtered.pgm"; then
         export KAARNE_LOCK_BACKDROP="$work/filtered.pgm"
@@ -17,13 +61,20 @@ fi
 export XSECURELOCK_GLOBAL_SAVER=/usr/libexec/kaarne/saver_kaarne
 export XSECURELOCK_BACKGROUND_COLOR=white
 export XSECURELOCK_BLANK_TIMEOUT=-1
+export KAARNE_LOCK_COLD=$cold
 if [ "${KAARNE_TOUCH_LOCK:-0}" = 1 ] && { [ -e "$config" ] || [ -L "$config" ]; }; then
     export XSECURELOCK_AUTH=/usr/libexec/kaarne/auth_kaarne
     test -x "$XSECURELOCK_AUTH" || exit 1
 fi
-if [ "$cold" = 1 ]; then
-    # No previous desktop; activate auth only after secure grabs are confirmed.
-    xsecurelock -- /usr/libexec/kaarne/lock-wake-parent
-else
-    xsecurelock "$@"
-fi
+# Only allow a post-lock notification command, not arbitrary locker options.
+if [ "${1:-}" = -- ]; then shift; fi
+xsecurelock -- /usr/libexec/kaarne/lock-wake-parent "$@" &
+child=$!
+if [ -n "$state" ]; then printf '%s\n' "$child" >"$state/pid"; fi
+while :; do
+    status=0
+    wait "$child" || status=$?
+    if kill -0 "$child" 2>/dev/null; then continue; fi
+    child=
+    exit "$status"
+done
