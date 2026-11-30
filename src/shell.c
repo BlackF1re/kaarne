@@ -604,23 +604,8 @@ static unsigned sleep_modes(void){
 static const char *sleep_mode_label(int mode){
     return mode==1?_("Light sleep (s2idle)"):mode==2?_("Deep sleep"):_("System default");
 }
-static void idle_arm(Shell *s,bool wait_activity){
-    if(s->idle_alarm){XSyncDestroyAlarm(s->d,s->idle_alarm);s->idle_alarm=None;}
-    if(!s->idle_counter||!s->idle_minutes)return;
-    XSyncAlarmAttributes a={0};
-    a.trigger.counter=s->idle_counter;a.trigger.value_type=XSyncAbsolute;
-    a.trigger.test_type=wait_activity?XSyncNegativeComparison:XSyncPositiveComparison;
-    XSyncIntToValue(&a.trigger.wait_value,s->idle_minutes*60000-(wait_activity?1:0));
-    XSyncIntToValue(&a.delta,0);a.events=True;
-    s->idle_wait_activity=wait_activity;
-    s->idle_alarm=XSyncCreateAlarm(s->d,XSyncCACounter|XSyncCAValueType|XSyncCAValue|XSyncCATestType|XSyncCADelta|XSyncCAEvents,&a);
-}
 static void idle_configure(Shell *s){
-    s->idle_pending=false;
-    if(s->idle_alarm){XSyncDestroyAlarm(s->d,s->idle_alarm);s->idle_alarm=None;}
-    if(!s->idle_minutes||!s->idle_counter||!can_sleep())return;
-    XSyncValue now,limit;XSyncIntToValue(&limit,s->idle_minutes*60000);
-    if(XSyncQueryCounter(s->d,s->idle_counter,&now))idle_arm(s,XSyncValueGreaterOrEqual(now,limit));
+    ka_idle_configure(s->d,s->idle_counter,&s->idle_sleep,can_sleep()?s->idle_minutes*60000:0);
 }
 static void idle_init(Shell *s){
     if(getenv("KAARNE_EXTERNAL_IDLE"))return;
@@ -633,10 +618,7 @@ static void idle_init(Shell *s){
 }
 static int idle_event(Shell *s,XEvent *e){
     if(!s->idle_counter||e->type!=s->idle_event_base+XSyncAlarmNotify)return 0;
-    XSyncAlarmNotifyEvent *a=(XSyncAlarmNotifyEvent *)e;
-    if(a->alarm!=s->idle_alarm||a->state==XSyncAlarmDestroyed)return 1;
-    if(s->idle_wait_activity){s->idle_pending=false;idle_arm(s,false);}
-    else{s->idle_pending=true;idle_arm(s,true);}
+    ka_idle_event(s->d,s->idle_counter,&s->idle_sleep,(XSyncAlarmNotifyEvent *)e);
     return 1;
 }
 static void settings(Shell *s){
@@ -1628,7 +1610,7 @@ int main(int argc,char **argv){
            (tether_refresh||(tether_retry_at&&monotonic_ms()>=tether_retry_at))){
             tether_retry_at=0;query_tether(s,"status");
         }
-        if(s->idle_pending&&s->job.fd<0){s->idle_pending=false;request_sleep(s,true);}
+        if(s->job.fd<0&&ka_idle_take(s->d,s->idle_counter,&s->idle_sleep))request_sleep(s,true);
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         bool wants_modal=s->confirm||*s->message;
         if(modal&&!wants_modal)modal_close(s);
@@ -1679,7 +1661,7 @@ int main(int argc,char **argv){
         int minute=(int)(time(NULL)/60);
         if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
     }
-    if(s->idle_alarm)XSyncDestroyAlarm(s->d,s->idle_alarm);
+    ka_idle_destroy(s->d,&s->idle_sleep);
     modal_close(s);if(battery_fd>=0)close(battery_fd);
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);

@@ -26,7 +26,7 @@ $(BUILD):
 $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(SHELL_OBJS): src/shell.h src/battery.h
+$(SHELL_OBJS): src/shell.h src/battery.h src/idle.h
 $(BUILD)/shell.o: src/visual.h
 $(BUILD)/visual.o: src/visual.h
 $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DLOCALEDIR=\"$(LOCALEDIR)\"
@@ -62,13 +62,17 @@ $(BUILD)/test-render: tests/render.c $(BUILD)/libkaarne-ui.a
 $(BUILD)/test-battery: tests/battery.c src/battery.c src/battery.h src/visual.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc tests/battery.c src/battery.c -o $@
 
-test-binaries: $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
+$(BUILD)/test-idle: tests/idle.c src/idle.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/idle.c $(UI_LIBS) -o $@
+
+test-binaries: $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
 
 check: all test-binaries
 	$(BUILD)/test-battery
 	$(BUILD)/test-visual
 	$(BUILD)/test-input
 	$(BUILD)/auth_kaarne --self-test
+	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-idle
 	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
 	python3 tests/catalog.py $(BUILD)/desktop
