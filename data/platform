@@ -1,5 +1,6 @@
 #!/bin/sh
 set -eu
+export LC_ALL=C
 case "$1" in
     reboot|poweroff) exec systemctl "$1" ;;
     suspend|suspend-idle) exec systemctl --check-inhibitors=yes suspend ;;
@@ -7,7 +8,7 @@ case "$1" in
     light-level|light-on|light-off)
         # The same device must supply power and brightness. Do not use LEDs.
         for device in /sys/class/backlight/*; do
-            [ -r "$device/max_brightness" ] || continue
+            [ -r "$device/max_brightness" ] && [ -r "$device/brightness" ] || continue
             case "$1" in
                 light-level)
                     case "${2:-}" in [1-9]|[1-9][0-9]|100) ;; *) exit 2 ;; esac
@@ -15,7 +16,8 @@ case "$1" in
                     raw=$(( (max * $2 + 50) / 100 ))
                     [ "$raw" -gt 0 ] || raw=1
                     if [ -w "$device/brightness" ]; then printf '%s\n' "$raw" >"$device/brightness"; exit; fi
-                    exec busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu backlight "${device##*/}" "$raw"
+                    if command -v busctl >/dev/null && busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu backlight "${device##*/}" "$raw"; then exit; fi
+                    exec brightnessctl -d "${device##*/}" set "$raw"
                     ;;
                 light-on) printf '0\n' >"$device/bl_power"; exit ;;
                 light-off) printf '4\n' >"$device/bl_power"; exit ;;

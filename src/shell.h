@@ -33,7 +33,8 @@ typedef struct {
     XSyncCounter idle_counter;
     XSyncAlarm idle_alarm;
     bool idle_wait_activity,idle_pending;
-    int battery,light,light_enabled,light_level,wifi,wifi_enabled;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
+    int battery,light,light_enabled,light_level,wifi,wifi_enabled;
+    bool light_can_toggle,light_can_set;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;
     uint64_t catalog_epoch;
     App *apps;uint16_t *app_index;unsigned index_size;char *catalog_data;Slot *slots;int slot_capacity;Icon icons[ICON_CACHE];

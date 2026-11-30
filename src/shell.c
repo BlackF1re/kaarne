@@ -163,48 +163,66 @@ static void title_for(Shell *s,Window w,char *title,size_t size,char *app,size_t
 static int read_number(const char *path,int fallback){
     FILE *f=fopen(path,"r");int v=fallback;if(f){if(fscanf(f,"%d",&v)!=1)v=fallback;fclose(f);}return v;
 }
-static int read_class(const char *base,const char *field,int fallback){
-    DIR *d=opendir(base);if(!d)return fallback;struct dirent *e;int result=fallback;
+/* The override is read-only and supports isolated integration tests. */
+static const char *sysfs_root(void){
+    const char *root=getenv("KAARNE_SYSFS_ROOT");
+    return root&&root[0]=='/'&&strlen(root)<512?root:"/sys";
+}
+static void sample_backlight(Shell *s){
+    char base[768],path[2048],name[256]={0};
+    snprintf(base,sizeof base,"%s/class/backlight",sysfs_root());
+    s->light=s->light_level=s->light_enabled=-1;
+    s->light_can_toggle=s->light_can_set=false;
+    DIR *d=opendir(base);if(!d)return;
+    struct dirent *e;
     while((e=readdir(d))){
-        if(e->d_name[0]=='.')continue;
-        char path[1024];snprintf(path,sizeof path,"%s/%s/%s",base,e->d_name,field);
-        int v=read_number(path,INT_MIN);if(v!=INT_MIN){result=v;break;}
+        if(e->d_name[0]=='.'||(*name&&strcmp(e->d_name,name)>=0))continue;
+        snprintf(path,sizeof path,"%s/%s/max_brightness",base,e->d_name);
+        int maxlight=read_number(path,-1);if(maxlight<=0)continue;
+        snprintf(path,sizeof path,"%s/%s/brightness",base,e->d_name);
+        int level=read_number(path,-1);if(level<0)continue;
+        s->light_can_set=custom_platform||access(path,W_OK)==0||access("/usr/bin/busctl",X_OK)==0||access("/usr/bin/brightnessctl",X_OK)==0;
+        snprintf(path,sizeof path,"%s/%s/bl_power",base,e->d_name);
+        int power=read_number(path,-1);
+        s->light_can_toggle=power>=0&&(custom_platform||access(path,W_OK)==0);
+        s->light_enabled=power<0?-1:power==0;
+        s->light_level=clamp((int)(((long long)level*100+maxlight/2)/maxlight),0,100);
+        s->light=s->light_enabled==0?0:s->light_level;
+        snprintf(name,sizeof name,"%s",e->d_name);
     }
-    closedir(d);return result;
+    closedir(d);
 }
 static void sample(Shell *s){
     s->wifi_enabled=-1;
-    DIR *rf=opendir("/sys/class/rfkill");if(rf){struct dirent *e;while((e=readdir(rf))){
+    char base[768];snprintf(base,sizeof base,"%s/class/rfkill",sysfs_root());
+    DIR *rf=opendir(base);if(rf){struct dirent *e;while((e=readdir(rf))){
         if(e->d_name[0]=='.')continue;
-        char path[1024],type[32];snprintf(path,sizeof path,"/sys/class/rfkill/%s/type",e->d_name);
+        char path[2048],type[32];snprintf(path,sizeof path,"%s/%s/type",base,e->d_name);
         FILE *f=fopen(path,"r");if(!f)continue;int iswifi=fgets(type,sizeof type,f)&&!strncmp(type,"wlan",4);fclose(f);
-        if(iswifi){snprintf(path,sizeof path,"/sys/class/rfkill/%s/soft",e->d_name);int soft=read_number(path,-1);if(soft>=0)s->wifi_enabled=!soft;break;}
+        if(iswifi){snprintf(path,sizeof path,"%s/%s/soft",base,e->d_name);int soft=read_number(path,-1);if(soft>=0)s->wifi_enabled=!soft;break;}
     }closedir(rf);}
     s->battery=-1;
-    DIR *supplies=opendir("/sys/class/power_supply");
+    snprintf(base,sizeof base,"%s/class/power_supply",sysfs_root());
+    DIR *supplies=opendir(base);
     if(supplies){struct dirent *e;while((e=readdir(supplies))){
-        char path[1024],type[32],scope[32];
-        snprintf(path,sizeof path,"/sys/class/power_supply/%s/type",e->d_name);
+        char path[2048],type[32],scope[32];
+        snprintf(path,sizeof path,"%s/%s/type",base,e->d_name);
         FILE *f=fopen(path,"r");if(!f)continue;
         int battery=fgets(type,sizeof type,f)&&!strcmp(type,"Battery\n");fclose(f);
         if(!battery)continue;
-        snprintf(path,sizeof path,"/sys/class/power_supply/%s/scope",e->d_name);
+        snprintf(path,sizeof path,"%s/%s/scope",base,e->d_name);
         f=fopen(path,"r");if(f){int peripheral=fgets(scope,sizeof scope,f)&&!strcmp(scope,"Device\n");fclose(f);if(peripheral)continue;}
-        snprintf(path,sizeof path,"/sys/class/power_supply/%s/capacity",e->d_name);
+        snprintf(path,sizeof path,"%s/%s/capacity",base,e->d_name);
         int v=read_number(path,-1);if(v>=0&&v<=100){s->battery=v;break;}
     }closedir(supplies);}
-    int maxlight=read_class("/sys/class/backlight","max_brightness",-1);
-    int light=read_class("/sys/class/backlight","brightness",-1);
-    int power=read_class("/sys/class/backlight","bl_power",-1);
-    s->light_level=maxlight>0&&light>=0?clamp((int)(((long long)light*100+maxlight/2)/maxlight),0,100):-1;
-    s->light_enabled=power<0?-1:power==0;
-    s->light=s->light_enabled==0?0:s->light_level;
+    sample_backlight(s);
     s->wifi=-1;
-    DIR *d=opendir("/sys/class/net");if(d){
+    snprintf(base,sizeof base,"%s/class/net",sysfs_root());
+    DIR *d=opendir(base);if(d){
         struct dirent *e;while((e=readdir(d))){
-            char path[1024];snprintf(path,sizeof path,"/sys/class/net/%s/wireless",e->d_name);
-            if(access(path,F_OK))continue;
-            snprintf(path,sizeof path,"/sys/class/net/%s/operstate",e->d_name);
+            char path[2048];snprintf(path,sizeof path,"%s/%s/wireless",base,e->d_name);
+            if(access(path,F_OK)){snprintf(path,sizeof path,"%s/%s/phy80211",base,e->d_name);if(access(path,F_OK))continue;}
+            snprintf(path,sizeof path,"%s/%s/operstate",base,e->d_name);
             FILE *f=fopen(path,"r");char state[32];
             if(f){if(fgets(state,sizeof state,f))s->wifi=!strncmp(state,"up",2);fclose(f);}
             if(s->wifi==1)break;
@@ -907,17 +925,17 @@ static void quick_draw(Shell *s){
     if(s->wifi_enabled>=0&&(custom_platform||access("/usr/sbin/rfkill",X_OK)==0||access("/usr/bin/rfkill",X_OK)==0)){
         check_enabled(s,(KuRect){24,y,w-48,72},s->wifi==1?_("Wi-Fi connected"):_("Wi-Fi"),s->wifi_enabled,WIFI,0,s->job.kind!=4);y+=80;
     }else if(s->wifi>=0){row(s,(KuRect){24,y,w-48,72},_("Wi-Fi"),s->wifi?_("Connected"):_("Disconnected"),SYSTEM_SETTINGS,0);y+=80;}
-    if(s->light>=0&&(custom_platform||access("/usr/bin/brightnessctl",X_OK)==0||s->light_enabled>=0)){
+    if(s->light_level>=0){
         bool separate=s->light_enabled>=0;
-        bool enabled=s->job.kind!=4;
+        bool enabled=s->job.kind!=4&&s->light_can_set;
         int level=separate?s->light_level:s->light;
-        if(separate){check_enabled(s,(KuRect){24,y,w-48,64},_("Frontlight"),s->light_enabled,LIGHT,101,enabled);y+=72;}
+        if(separate){check_enabled(s,(KuRect){24,y,w-48,64},_("Frontlight"),s->light_enabled,LIGHT,101,s->job.kind!=4&&s->light_can_toggle);y+=72;}
         char value[32];snprintf(value,sizeof value,"%d%%",level);
         text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Brightness"));
         ku_text(&s->ui,(KuRect){w-120,y,96,40},KU_BODY,KU_INK,value,true);y+=44;
         KuRect minus={24,y,64,64},track={96,y,w-192,64},plus={w-88,y,64,64};
-        ku_icon_button(&s->ui,minus,KU_MINUS,enabled&&level>0?flags(s):KU_UNAVAILABLE);
-        target_enabled(s,minus,LIGHT,-10,enabled&&level>0);
+        ku_icon_button(&s->ui,minus,KU_MINUS,enabled&&level>(separate?1:0)?flags(s):KU_UNAVAILABLE);
+        target_enabled(s,minus,LIGHT,-10,enabled&&level>(separate?1:0));
         ku_slider(&s->ui,track,level,100,enabled?flags(s):KU_UNAVAILABLE);
         target_enabled(s,track,LIGHT,0,enabled);
         ku_icon_button(&s->ui,plus,KU_PLUS,enabled&&level<100?flags(s):KU_UNAVAILABLE);
@@ -929,7 +947,6 @@ static void quick_draw(Shell *s){
         button(s,(KuRect){32+half,y,w-56-half,64},_("Full refresh"),KU_SECONDARY_BUTTON,REFRESH,0);
     }else button(s,(KuRect){24,y,w-48,64},_("Keyboard"),KU_SECONDARY_BUTTON,KEYBOARD,0);
     y+=72;
-    button(s,(KuRect){24,y,w-48,64},_("System settings"),KU_SECONDARY_BUTTON,SYSTEM_SETTINGS,0);y+=72;
     button(s,(KuRect){24,y,(w-56)/2,64},_("Kaarne settings"),KU_SECONDARY_BUTTON,GO,SETTINGS);
     button(s,(KuRect){32+(w-56)/2,y,w-56-(w-56)/2,64},_("Power"),KU_SECONDARY_BUTTON,GO,POWER);
     if(s->job.kind==4||*s->message){
@@ -985,7 +1002,7 @@ static void geometry(Shell *s){
         XMoveResizeWindow(s->d,s->win,0,top,(unsigned)root_w,(unsigned)max(1,root_h-top-bottom));
     }
     if(XGetWindowAttributes(s->d,s->win,&a)){s->w=a.width;s->h=a.height;s->body_h=a.height;}
-    overlay_h=min(root_h-24,720);overlay_y=root_h-overlay_h-12;
+    overlay_h=max(1,min(root_h-24,600));overlay_y=root_h-overlay_h-12;
     XMoveResizeWindow(s->d,overlay,24,overlay_y,(unsigned)max(1,root_w-48),(unsigned)max(1,overlay_h));
     s->dirty=1;s->damage=(KuRect){0};
 }
@@ -1202,7 +1219,8 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case LIGHT:{
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
         if(s->job.kind==4)break;
-        if(arg==101){platform(s,s->light_enabled?"light-off":"light-on",NULL);break;}
+        if(arg==101){if(s->light_can_toggle)platform(s,s->light_enabled?"light-off":"light-on",NULL);break;}
+        if(!s->light_can_set)break;
         int level=s->light_enabled>=0?s->light_level:s->light;
         int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
         if(s->light_enabled>=0)value=max(1,value);
@@ -1363,6 +1381,7 @@ static void event(Shell *s,XEvent *e){
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");

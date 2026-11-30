@@ -95,6 +95,7 @@ jobs:
           make -j"$(nproc)" check
           apt-get install -y --no-install-recommends ./dist/*.deb
           kaarne --version
+          kaarne --features | grep -Fxq idle-suspend-v1
           localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
           python3 tests/session.py
           python3 tests/ui.py

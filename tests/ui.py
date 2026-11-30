@@ -16,7 +16,20 @@ def check_ui(size, display, language):
         for name in ("Reader", "Terminal", "Files", "Notes", "Settings", "Calculator"):
             (apps / (name.lower() + ".desktop")).write_text(
                 "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=/bin/true\nCategories=Utility;\n")
+        fake = root / "sys/class/backlight/test"
+        fake.mkdir(parents=True)
+        (fake / "max_brightness").write_text("100\n")
+        (fake / "brightness").write_text("37\n")
+        (fake / "bl_power").write_text("4\n")
+        log = root / "platform.log"
+        helper = root / "platform"
+        helper.write_text("#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$KAARNE_TEST_LOG\"\nsleep 1\n"
+                          "case \"$1\" in light-on) echo 0 > \"$KAARNE_SYSFS_ROOT/class/backlight/test/bl_power\";; "
+                          "light-off) echo 4 > \"$KAARNE_SYSFS_ROOT/class/backlight/test/bl_power\";; "
+                          "light-level) echo \"$2\" > \"$KAARNE_SYSFS_ROOT/class/backlight/test/brightness\";; esac\n")
+        helper.chmod(0o755)
         env = dict(os.environ, DISPLAY=display, XDG_DATA_HOME=str(root / "data"),
+                   KAARNE_SYSFS_ROOT=str(root / "sys"), KAARNE_PLATFORM=str(helper), KAARNE_TEST_LOG=str(log),
                    XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
                    LC_ALL=language)
         def run(*args):
@@ -85,6 +98,18 @@ def check_ui(size, display, language):
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open")
             capture("quick-settings")
+            quick = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$").splitlines()[0]
+            qx, qy, qw, qh = geometry(quick)
+            # The same disabled target must reject repeated pointer and keyboard activation.
+            run("xdotool", "mousemove", str(qx + qw - 60), str(qy + 110), "click", "1")
+            wait(log.exists, "Independent light power command")
+            time.sleep(.15)
+            run("xdotool", "mousemove", str(qx + qw - 60), str(qy + 110), "click", "1")
+            key("Return")
+            wait(lambda: (fake / "bl_power").read_text().strip() == "0", "Light enabled")
+            assert log.read_text().splitlines() == ["light-on"], log.read_text()
+            assert (fake / "brightness").read_text().strip() == "37"
+            time.sleep(.4)
             key("Escape")
             wait(lambda: not subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$"], env=env, stdout=subprocess.DEVNULL).returncode == 0, "Quick settings closed")
             terminal = subprocess.Popen(["xterm", "-title", "Kaarne Test Window"], env=env)

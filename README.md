@@ -38,7 +38,7 @@ Packages: amd64, arm64, armhf, i386, riscv64, ppc64el, s390x.
 
 ```sh
 sudo apt install build-essential pkg-config gettext libx11-dev libxft-dev \
-    libfontconfig-dev libcrypt-dev libglib2.0-dev libgdk-pixbuf-2.0-dev
+    libfontconfig-dev libxext-dev libcrypt-dev libglib2.0-dev libgdk-pixbuf-2.0-dev
 make -j"$(nproc)"
 ```
 
