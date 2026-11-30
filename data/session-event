@@ -14,10 +14,17 @@ case "${1:-}" in
         fi ;;
     toggle)
         enabled || exit 1
+        kaarne --session-transition release
         kaarne-lock --wake || exec kaarne-lock --request ;;
     sleep|idle)
-        if enabled; then exec kaarne-lock --request; fi ;;
+        kaarne --session-transition prepare
+        if enabled; then
+            if ! kaarne-lock --request; then kaarne --session-transition wake || :; exit 1; fi
+        else
+            if ! kaarne --session-transition cover; then kaarne --session-transition wake || :; exit 1; fi
+        fi ;;
     wake)
+        kaarne --session-transition wake
         kaarne-lock --wake || : ;;
     final-frame)
         shift

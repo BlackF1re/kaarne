@@ -42,7 +42,9 @@ enum {
     KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
-static Window overlay,modal,modal_previous_focus;
+static Window overlay,modal,modal_previous_focus,sleep_cover;
+static Atom lifecycle_atom;
+static bool session_suspending;
 static uint32_t modal_previous_target;
 static int modal_w,modal_h;
 static int battery_fd=-1;
@@ -640,6 +642,45 @@ static void idle_blank_close(Shell *s){
     ka_blank_close(s->d,&s->blank);
     if(s->idle_dim_active)s->idle_restore_pending=true;
     s->dirty=1;s->damage=(KuRect){0};
+}
+/* Session lifecycle requests are sent over the existing X connection.
+ * The renderer waits for the DE's paint acknowledgement, not for a guessed delay.
+ * This cover is visual only; XSecureLock owns authentication when enabled. */
+static void close_sleep_cover(Shell *s){
+    if(sleep_cover){XDestroyWindow(s->d,sleep_cover);sleep_cover=None;}
+    s->dirty=1;s->damage=(KuRect){0};
+}
+static bool show_sleep_cover(Shell *s){
+    if(sleep_cover)return true;
+    Pixmap bg=kv_screen_backdrop(s->d,s->root);
+    XSetWindowAttributes a={0};a.override_redirect=True;a.background_pixel=WhitePixel(s->d,DefaultScreen(s->d));
+    a.event_mask=ExposureMask;
+    sleep_cover=XCreateWindow(s->d,s->root,0,0,(unsigned)max(1,root_w),(unsigned)max(1,root_h),0,CopyFromParent,InputOutput,CopyFromParent,
+                              CWOverrideRedirect|CWBackPixel|CWEventMask,&a);
+    if(!sleep_cover){if(bg)XFreePixmap(s->d,bg);return false;}
+    XStoreName(s->d,sleep_cover,"Kaarne Sleep");
+    if(bg){XSetWindowBackgroundPixmap(s->d,sleep_cover,bg);XFreePixmap(s->d,bg);}
+    XMapRaised(s->d,sleep_cover);XClearWindow(s->d,sleep_cover);
+    kv_sleep_symbol(s->d,sleep_cover);XSync(s->d,False);return true;
+}
+static void lifecycle(Shell *s,const XClientMessageEvent *e){
+    Window reply=(Window)e->data.l[1];
+    long op=e->data.l[0];bool ok=true;
+    if(op==1){idle_blank_close(s);}
+    else if(op==2||op==3){
+        session_suspending=true;idle_blank_close(s);
+        s->idle_sleep.pending=s->idle_dim.pending=s->idle_blank.pending=s->idle_off.pending=false;
+        if(op==3)ok=show_sleep_cover(s);
+    }else if(op==4){
+        close_sleep_cover(s);session_suspending=false;idle_configure(s);
+    }else ok=false;
+    XSync(s->d,False);
+    if(reply){
+        XEvent response={0};response.xclient.type=ClientMessage;
+        response.xclient.window=reply;response.xclient.message_type=lifecycle_atom;response.xclient.format=32;
+        response.xclient.data.l[0]=ok?1:0;response.xclient.data.l[1]=op;
+        XSendEvent(s->d,reply,False,NoEventMask,&response);XFlush(s->d);
+    }
 }
 static void idle_set_minutes(Shell *s,int action,int value){
     if(value<0||value>999)return;
@@ -1625,6 +1666,7 @@ static int setup(Shell *s){
     s->d=XOpenDisplay(NULL);if(!s->d)return 0;
     XSetErrorHandler(xerror);
     int sc=DefaultScreen(s->d);s->root=RootWindow(s->d,sc);root_w=DisplayWidth(s->d,sc);root_h=DisplayHeight(s->d,sc);
+    lifecycle_atom=atom(s,"_KAARNE_SESSION_LIFECYCLE");
     s->wm_delete=atom(s,"WM_DELETE_WINDOW");s->wm_protocols=atom(s,"WM_PROTOCOLS");
     s->utf8=atom(s,"UTF8_STRING");s->name=atom(s,"_NET_WM_NAME");s->active=atom(s,"_NET_ACTIVE_WINDOW");
     s->clients=atom(s,"_NET_CLIENT_LIST");s->net_state=atom(s,"_NET_WM_STATE");s->skip_taskbar=atom(s,"_NET_WM_STATE_SKIP_TASKBAR");
@@ -1676,7 +1718,7 @@ static void event(Shell *s,XEvent *e){
     }
     if(XFilterEvent(e,None))return;
     switch(e->type){
-    case Expose:if(e->xexpose.count==0){if(modal&&e->xexpose.window==modal){if(s->confirm||*s->message)modal_draw(s);}else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
+    case Expose:if(e->xexpose.count==0){if(sleep_cover&&e->xexpose.window==sleep_cover){kv_sleep_symbol(s->d,sleep_cover);}else if(modal&&e->xexpose.window==modal){if(s->confirm||*s->message)modal_draw(s);}else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
     case ConfigureNotify:
         if(e->xconfigure.window==s->root)geometry(s);
         else if(e->xconfigure.window==s->win){s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
@@ -1693,14 +1735,39 @@ static void event(Shell *s,XEvent *e){
         if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
         if(e->xproperty.atom==s->active){Window w=active_window(s);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=overlay)last_active=w;}
         if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||s->view==WINDOWS){if(s->view==WINDOWS){ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}break;
-    case ClientMessage:if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
+    case ClientMessage:if(e->xclient.message_type==lifecycle_atom&&e->xclient.format==32)lifecycle(s,&e->xclient);else if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
     }
 }
 
+static int lifecycle_request(const char *operation){
+    long op=!strcmp(operation,"release")?1:!strcmp(operation,"prepare")?2:!strcmp(operation,"cover")?3:!strcmp(operation,"wake")?4:0;
+    if(!op)return 2;
+    Display *d=XOpenDisplay(NULL);if(!d)return 1;
+    Window root=DefaultRootWindow(d),reply=XCreateSimpleWindow(d,root,0,0,1,1,0,0,0);
+    Atom type=XInternAtom(d,"_KAARNE_SESSION_LIFECYCLE",False);
+    XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=root;e.xclient.message_type=type;e.xclient.format=32;
+    e.xclient.data.l[0]=op;e.xclient.data.l[1]=(long)reply;
+    XSendEvent(d,root,False,StructureNotifyMask,&e);XFlush(d);
+    unsigned long deadline=monotonic_ms()+10000;int rc=1;
+    while(monotonic_ms()<deadline){
+        while(XPending(d)){
+            XNextEvent(d,&e);
+            if(e.type==ClientMessage&&e.xclient.window==reply&&e.xclient.message_type==type&&e.xclient.data.l[1]==op){
+                rc=e.xclient.data.l[0]==1?0:1;goto done;
+            }
+        }
+        struct pollfd fd={ConnectionNumber(d),POLLIN,0};
+        int n=poll(&fd,1,100);if(n<0&&errno!=EINTR)break;
+        if(fd.revents&(POLLERR|POLLHUP|POLLNVAL))break;
+    }
+done:
+    XDestroyWindow(d,reply);XCloseDisplay(d);return rc;
+}
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
+    if(argc==3&&!strcmp(argv[1],"--session-transition"))return lifecycle_request(argv[2]);
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
@@ -1728,7 +1795,7 @@ int main(int argc,char **argv){
            (tether_refresh||(tether_retry_at&&monotonic_ms()>=tether_retry_at))){
             tether_retry_at=0;query_tether(s,"status");
         }
-        if(s->job.fd<0){
+        if(!session_suspending&&s->job.fd<0){
             const char *helper=getenv("KAARNE_PLATFORM");
             if(s->idle_restore_pending){
                 s->idle_restore_pending=false;
@@ -1760,7 +1827,7 @@ int main(int argc,char **argv){
         else{
             if(s->dirty&&s->visible){body(s);if(s->quick)quick_draw(s);}
             else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
-            if(!s->blank.window&&wants_modal&&(s->visible||s->quick))modal_open(s);
+            if(!session_suspending&&!s->blank.window&&wants_modal&&(s->visible||s->quick))modal_open(s);
         }
         if(!s->blank.window&&!modal&&s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
         
@@ -1805,7 +1872,7 @@ int main(int argc,char **argv){
     }
     ka_idle_destroy(s->d,&s->idle_sleep);ka_idle_destroy(s->d,&s->idle_dim);
     ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
-    ka_blank_close(s->d,&s->blank);
+    ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
     modal_close(s);if(battery_fd>=0)close(battery_fd);
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);

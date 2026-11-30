@@ -66,6 +66,14 @@ with tempfile.TemporaryDirectory() as tmp:
         subprocess.run(["xdotool","mouseup","1"],env=env,check=True)
         wait(lambda:not blank_visible(),"Wake on release")
         wait(lambda:commands()==["light-undim","light-dim 100","light-undim"],"Blank light restored")
+        # The session's sleep frame is prepared by the DE even without
+        # authentication enrollment; the renderer sees only the final X frame.
+        subprocess.run(["kaarne","--session-transition","prepare"],env=env,check=True,timeout=12)
+        subprocess.run(["kaarne","--session-transition","cover"],env=env,check=True,timeout=12)
+        subprocess.run(["xdotool","search","--onlyvisible","--name","^Kaarne Sleep$"],env=env,check=True,timeout=5)
+        subprocess.run(["kaarne","--session-transition","wake"],env=env,check=True,timeout=12)
+        assert subprocess.run(["xdotool","search","--onlyvisible","--name","^Kaarne Sleep$"],env=env,
+                              stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0
         assert subprocess.run(["xdotool","search","--onlyvisible","--name","^Kaarne Quick Settings$"],env=env,
                               stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode!=0,"Wake tap leaked to status panel"
         print("Blank stage and consumed wake tap: OK")
