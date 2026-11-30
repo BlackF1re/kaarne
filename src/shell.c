@@ -126,7 +126,7 @@ static void title_for(Shell *s,Window w,char *title,size_t size,char *app,size_t
     else{
         char *name=NULL;if(XFetchName(s->d,w,&name)&&name){snprintf(title,size,"%s",name);XFree(name);}
     }
-    if(!*app)snprintf(app,asize,"%s",*title?title:_("Application"));
+    if(!*app)snprintf(app,asize,"%.*s",(int)asize-1,*title?title:_("Application"));
     if(!*title)snprintf(title,size,"%s",app);
 }
 static int read_number(const char *path,int fallback){
@@ -802,7 +802,8 @@ static void event(Shell *s,XEvent *e){
     case Expose:if(e->xexpose.count==0){if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else panels(s);}break;
     case ConfigureNotify:
         if(e->xconfigure.window==s->root)geometry(s);
-        else if(e->xconfigure.window==s->win){s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}break;
+        else if(e->xconfigure.window==s->win){s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
+        break;
     case MapNotify:if(e->xmap.window==s->win){s->visible=1;s->dirty=1;}break;
     case UnmapNotify:if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
     case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible)s->dirty=1;}break;
