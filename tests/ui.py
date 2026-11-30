@@ -161,6 +161,18 @@ def check_ui(size, display, language):
             dialog = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Dialog$").splitlines()[0]
             assert geometry(dialog) == (0, 0, width, height)
             capture("modal")
+            key("Super+F1")
+            assert visible("Kaarne Dialog"), "Modal blocks navigation"
+            key("Tab")
+            capture("modal-focus")
+            key("Escape")
+            wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Kaarne Dialog$"], env=env, stdout=subprocess.DEVNULL).returncode != 0, "Modal dismissed")
+            capture("modal-restored")
+            nav_crop = "%dx72+0+%d" % (width, height-72)
+            assert signature("power", nav_crop) != signature("modal", nav_crop), "Backdrop includes navigation panel"
+            assert signature("modal", nav_crop) == signature("modal-focus", nav_crop), "Focus must not re-filter backdrop"
+            assert signature("power", nav_crop) == signature("modal-restored", nav_crop), "Backdrop released on close"
+            wait(lambda: active(wid), "Power view restored")
             # Open the generic Network page using the settings layout rules.
             key("Menu")
             x0, y0, w0, h0 = geometry(wid)
