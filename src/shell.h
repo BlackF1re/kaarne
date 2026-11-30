@@ -30,7 +30,7 @@ typedef struct {
     int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
     int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
     int panel_position,panel_keys,font_percent;
-    int idle_minutes, idle_event_base;
+    int idle_minutes, idle_event_base, sleep_mode;
     XSyncCounter idle_counter;
     XSyncAlarm idle_alarm;
     bool idle_wait_activity,idle_pending;

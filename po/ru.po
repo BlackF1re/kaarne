@@ -617,3 +617,18 @@ msgstr "Изображение при выключении"
 
 msgid "Choose, rotate and crop"
 msgstr "Выбор, поворот и обрезка"
+
+msgid "Light sleep (s2idle)"
+msgstr "Лёгкий сон (s2idle)"
+
+msgid "Deep sleep"
+msgstr "Глубокий сон"
+
+msgid "System default"
+msgstr "По умолчанию"
+
+msgid "Memory sleep mode"
+msgstr "Режим сна"
+
+msgid "Saved sleep mode unavailable"
+msgstr "Сохранённый режим сна недоступен"

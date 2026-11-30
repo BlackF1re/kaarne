@@ -39,7 +39,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH
+    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,modal,modal_previous_focus;
@@ -574,10 +574,35 @@ static void windows(Shell *s){
 }
 static int can_sleep(void){
     if(access("/usr/bin/systemctl",X_OK)!=0&&access("/bin/systemctl",X_OK)!=0)return 0;
-    FILE *f=fopen("/sys/power/state","r");if(!f)return 0;
+    char path[768];snprintf(path,sizeof path,"%s/power/state",sysfs_root());
+    FILE *f=fopen(path,"r");if(!f)return 0;
     char mode[32];int found=0;
     while(fscanf(f,"%31s",mode)==1)if(!strcmp(mode,"mem")||!strcmp(mode,"freeze")){found=1;break;}
     fclose(f);return found;
+}
+/* The kernel advertises supported modes. Only expose an explicit selection
+ * if an adapter can request it atomically with suspend. Never rewrite global
+ * mem_sleep or sleep.conf from an unprivileged session. */
+static unsigned sleep_modes(void){
+    const char *cap=getenv("KAARNE_SLEEP_MODE_CONTROL");
+    if(!custom_platform||!cap||strcmp(cap,"1")||!can_sleep())return 0;
+    char path[768],word[32];unsigned mask=0;
+    snprintf(path,sizeof path,"%s/power/state",sysfs_root());
+    FILE *f=fopen(path,"r");if(!f)return 0;
+    bool mem=false;while(fscanf(f,"%31s",word)==1)if(!strcmp(word,"mem"))mem=true;
+    fclose(f);if(!mem)return 0;
+    snprintf(path,sizeof path,"%s/power/mem_sleep",sysfs_root());
+    f=fopen(path,"r");if(!f)return 0;
+    while(fscanf(f,"%31s",word)==1){
+        char *mode=word;if(*mode=='[')mode++;
+        size_t n=strlen(mode);if(n&&mode[n-1]==']')mode[n-1]=0;
+        if(!strcmp(mode,"s2idle"))mask|=2u;
+        else if(!strcmp(mode,"deep"))mask|=4u;
+    }
+    fclose(f);return mask;
+}
+static const char *sleep_mode_label(int mode){
+    return mode==1?_("Light sleep (s2idle)"):mode==2?_("Deep sleep"):_("System default");
 }
 static void idle_arm(Shell *s,bool wait_activity){
     if(s->idle_alarm){XSyncDestroyAlarm(s->d,s->idle_alarm);s->idle_alarm=None;}
@@ -712,6 +737,22 @@ static void network_settings(Shell *s){
 }
 static void power_settings(Shell *s){
     int y=heading(s,_("Power & Battery"),1);
+    unsigned modes=sleep_modes();
+    if(modes){
+        text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,_("Memory sleep mode"));y+=48;
+        int cols=s->w>=700?3:s->w>=440?2:1;
+        int width=(s->w-48-(cols-1)*8)/cols,shown=0;
+        for(int mode=0;mode<=2;mode++){
+            if(mode&&!(modes&(1u<<mode)))continue;
+            KuRect r={24+(shown%cols)*(width+8),y+(shown/cols)*72,width,64};
+            ku_radio(&s->ui,r,sleep_mode_label(mode),flags(s)|(mode==s->sleep_mode?KU_SELECTED:0));
+            target(s,r,SLEEP_MODE,mode);shown++;
+        }
+        y+=((shown+cols-1)/cols)*72+8;
+        if(s->sleep_mode&&!(modes&(1u<<s->sleep_mode))){
+            text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,_("Saved sleep mode unavailable"));y+=48;
+        }
+    }
     if(!s->idle_counter||!can_sleep()){
         text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,
             getenv("KAARNE_EXTERNAL_IDLE")?_("Inactivity is managed by the system"):_("Automatic sleep unavailable"));
@@ -940,7 +981,10 @@ static const char *lock_command(void){
 static void power(Shell *s){
     int y=heading(s,_("Power"),1);
     if(lock_command()){row(s,(KuRect){24,y,s->w-48,80},_("Lock"),NULL,POWER_ACTION,1);y+=88;}
-    if(can_sleep()){row(s,(KuRect){24,y,s->w-48,80},_("Sleep"),NULL,POWER_ACTION,7);y+=88;}
+    if(can_sleep()){
+        unsigned modes=sleep_modes();
+        row(s,(KuRect){24,y,s->w-48,80},_("Sleep"),modes?sleep_mode_label(s->sleep_mode):NULL,POWER_ACTION,7);y+=88;
+    }
     row(s,(KuRect){24,y,s->w-48,80},_("Restart"),NULL,POWER_ACTION,2);
     row(s,(KuRect){24,y+88,s->w-48,80},_("Power off"),NULL,POWER_ACTION,3);
     row(s,(KuRect){24,y+176,s->w-48,80},_("Log out"),NULL,POWER_ACTION,6);
@@ -1213,6 +1257,15 @@ static void platform(Shell *s,const char *op,const char *value){
     if(s->job.kind==2)job_cancel(s);
     if(!run_command(s,helper,op,value))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 }
+static void request_sleep(Shell *s,bool idle){
+    if(!can_sleep())return;
+    if(!s->sleep_mode){platform(s,idle?"suspend-idle":"suspend",NULL);return;}
+    if(!(sleep_modes()&(1u<<s->sleep_mode))){
+        if(!idle){snprintf(s->message,sizeof s->message,"%s",_("Saved sleep mode unavailable"));s->dirty=1;s->damage=(KuRect){0};}
+        return; /* Never silently suspend in a different mode. */
+    }
+    platform(s,idle?"suspend-idle":"suspend",s->sleep_mode==1?"s2idle":"deep");
+}
 static unsigned long monotonic_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (unsigned long)t.tv_sec*1000ul+(unsigned long)t.tv_nsec/1000000ul;}
 static void mark_hidden(Shell *s,int app,int state){
     if(app<0||app>=s->app_count)return;
@@ -1244,8 +1297,9 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case DISMISS:s->confirm=0;s->message[0]=0;break;
     case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
     case POWEROFF_IMAGE:spawn_command(s,"/usr/bin/kaarne-poweroff-picker",NULL);break;
-    case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else if(arg==7){if(can_sleep())platform(s,"suspend",NULL);}else s->confirm=arg-1;break;
+    case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else if(arg==7){request_sleep(s,false);}else s->confirm=arg-1;break;
     case IDLE_MINUTES:s->idle_minutes=arg;config_save(s);idle_configure(s);break;
+    case SLEEP_MODE:if(arg>=0&&arg<=2&&(!arg||(sleep_modes()&(1u<<arg)))){s->sleep_mode=arg;config_save(s);}break;
     case CONFIRM:
         if(s->confirm==1)platform(s,"reboot",NULL);
         else if(s->confirm==2)platform(s,"poweroff",NULL);
@@ -1546,7 +1600,7 @@ static void event(Shell *s,XEvent *e){
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
@@ -1574,7 +1628,7 @@ int main(int argc,char **argv){
            (tether_refresh||(tether_retry_at&&monotonic_ms()>=tether_retry_at))){
             tether_retry_at=0;query_tether(s,"status");
         }
-        if(s->idle_pending&&s->job.fd<0){s->idle_pending=false;platform(s,"suspend-idle",NULL);}
+        if(s->idle_pending&&s->job.fd<0){s->idle_pending=false;request_sleep(s,true);}
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         bool wants_modal=s->confirm||*s->message;
         if(modal&&!wants_modal)modal_close(s);

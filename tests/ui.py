@@ -22,6 +22,10 @@ def check_ui(size, display, language):
         (fake / "max_brightness").write_text("100\n")
         (fake / "brightness").write_text("37\n")
         (fake / "bl_power").write_text("4\n")
+        sleep = root / "sys/power"
+        sleep.mkdir()
+        (sleep / "state").write_text("freeze mem\n")
+        (sleep / "mem_sleep").write_text("[s2idle] deep\n")
         power = root / "sys/class/power_supply/BAT0"
         power.mkdir(parents=True)
         (power / "type").write_text("Battery\n")
@@ -44,7 +48,7 @@ def check_ui(size, display, language):
         tether.chmod(0o755)
         env = dict(os.environ, DISPLAY=display, XDG_DATA_HOME=str(root / "data"),
                    KAARNE_TETHER_COMMAND=str(tether), KAARNE_TETHER_LOG=str(tether_log), KAARNE_TETHER_STATE=str(tether_state),
-                   KAARNE_SYSFS_ROOT=str(root / "sys"), KAARNE_PLATFORM=str(helper), KAARNE_TEST_LOG=str(log),
+                   KAARNE_SYSFS_ROOT=str(root / "sys"), KAARNE_PLATFORM=str(helper), KAARNE_TEST_LOG=str(log), KAARNE_SLEEP_MODE_CONTROL="1",
                    XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
                    LC_ALL=language)
         def run(*args):
@@ -196,6 +200,26 @@ def check_ui(size, display, language):
             wait(lambda: tether_state.read_text().strip()=="on", "Tether requested")
             wait(lambda: tether_log.read_text().splitlines().count("status")>=2, "Confirmed tether recheck")
             capture("network-tether-on")
+            key("Escape")
+            # Power & Battery is the ninth settings row. Select deep sleep
+            # via the real settings UI and check the exact adapter contract.
+            assert per>=9
+            run("xdotool", "mousemove", str(x0+24+(8%cols)*(cw+8)+cw//2),
+                str(y0+88+(8//cols)*step+32), "click", "1")
+            time.sleep(.3)
+            mode_width=(w0-64)//3
+            run("xdotool", "mousemove", str(x0+24+2*(mode_width+8)+mode_width//2),
+                str(y0+168), "click", "1")
+            wait(lambda: "sleep_mode=2\n" in config.read_text(), "Deep sleep preference")
+            capture("sleep-settings")
+            key("Super+F3")
+            wait(lambda: visible("Kaarne Quick Settings"), "Quick power")
+            key("Shift+Tab")
+            key("Return")
+            wait(lambda: active(wid), "Power view focus")
+            run("xdotool", "mousemove", str(x0+w0//2), str(y0+216), "click", "1")
+            wait(lambda: "suspend deep" in log.read_text().splitlines(), "Selected mode dispatched")
+            time.sleep(1.2)
             key("Escape")
             terminal = subprocess.Popen(["xterm", "-title", "Kaarne Test Window"], env=env)
             children.append(terminal)
