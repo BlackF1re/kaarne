@@ -22,7 +22,7 @@ typedef struct {char *id;int state,folder;} Slot;
 typedef struct {char *id;unsigned char *data;int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
-    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS } View;
+    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;bool enabled;} Target;
 typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
 typedef struct {
@@ -31,9 +31,10 @@ typedef struct {
     int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
     int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
     int panel_position,panel_keys,font_percent;
-    int idle_minutes, idle_event_base, sleep_mode;
+    int idle_minutes, idle_event_base, sleep_mode, idle_dim_minutes, idle_dim_percent;
     XSyncCounter idle_counter;
-    KaIdleStage idle_sleep;
+    KaIdleStage idle_sleep,idle_dim;
+    bool idle_dim_active,idle_restore_pending;
     Battery battery_state;
     int battery,light,light_enabled,light_level,wifi,wifi_enabled;
     int tether_state; /* -1 unknown, 0 off, 1 on, 2 pending */
@@ -63,6 +64,7 @@ void slots_reconcile(Shell *);
 int launch_app(Shell *,int);
 int run_command(Shell *,const char *,const char *,const char *);
 int tether_command(Shell *,const char *,const char *);
+int idle_light_command(Shell *,const char *,bool,const char *);
 int request_details(Shell *,int);
 int save_shortcut(Shell *,const char *);
 int slot_empty(const Slot *);

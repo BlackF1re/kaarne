@@ -115,6 +115,11 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
     return start(s,4,args);
 }
+int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
+    if(!file||!*file)return 0;
+    char *args[]={(char *)file,restore?"light-undim":"light-dim",(char *)value,NULL};
+    return start(s,restore?9:8,args);
+}
 int tether_command(Shell *s,const char *file,const char *op){
     if(!file||!*file)return 0;
     char *args[]={(char *)file,(char *)op,NULL};return start(s,7,args);
@@ -124,7 +129,7 @@ int job_wait_ms(Shell *s){
     uint64_t now=now_ms();return now>=s->job.deadline?0:(int)(s->job.deadline-now);
 }
 void job_timeout(Shell *s){
-    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==5||kind==6)s->form_ready=1;if(kind==7)s->tether_state=-1;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
+    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==5||kind==6)s->form_ready=1;if(kind==7)s->tether_state=-1;if(kind==8)s->idle_restore_pending=true;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
 }
 int request_details(Shell *s,int i){
     if(i<0||i>=s->app_count)return 0;
@@ -211,6 +216,11 @@ void job_read(Shell *s){
             else if(!strcmp(j->data,"off\n"))s->tether_state=0;
             else if(!strcmp(j->data,"pending\n"))s->tether_state=2;
         }
+        if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
+    }
+    else if(j->kind==8||j->kind==9){
+        if(j->kind==9&&ok)s->idle_dim_active=false;
+        if(j->kind==8&&!ok)s->idle_restore_pending=true;
         if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     }
     else if(j->kind==4&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));

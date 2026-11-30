@@ -632,3 +632,12 @@ msgstr "Режим сна"
 
 msgid "Saved sleep mode unavailable"
 msgstr "Сохранённый режим сна недоступен"
+
+msgid "Dim frontlight"
+msgstr "Приглушить подсветку"
+
+msgid "Dimming must precede sleep"
+msgstr "Затемнение должно предшествовать сну"
+
+msgid "Brightness reduction: %d%%"
+msgstr "Снижение яркости: %d%%"
