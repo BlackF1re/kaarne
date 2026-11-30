@@ -138,9 +138,19 @@ static void icon_store(Shell *s,const char *id,const unsigned char *p){
         if(s->icons[k].age<s->icons[i].age)i=k;
     }
     char *copy=strdup(id);if(!copy)return;
-    free(s->icons[i].id);s->icons[i].id=copy;
-    s->icons[i].found=p[0]!=0;s->icons[i].age=(unsigned)++s->icon_clock;
-    memcpy(s->icons[i].data,p+1,ICON_SIZE*ICON_SIZE);
+    unsigned char *data=NULL;
+    if(p[0]){
+        data=malloc(ICON_SIZE*ICON_SIZE);
+        if(!data){free(copy);return;}
+        memcpy(data,p+1,ICON_SIZE*ICON_SIZE);
+    }
+    free(s->icons[i].id);free(s->icons[i].data);
+    s->icons[i]=(Icon){.id=copy,.data=data,.found=p[0]!=0,.age=(unsigned)++s->icon_clock};
+}
+void icon_cache_clear(Shell *s){
+    for(int i=0;i<ICON_CACHE;i++){
+        free(s->icons[i].id);free(s->icons[i].data);s->icons[i]=(Icon){0};
+    }
 }
 void job_cancel(Shell *s){
     Job *j=&s->job;

@@ -1178,6 +1178,8 @@ static int setup(Shell *s){
     XSetWMProtocols(s->d,s->win,&s->wm_delete,1);
     Atom state[]={s->skip_taskbar,atom(s,"_NET_WM_STATE_MAXIMIZED_VERT"),atom(s,"_NET_WM_STATE_MAXIMIZED_HORZ")};
     set_atoms(s,s->win,s->net_state,state,3);
+    Atom normal=atom(s,"_NET_WM_WINDOW_TYPE_NORMAL");
+    set_atoms(s,s->win,s->net_type,&normal,1);
     set_atoms(s,s->top,s->net_type,&s->dock_type,1);set_atoms(s,s->bottom,s->net_type,&s->dock_type,1);
     XWMHints hints={0};hints.flags=InputHint;hints.input=True;XSetWMHints(s->d,s->win,&hints);hints.input=False;XSetWMHints(s->d,s->top,&hints);XSetWMHints(s->d,s->bottom,&hints);
     XSelectInput(s->d,s->root,PropertyChangeMask|StructureNotifyMask);
@@ -1248,6 +1250,11 @@ int main(int argc,char **argv){
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
         if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;go(s,APPS);}
+        if(s->config_notice&&s->visible&&!s->quick&&!s->confirm&&!*s->message){
+            s->config_notice=0;
+            snprintf(s->message,sizeof s->message,"%s",_("Settings could not be saved. Check the configuration directory permissions and available storage."));
+            s->dirty=1;s->damage=(KuRect){0};
+        }
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         if(s->dirty&&s->visible){body(s);if(s->quick)quick_draw(s);}
         else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
@@ -1261,7 +1268,7 @@ int main(int argc,char **argv){
         int rc=poll(p,4,timeout);
         if(rc<0){if(errno==EINTR)continue;break;}
         if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
-        if(p[1].revents&POLLIN){char buf[16384];while(read(s->watch,buf,sizeof buf)>0){}close(s->watch);s->watch=watch_apps();s->need_catalog=1;for(int i=0;i<ICON_CACHE;i++){free(s->icons[i].id);s->icons[i]=(Icon){0};}}
+        if(p[1].revents&POLLIN){char buf[16384];while(read(s->watch,buf,sizeof buf)>0){}close(s->watch);s->watch=watch_apps();s->need_catalog=1;icon_cache_clear(s);}
         
         if(p[3].revents&POLLIN){
             struct signalfd_siginfo info;while(read(signal_fd,&info,sizeof info)==sizeof info){
@@ -1280,7 +1287,7 @@ int main(int argc,char **argv){
     if(s->watch>=0)close(s->watch);
     if(signal_fd>=0)close(signal_fd);
     catalog_free(s);for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);
-    for(int i=0;i<ICON_CACHE;i++)free(s->icons[i].id);
+    icon_cache_clear(s);
     for(int i=0;i<PAGE_LIMIT;i++)free(s->page_names[i]);
     for(int i=0;i<FOLDER_LIMIT;i++)free(s->folder_names[i]);
     if(icon_image)XDestroyImage(icon_image);

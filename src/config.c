@@ -7,8 +7,17 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <errno.h>
-static void mkdirs(char *p){
-    for(char *q=p+1;*q;q++)if(*q=='/'){*q=0;mkdir(p,0700);*q='/';}
+static int mkdirs(char *p){
+    for(char *q=p+1;*q;q++)if(*q=='/'){
+        *q=0;int rc=mkdir(p,0700),err=errno;*q='/';
+        if(rc<0&&err!=EEXIST){errno=err;return 0;}
+    }
+    return 1;
+}
+static int save_error(Shell *s,int err){
+    fprintf(stderr,"Kaarne: cannot save %s: %s\n",*s->config?s->config:"configuration",strerror(err));
+    s->config_notice=1;s->dirty=1;s->damage=(KuRect){0};
+    return 0;
 }
 static int bounded(int v,int lo,int hi,int fallback){return v<lo||v>hi?fallback:v;}
 void config_load(Shell *s){
@@ -59,12 +68,12 @@ void config_load(Shell *s){
         if(s->slots[i].state==3){s->slots[i].state=0;s->slots[i].folder=0;}else s->slots[i]=(Slot){0};
     }
 }
-void config_save(Shell *s){
-    if(!*s->config)return;
-    mkdirs(s->config);
-    char tmp[4200];if(snprintf(tmp,sizeof tmp,"%s.XXXXXX",s->config)>=(int)sizeof tmp)return;
-    int fd=mkstemp(tmp);if(fd<0)return;
-    FILE *f=fdopen(fd,"w");if(!f){close(fd);unlink(tmp);return;}
+int config_save(Shell *s){
+    if(!*s->config)return save_error(s,EINVAL);
+    if(!mkdirs(s->config))return save_error(s,errno);
+    char tmp[4200];if(snprintf(tmp,sizeof tmp,"%s.XXXXXX",s->config)>=(int)sizeof tmp)return save_error(s,ENAMETOOLONG);
+    int fd=mkstemp(tmp);if(fd<0)return save_error(s,errno);
+    FILE *f=fdopen(fd,"w");if(!f){int err=errno;close(fd);unlink(tmp);return save_error(s,err);}
     fprintf(f,"version=1\ncolumns=%d\nrows=%d\nauto=%d\nlabels=%d\ntheme=%d\nwidgets=%d\npanel=%d\nvisible=%d\npage=%d\nstart=%d\ncount=%d\nposition=%d\nkeys=%d\nfont=%d\n",
         s->columns,s->rows,s->auto_add,s->show_labels,s->theme,s->widget_mask,s->panel_height,s->panel_visible,s->page,s->start_page,s->slot_count,s->panel_position,s->panel_keys,s->font_percent);
     for(int i=0;i<FOLDER_LIMIT;i++)if(s->folder_names[i])fprintf(f,"folder_name=%d %s\n",i,s->folder_names[i]);
@@ -74,9 +83,13 @@ void config_save(Shell *s){
         if(p->id){fprintf(f,"slot=%d %d %s\n",i,p->state,p->id);if(p->state==3)fprintf(f,"member=%d %d\n",i,p->folder);}
         else if(p->state==4)fprintf(f,"folder_slot=%d %d\n",i,p->folder);
     }
-    int ok=!fflush(f)&&!fsync(fd);if(fclose(f))ok=0;
-    if(ok&&rename(tmp,s->config)==0)return;
-    unlink(tmp);
+    int err=0;
+    if(ferror(f))err=EIO;
+    if(fflush(f)&&!err)err=errno;
+    if(!err&&fsync(fd))err=errno;
+    if(fclose(f)&&!err)err=errno;
+    if(!err){if(rename(tmp,s->config)==0){s->config_notice=0;return 1;}err=errno;}
+    unlink(tmp);return save_error(s,err);
 }
 int slot_empty(const Slot *p){return !p->id&&p->state!=4;}
 void slots_index(Shell *s){

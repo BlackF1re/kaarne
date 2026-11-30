@@ -59,6 +59,7 @@ def check_ui(size, display, language):
             children.append(shell)
             wait(lambda: visible("Kaarne"), "Shell window")
             wid = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne$").splitlines()[0]
+            assert "_NET_WM_WINDOW_TYPE_NORMAL" in run("xprop", "-id", wid, "_NET_WM_WINDOW_TYPE")
             run("xdotool", "windowactivate", "--sync", wid)
             wait(lambda: active(wid), "Shell focus")
             config = root / "config/kaarne/desktop.conf"

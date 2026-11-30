@@ -16,7 +16,7 @@
 typedef struct {char *id,*name,*categories,*detail;int slot;} App;
 typedef struct {char *id;int state,folder;} Slot;
 /* 0: home, 1: suppressed, 2: hidden, 3: folder member, 4: folder tile. */
-typedef struct {char *id;unsigned char data[ICON_SIZE*ICON_SIZE];int found;unsigned age;} Icon;
+typedef struct {char *id;unsigned char *data;int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
     QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE } View;
@@ -28,7 +28,7 @@ typedef struct {
     int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
     int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
     int panel_position,panel_keys,font_percent;
-    int battery,light,wifi,wifi_enabled;int dirty,need_catalog,watch,quick,confirm; KuRect damage;
+    int battery,light,wifi,wifi_enabled;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;
     uint64_t catalog_epoch;
     App apps[APP_LIMIT];int app_index[INDEX_LIMIT];Slot slots[SLOT_LIMIT];Icon icons[ICON_CACHE];
@@ -48,7 +48,8 @@ int app_find(Shell *,const char *);
 void catalog_free(Shell *);
 int watch_apps(void);
 void config_load(Shell *);
-void config_save(Shell *);
+int config_save(Shell *);
+void icon_cache_clear(Shell *);
 void slots_reconcile(Shell *);
 int launch_app(Shell *,int);
 int run_command(Shell *,const char *,const char *,const char *);
