@@ -559,3 +559,6 @@ msgstr "Введите PIN"
 
 msgid "Clear"
 msgstr "Очистить"
+
+msgid "Brightness"
+msgstr "Яркость"

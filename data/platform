@@ -1,8 +1,26 @@
 #!/bin/sh
 set -eu
 case "$1" in
-    reboot|poweroff) exec systemctl "$1" ;;
-    frontlight) exec brightnessctl set "$2%" ;;
+    reboot|poweroff|suspend) exec systemctl "$1" ;;
+    frontlight) exec brightnessctl -c backlight set "$2%" ;;
+    light-level|light-on|light-off)
+        # The same device must supply power and brightness. Do not use LEDs.
+        for device in /sys/class/backlight/*; do
+            [ -r "$device/max_brightness" ] || continue
+            case "$1" in
+                light-level)
+                    case "${2:-}" in [1-9]|[1-9][0-9]|100) ;; *) exit 2 ;; esac
+                    max=$(cat "$device/max_brightness")
+                    raw=$(( (max * $2 + 50) / 100 ))
+                    [ "$raw" -gt 0 ] || raw=1
+                    if [ -w "$device/brightness" ]; then printf '%s\n' "$raw" >"$device/brightness"; exit; fi
+                    exec busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto org.freedesktop.login1.Session SetBrightness ssu backlight "${device##*/}" "$raw"
+                    ;;
+                light-on) printf '0\n' >"$device/bl_power"; exit ;;
+                light-off) printf '4\n' >"$device/bl_power"; exit ;;
+            esac
+        done
+        exit 2 ;;
     wifi-on) exec rfkill unblock wifi ;;
     wifi-off) exec rfkill block wifi ;;
     *) exit 2 ;;

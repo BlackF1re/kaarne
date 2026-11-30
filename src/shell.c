@@ -180,12 +180,25 @@ static void sample(Shell *s){
         FILE *f=fopen(path,"r");if(!f)continue;int iswifi=fgets(type,sizeof type,f)&&!strncmp(type,"wlan",4);fclose(f);
         if(iswifi){snprintf(path,sizeof path,"/sys/class/rfkill/%s/soft",e->d_name);int soft=read_number(path,-1);if(soft>=0)s->wifi_enabled=!soft;break;}
     }closedir(rf);}
-    s->battery=read_class("/sys/class/power_supply","capacity",-1);
+    s->battery=-1;
+    DIR *supplies=opendir("/sys/class/power_supply");
+    if(supplies){struct dirent *e;while((e=readdir(supplies))){
+        char path[1024],type[32],scope[32];
+        snprintf(path,sizeof path,"/sys/class/power_supply/%s/type",e->d_name);
+        FILE *f=fopen(path,"r");if(!f)continue;
+        int battery=fgets(type,sizeof type,f)&&!strcmp(type,"Battery\n");fclose(f);
+        if(!battery)continue;
+        snprintf(path,sizeof path,"/sys/class/power_supply/%s/scope",e->d_name);
+        f=fopen(path,"r");if(f){int peripheral=fgets(scope,sizeof scope,f)&&!strcmp(scope,"Device\n");fclose(f);if(peripheral)continue;}
+        snprintf(path,sizeof path,"/sys/class/power_supply/%s/capacity",e->d_name);
+        int v=read_number(path,-1);if(v>=0&&v<=100){s->battery=v;break;}
+    }closedir(supplies);}
     int maxlight=read_class("/sys/class/backlight","max_brightness",-1);
-    int light=read_class("/sys/class/backlight","actual_brightness",-1);
-    if(light<0)light=read_class("/sys/class/backlight","brightness",-1);
+    int light=read_class("/sys/class/backlight","brightness",-1);
     int power=read_class("/sys/class/backlight","bl_power",-1);
-    s->light=maxlight>0&&light>=0?(power==4?0:clamp((int)((long long)light*100/maxlight),0,100)):-1;
+    s->light_level=maxlight>0&&light>=0?clamp((int)(((long long)light*100+maxlight/2)/maxlight),0,100):-1;
+    s->light_enabled=power<0?-1:power==0;
+    s->light=s->light_enabled==0?0:s->light_level;
     s->wifi=-1;
     DIR *d=opendir("/sys/class/net");if(d){
         struct dirent *e;while((e=readdir(d))){
@@ -218,11 +231,14 @@ static void resource_text(char *mem,size_t m,char *disk,size_t d){
     }else snprintf(disk,d,"%s",_("Unknown"));
 }
 static void sample_resources(void){resource_text(memory_text,sizeof memory_text,storage_text,sizeof storage_text);}
-static void target(Shell *s,KuRect r,int action,int arg){
+static void target_enabled(Shell *s,KuRect r,int action,int arg,bool enabled){
     if(r.w<=0||r.h<=0||s->target_count>=TARGET_LIMIT)return;
     int i=s->target_count++;
-    s->targets[i]=(Target){r,action,arg,(uint32_t)i+1};
+    s->targets[i]=(Target){r,action,arg,(uint32_t)i+1,enabled};
+    if(!enabled&&s->input.focus==(uint32_t)i+1)s->input.focus=0;
+    if(!enabled&&s->input.capture==(uint32_t)i+1)ku_cancel(&s->input);
 }
+static void target(Shell *s,KuRect r,int action,int arg){target_enabled(s,r,action,arg,true);}
 static unsigned flags(Shell *s){return s->input.focus==(uint32_t)s->target_count+1?KU_FOCUSED:0;}
 static void button(Shell *s,KuRect r,const char *name,KuButton type,int action,int arg){
     ku_button(&s->ui,r,name,type,flags(s));target(s,r,action,arg);
@@ -233,8 +249,12 @@ static void icon_button(Shell *s,KuRect r,KuIcon icon,int action,int arg){
 static void row(Shell *s,KuRect r,const char *name,const char *detail,int action,int arg){
     ku_row(&s->ui,r,name,detail,flags(s));target(s,r,action,arg);
 }
+static void check_enabled(Shell *s,KuRect r,const char *name,int on,int action,int arg,bool enabled){
+    ku_switch(&s->ui,r,name,(enabled?flags(s):KU_UNAVAILABLE)|(on?KU_SELECTED:0));
+    target_enabled(s,r,action,arg,enabled);
+}
 static void check(Shell *s,KuRect r,const char *name,int on,int action,int arg){
-    ku_switch(&s->ui,r,name,flags(s)|(on?KU_SELECTED:0));target(s,r,action,arg);
+    check_enabled(s,r,name,on,action,arg,true);
 }
 static void text(Shell *s,KuRect r,KuFont font,KuColor col,const char *name){
     ku_text(&s->ui,r,font,col,name,false);
@@ -804,16 +824,23 @@ static void quick_draw(Shell *s){
     icon_button(s,(KuRect){w-88,12,64,64},KU_CLOSE,QUICK_OPEN,0);
     int y=88;
     if(s->wifi_enabled>=0&&(custom_platform||access("/usr/sbin/rfkill",X_OK)==0||access("/usr/bin/rfkill",X_OK)==0)){
-        check(s,(KuRect){24,y,w-48,72},s->wifi==1?_("Wi-Fi connected"):_("Wi-Fi"),s->wifi_enabled,WIFI,0);y+=80;
+        check_enabled(s,(KuRect){24,y,w-48,72},s->wifi==1?_("Wi-Fi connected"):_("Wi-Fi"),s->wifi_enabled,WIFI,0,s->job.kind!=4);y+=80;
     }else if(s->wifi>=0){row(s,(KuRect){24,y,w-48,72},_("Wi-Fi"),s->wifi?_("Connected"):_("Disconnected"),SYSTEM_SETTINGS,0);y+=80;}
-    if(s->light>=0&&(custom_platform||access("/usr/bin/brightnessctl",X_OK)==0)){
-        char value[32];snprintf(value,sizeof value,"%d%%",s->light);
-        text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Frontlight"));
+    if(s->light>=0&&(custom_platform||access("/usr/bin/brightnessctl",X_OK)==0||s->light_enabled>=0)){
+        bool separate=s->light_enabled>=0;
+        bool enabled=s->job.kind!=4;
+        int level=separate?s->light_level:s->light;
+        if(separate){check_enabled(s,(KuRect){24,y,w-48,64},_("Frontlight"),s->light_enabled,LIGHT,101,enabled);y+=72;}
+        char value[32];snprintf(value,sizeof value,"%d%%",level);
+        text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Brightness"));
         ku_text(&s->ui,(KuRect){w-120,y,96,40},KU_BODY,KU_INK,value,true);y+=44;
-        icon_button(s,(KuRect){24,y,64,64},KU_MINUS,LIGHT,-10);
-        ku_slider(&s->ui,(KuRect){96,y,w-192,64},s->light,100,0);
-        target(s,(KuRect){96,y,w-192,64},LIGHT,0);
-        icon_button(s,(KuRect){w-88,y,64,64},KU_PLUS,LIGHT,10);y+=72;
+        KuRect minus={24,y,64,64},track={96,y,w-192,64},plus={w-88,y,64,64};
+        ku_icon_button(&s->ui,minus,KU_MINUS,enabled&&level>0?flags(s):KU_UNAVAILABLE);
+        target_enabled(s,minus,LIGHT,-10,enabled&&level>0);
+        ku_slider(&s->ui,track,level,100,enabled?flags(s):KU_UNAVAILABLE);
+        target_enabled(s,track,LIGHT,0,enabled);
+        ku_icon_button(&s->ui,plus,KU_PLUS,enabled&&level<100?flags(s):KU_UNAVAILABLE);
+        target_enabled(s,plus,LIGHT,10,enabled&&level<100);y+=72;
     }
     int half=(w-56)/2;
     if(getenv("KAARNE_REFRESH_COMMAND")){
@@ -877,7 +904,7 @@ static void geometry(Shell *s){
         XMoveResizeWindow(s->d,s->win,0,top,(unsigned)root_w,(unsigned)max(1,root_h-top-bottom));
     }
     if(XGetWindowAttributes(s->d,s->win,&a)){s->w=a.width;s->h=a.height;s->body_h=a.height;}
-    overlay_h=min(root_h-24,640);overlay_y=root_h-overlay_h-12;
+    overlay_h=min(root_h-24,720);overlay_y=root_h-overlay_h-12;
     XMoveResizeWindow(s->d,overlay,24,overlay_y,(unsigned)max(1,root_w-48),(unsigned)max(1,overlay_h));
     s->dirty=1;s->damage=(KuRect){0};
 }
@@ -1092,7 +1119,12 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case WIFI:if(s->wifi_enabled>=0)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
     case LIGHT:{
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
-        int value=arg?clamp(s->light+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);char b[16];snprintf(b,sizeof b,"%d",value);platform(s,"frontlight",b);break;}
+        if(s->job.kind==4)break;
+        if(arg==101){platform(s,s->light_enabled?"light-off":"light-on",NULL);break;}
+        int level=s->light_enabled>=0?s->light_level:s->light;
+        int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
+        if(s->light_enabled>=0)value=max(1,value);
+        char b[16];snprintf(b,sizeof b,"%d",value);platform(s,s->light_enabled>=0?"light-level":"frontlight",b);break;}
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
     case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
@@ -1114,12 +1146,12 @@ static void click(Shell *s,XButtonEvent *e,int press){
     if(press){
         ku_cancel(&s->input);active_surface=which;
         for(int i=0;i<n;i++)if(ku_contains(t[i].rect,e->x,e->y)){
-            ku_action(&s->input,t[i].id,t[i].rect,true,(KuEvent){KU_PRESS,e->x,e->y});break;
+            ku_action(&s->input,t[i].id,t[i].rect,t[i].enabled,(KuEvent){KU_PRESS,e->x,e->y});break;
         }
     }else if(which==active_surface){
         for(int i=0;i<n;i++)if(s->input.capture==t[i].id){
             int a=t[i].action,arg=t[i].arg;KuRect r=t[i].rect;
-            if(ku_action(&s->input,t[i].id,r,true,(KuEvent){KU_RELEASE,e->x,e->y})){
+            if(ku_action(&s->input,t[i].id,r,t[i].enabled,(KuEvent){KU_RELEASE,e->x,e->y})){
                 if(e->button==Button3&&a==APP)action(s,APP_MENU,arg,r,e->x);else action(s,a,arg,r,e->x);
             }break;
         }
@@ -1145,13 +1177,13 @@ static void key(Shell *s,XKeyEvent *e){
     }
     Target *t=s->quick?overlay_targets:s->targets;int count=s->quick?noverlay:s->target_count;
     if(sym==XK_Tab||sym==XK_ISO_Left_Tab||sym==XK_Up||sym==XK_Down){
-        uint32_t ids[TARGET_LIMIT];for(int i=0;i<count;i++)ids[i]=t[i].id;
+        uint32_t ids[TARGET_LIMIT];int enabled_count=0;for(int i=0;i<count;i++)if(t[i].enabled)ids[enabled_count++]=t[i].id;
         uint32_t old=s->input.focus;
-        s->input.focus=ku_focus_next(old,ids,(size_t)count,sym==XK_Up||sym==XK_ISO_Left_Tab||(e->state&ShiftMask));
+        s->input.focus=ku_focus_next(old,ids,(size_t)enabled_count,sym==XK_Up||sym==XK_ISO_Left_Tab||(e->state&ShiftMask));
         KuRect d={0};for(int i=0;i<count;i++)if(t[i].id==old||t[i].id==s->input.focus){KuRect r=t[i].rect;if(!d.w)d=r;else{int x=min(d.x,r.x),y=min(d.y,r.y);d=(KuRect){x,y,max(d.x+d.w,r.x+r.w)-x,max(d.y+d.h,r.y+r.h)-y};}}
         s->damage=d;s->dirty=1;return;
     }
-    Target *selected=NULL;for(int i=0;i<count;i++)if(t[i].id==s->input.focus)selected=&t[i];
+    Target *selected=NULL;for(int i=0;i<count;i++)if(t[i].enabled&&t[i].id==s->input.focus)selected=&t[i];
     if(!s->quick&&!s->confirm&&!*s->message&&keyboard&&(s->view==APPS||s->view==FOLDER_PICK||s->view==SHORTCUT||s->view==RENAME)&&(!selected||selected->action==QUERY||selected->action==FORM_FIELD||sym!=XK_Return)){
         KuEdit *edit=(s->view==APPS||s->view==FOLDER_PICK)?&s->edit:&s->form_edit;
         int changed=0;

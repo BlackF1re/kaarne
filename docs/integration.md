@@ -27,7 +27,7 @@ Use `kaarne --external-panels` with an existing panel.
 | KAARNE_LOCK_COMMAND | Session locker executable |
 | KAARNE_ICON_THEME | Icon theme override |
 
-The platform adapter receives an operation and optional argument: `frontlight PERCENT`, `wifi-on`, `wifi-off`, `reboot`, `poweroff`. Commands execute as the session user. Exit status determines success. Provide system authorization through the distribution.
+The platform adapter receives an operation and optional argument: `frontlight PERCENT`, `light-level PERCENT`, `light-on`, `light-off`, `wifi-on`, `wifi-off`, `reboot`, `poweroff`. Independent light power uses the Linux backlight ABI; changing the level must not implicitly turn the light on. Adapters should preserve the configured level when the light is off. Commands execute as the session user. Exit status determines success. Provide system authorization through the distribution.
 
 Locking uses `kaarne-lock` (XSecureLock) or KAARNE_LOCK_COMMAND. Open **Input and language → Screen lock** to enroll a PIN or pattern. The helper stores a salted yescrypt verifier and preferences in `lock.conf` (0600). Without enrollment, XSecureLock uses its default system authentication. Touch authentication is local to the session; it does not replace login or disk encryption.
 
