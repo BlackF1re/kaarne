@@ -75,7 +75,7 @@ def save_dpi(value):
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
 
-BUTTON_ACTIONS=("none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu",*(f"F{i}" for i in range(1,12)),"keyboard","refresh","light-toggle","recent-apps","desktop-home","applications")
+BUTTON_ACTIONS=("none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu",*(f"F{i}" for i in range(1,12)),"keyboard","refresh","light-toggle","recent-apps","desktop-home","applications","touch-toggle")
 BUTTON_DEFAULTS=("Left","none","none","Right","none","none","keyboard","recent-apps","none","Menu","refresh","none")
 def save_buttons(hold,double,actions):
     if not (300<=int(hold)<=2000 and 200<=int(double)<=750 and len(actions)==12 and all(a in BUTTON_ACTIONS for a in actions)):
@@ -90,7 +90,11 @@ def save_buttons(hold,double,actions):
     finally:
         if os.path.exists(tmp):os.unlink(tmp)
 
-POWER_ACTIONS=("lock","light","sleep","poweroff","none")
+POWER_ACTIONS=("lock","light","sleep","poweroff","none","touch-toggle")
+
+def touch_power_available():
+    path=os.environ.get("KAARNE_TOUCH_POWER_STATE")
+    return bool(path and os.environ.get("KAARNE_PLATFORM") and read(path) in ("0","1"))
 def power_key_policy(single,double,interval):
     if single not in POWER_ACTIONS or double not in POWER_ACTIONS or not 200<=int(interval)<=750:
         raise ValueError("Invalid power button policy")
@@ -295,12 +299,14 @@ def main():
         ttk.Combobox(timers,textvariable=hold,values=(300,500,750,1000,1500,2000),state="readonly",width=6).pack(side="left")
         ttk.Combobox(timers,textvariable=double,values=(200,250,300,350,400,450,500,600,750),state="readonly",width=6).pack(side="left")
         entries=[tk.StringVar(value=a) for a in raw[2:]]
+        available=tuple(a for a in BUTTON_ACTIONS if a!="touch-toggle" or (touch_power_available() and not os.environ.get("KAARNE_POINTER_FALLBACK")))
+        if "touch-toggle" in available: label(p,"touch-toggle: cut or restore touchscreen power. Repeat the same physical gesture to restore touch; reboot also restores it.")
         for k,name in enumerate(("Left","Right","Home","Menu")):
             label(p,name+" — short / hold / double")
             for j,gesture in enumerate(("Short","Hold","Double")):
                 line=ttk.Frame(p);line.pack(fill="x",pady=4)
                 ttk.Label(line,text=gesture,width=7).pack(side="left")
-                ttk.Combobox(line,textvariable=entries[k*3+j],values=BUTTON_ACTIONS,state="readonly",width=10).pack(side="left",expand=True,fill="x")
+                ttk.Combobox(line,textvariable=entries[k*3+j],values=available,state="readonly",width=10).pack(side="left",expand=True,fill="x")
         button(p,"Apply (next session)",lambda:act(lambda:save_buttons(hold.get(),double.get(),[v.get() for v in entries]))).pack(fill="x",pady=8)
     if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
         p=page("Power button")
@@ -310,10 +316,11 @@ def main():
         except ValueError:
             single,double,interval="lock","light","350"
         s=tk.StringVar(value=single);d=tk.StringVar(value=double);i=tk.StringVar(value=interval)
+        power_choices=tuple(a for a in POWER_ACTIONS if a!="touch-toggle" or touch_power_available())
         label(p,"Single press")
-        ttk.Combobox(p,textvariable=s,values=POWER_ACTIONS,state="readonly").pack(fill="x")
+        ttk.Combobox(p,textvariable=s,values=power_choices,state="readonly").pack(fill="x")
         label(p,"Double press")
-        ttk.Combobox(p,textvariable=d,values=POWER_ACTIONS,state="readonly").pack(fill="x")
+        ttk.Combobox(p,textvariable=d,values=power_choices,state="readonly").pack(fill="x")
         label(p,"Double-press interval (ms)")
         ttk.Combobox(p,textvariable=i,values=(200,250,300,350,400,450,500,600,750),state="readonly").pack(fill="x")
         button(p,"Apply",lambda:act(lambda:save_power_key(s.get(),d.get(),i.get()))).pack(fill="x",pady=8)

@@ -55,7 +55,8 @@ static Atom lifecycle_atom,physical_button,display_request,keyboard_request;
 static KaButtons physical_keys;
 static bool physical_enabled,pointer_fallback,pointer_vertical;
 
-static bool session_suspending;
+static bool session_suspending,touch_pending;
+static void draw_panels(Shell *,int,int);
 static unsigned long power_key_deadline;
 static char power_key_single[16],power_key_double[16];
 static unsigned long monotonic_ms(void);
@@ -188,6 +189,22 @@ static void title_for(Shell *s,Window w,char *title,size_t size,char *app,size_t
 }
 static int read_number(const char *path,int fallback){
     FILE *f=fopen(path,"r");int v=fallback;if(f){if(fscanf(f,"%d",&v)!=1)v=fallback;fclose(f);}return v;
+}
+static int touch_state(void){
+    const char *path=getenv("KAARNE_TOUCH_POWER_STATE"),*provider=getenv("KAARNE_PLATFORM");
+    if(!path||!*path||!provider||!*provider)return -1;
+    int state=read_number(path,-1);return state==0||state==1?state:-1;
+}
+static void request_touch(Shell *s){
+    int state=touch_state();
+    if(state<0||session_suspending)return;
+    /* A locked session may restore its disabled touchscreen, but may not
+       use this gesture to disable authentication or send synthetic input. */
+    if(state==1){
+        if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
+        XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
+    }
+    touch_pending=!touch_pending;
 }
 /* The override is read-only and supports isolated integration tests. */
 static const char *sysfs_root(void){
@@ -700,7 +717,7 @@ static bool show_sleep_cover(Shell *s){
     kv_sleep_symbol(s->d,sleep_cover);XSync(s->d,False);return true;
 }
 static bool valid_power_key_action(const char *a){
-    return !strcmp(a,"lock")||!strcmp(a,"light")||!strcmp(a,"sleep")||!strcmp(a,"poweroff")||!strcmp(a,"none");
+    return !strcmp(a,"lock")||!strcmp(a,"light")||!strcmp(a,"sleep")||!strcmp(a,"poweroff")||!strcmp(a,"none")||!strcmp(a,"touch-toggle");
 }
 static int read_power_key(Shell *s){
     strcpy(power_key_single,"lock");strcpy(power_key_double,"light");
@@ -737,7 +754,7 @@ static void lifecycle(Shell *s,const XClientMessageEvent *e){
     long op=e->data.l[0];bool ok=true;
     if(op==1){idle_blank_close(s);}
     else if(op==2||op==3){
-        session_suspending=true;ka_buttons_cancel(&physical_keys);power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
+        session_suspending=true;touch_pending=false;ka_buttons_cancel(&physical_keys);power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
         s->idle_sleep.pending=s->idle_dim.pending=s->idle_blank.pending=s->idle_off.pending=false;
         if(op==3)ok=show_sleep_cover(s);
     }else if(op==4){
@@ -1052,9 +1069,20 @@ static void appearance(Shell *s){
         row(s,(KuRect){24,y+88,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
 }
 static void status_label_settings(Shell *s){
-    int y=heading(s,_("Status labels"),1);
-    check(s,(KuRect){24,y,s->w-48,64},_("Show battery label"),s->battery_label_visible,TOGGLE,250);
-    check(s,(KuRect){24,y+72,s->w-48,64},_("Show Wi-Fi signal label"),s->wifi_label_visible,TOGGLE,251);
+    int y=heading(s,_("Status bar"),1);
+    const char *labels[]={_("Clock"),_("Date"),_("Frontlight"),_("Wi-Fi"),_("Battery"),_("Show battery label"),_("Show Wi-Fi signal label")};
+    int on[]={s->status_mask&STATUS_CLOCK,s->status_mask&STATUS_DATE,s->status_mask&STATUS_LIGHT,s->status_mask&STATUS_WIFI,s->status_mask&STATUS_BATTERY,s->battery_label_visible,s->wifi_label_visible};
+    int actions[]={260,261,262,263,264,250,251};
+    int cols=s->w>=800?2:1,w=(s->w-48-(cols-1)*8)/cols;
+    int per=max(1,(s->body_h-y)/72)*cols;
+    if(per<7)per=max(1,(s->body_h-y-72)/72)*cols;
+    int pages=(7+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=0;i<per&&i+s->app_page*per<7;i++){
+        int n=i+s->app_page*per;
+        bool enabled=n==5?(s->status_mask&STATUS_BATTERY)!=0:n==6?(s->status_mask&STATUS_WIFI)!=0:true;
+        check_enabled(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*72,w,64},labels[n],on[n],TOGGLE,actions[n],enabled);
+    }
+    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 }
 static void tabs_settings(Shell *s){
     int y=heading(s,_("Application tabs"),1);
@@ -1076,7 +1104,7 @@ static void panel_settings(Shell *s){
     check(s,(KuRect){24,y,s->w-48,64},_("Show navigation panel"),s->panel_visible,TOGGLE,CFG_PANEL);y+=72;
     int half=(s->w-56)/2;
     row(s,(KuRect){24,y,half,64},_("Application tabs"),NULL,GO,TABS_SETTINGS);
-    row(s,(KuRect){32+half,y,half,64},_("Status labels"),NULL,GO,STATUS_LABEL_SETTINGS);y+=72;
+    row(s,(KuRect){32+half,y,half,64},_("Status bar"),NULL,GO,STATUS_LABEL_SETTINGS);y+=72;
     const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
     int edge_w=(s->w-72)/4;
     for(int i=0;i<4;i++)button(s,(KuRect){24+i*(edge_w+8),y,edge_w,64},edges[i],s->panel_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,200+i);
@@ -1291,18 +1319,19 @@ static void modal_close(Shell *s){
 }
 static Target panel_targets[16],overlay_targets[32];
 static int npanel,noverlay;
+static bool status_battery(Shell *s){return (s->status_mask&STATUS_BATTERY)&&s->battery>=0;}
 static void draw_battery(Shell *s){
-    if(panel_mode||fullscreen_active)return;
+    if(panel_mode||fullscreen_active||!status_battery(s))return;
     ku_target(&s->ui,s->top);
     int x=max(0,root_w-98);
     ku_clear(&s->ui,(KuRect){x,0,74,62});
     char label[16];battery_label(s->battery_state,label);
-    ku_battery(&s->ui,x,0,s->battery,s->battery_state.status==BAT_CHARGING,
+    ku_battery(&s->ui,x,s->battery_label_visible?0:12,s->battery,s->battery_state.status==BAT_CHARGING,
                s->battery_state.status==BAT_FULL,s->battery_label_visible?label:"");
 }
 static void battery_changed(Shell *s){
     if(!sample_battery(s))return;
-    draw_battery(s);
+    draw_panels(s,1,0);
     XFlush(s->d);
     if(!modal&&s->visible&&(s->view==STATUS||(s->view==HOME&&(s->widget_mask&4)))){
         s->dirty=1;s->damage=(KuRect){0};
@@ -1316,19 +1345,33 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     ku_target(&s->ui,s->top);ku_clear(&s->ui,(KuRect){0,0,root_w,64});
     time_t now=time(NULL);struct tm tm;char clock[64],date[128];
     localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);strftime(date,sizeof date,"%a, %e %b",&tm);
-    text(s,(KuRect){24,0,100,64},KU_BODY,KU_INK,clock);
-    text(s,(KuRect){136,0,max(0,root_w-328),64},KU_SECONDARY,KU_MUTED,date);
-    if(s->wifi_enabled!=0&&(s->wifi>=0||s->wifi_enabled>0||s->wifi_monitor)){
+    int right=root_w-24,left=24;
+    if(status_battery(s)){draw_battery(s);right-=82;}
+    bool wifi=(s->status_mask&STATUS_WIFI)&&s->wifi_enabled!=0&&(s->wifi>=0||s->wifi_enabled>0||s->wifi_monitor);
+    if(wifi){
         int bars=s->wifi_dbm>=-55?4:s->wifi_dbm>=-67?3:s->wifi_dbm>=-80?2:1;
         if(!s->wifi_dbm)bars=0;
         int state=s->wifi_monitor?3:s->wifi==1?(s->wifi_connectivity==2?2:0):1;
-        ku_wifi_status(&s->ui,(KuRect){root_w-174,0,64,40},bars,state);
-        if(s->wifi_label_visible&&s->wifi==1&&s->wifi_dbm&&!s->wifi_monitor){
-            char signal[24];snprintf(signal,sizeof signal,"%d dBm",s->wifi_dbm);
-            ku_text(&s->ui,(KuRect){root_w-190,38,96,24},KU_META,KU_ACTION,signal,true);
-        }
+        bool label=s->wifi_label_visible&&s->wifi==1&&s->wifi_dbm&&!s->wifi_monitor;
+        int width=label?max(64,ku_text_width(&s->ui,KU_META,"-100 dBm")+8):64;
+        right-=width;
+        ku_wifi_status(&s->ui,(KuRect){right,label?0:11,width,40},bars,state);
+        if(label){char signal[24];snprintf(signal,sizeof signal,"%d dBm",s->wifi_dbm);
+            ku_text(&s->ui,(KuRect){right,38,width,24},KU_META,KU_ACTION,signal,true);}
+        right-=8;
     }
-    draw_battery(s);
+    if((s->status_mask&STATUS_LIGHT)&&s->light>=0){
+        right-=56;
+        ku_light_status(&s->ui,(KuRect){right,0,56,62},s->light_enabled>=0?s->light_enabled!=0:s->light>0,KU_ACTION);
+        right-=8;
+    }
+    if(s->status_mask&STATUS_CLOCK){
+        int width=ku_text_width(&s->ui,KU_BODY,clock)+8;
+        text(s,(KuRect){left,0,max(0,min(width,right-left)),62},KU_BODY,KU_INK,clock);left+=width+8;
+    }
+    if(s->status_mask&STATUS_DATE)text(s,(KuRect){left,0,max(0,right-left),62},KU_SECONDARY,KU_MUTED,date);
+    if(!(s->status_mask&(STATUS_CLOCK|STATUS_DATE))&&right==root_w-24)
+        text(s,(KuRect){24,0,root_w-48,62},KU_SECONDARY,KU_MUTED,_("Quick settings"));
     ku_surface(&s->ui,(KuRect){0,62,root_w,2},0,KU_LINE,KU_LINE,0);
     }
     if(redraw_bottom&&s->panel_visible){
@@ -1511,7 +1554,7 @@ static void show_quick(Shell *s){
     s->quick=!s->quick;
     if(s->quick){
         s->message[0]=0;s->input.focus=0;
-        sample(s);draw_battery(s);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
+        sample(s);draw_panels(s,1,0);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
     }else {XUnmapWindow(s->d,overlay);s->message[0]=0;s->input.focus=0;Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
     ku_cancel(&s->input);
 }
@@ -1559,8 +1602,8 @@ static void go(Shell *s,int view){
         if(view<=WINDOWS)history_count=0;else if(history_count<16)history[history_count++]=s->view;
     }
     keyboard=0;s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
-    if(view==HOME||view==STATUS){sample(s);draw_battery(s);sample_resources();}
-    if(view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS){sample(s);draw_battery(s);}
+    if(view==HOME||view==STATUS){sample(s);draw_panels(s,1,0);sample_resources();}
+    if(view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS){sample(s);draw_panels(s,1,0);}
     if(view==NETWORK_SETTINGS){s->tether_state=-1;tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}
     else{tether_refresh=false;tether_retry_at=0;tether_retry_until=0;}
     if(view==APPS&&s->watch<0)s->need_catalog=1;
@@ -1648,8 +1691,9 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         else if(arg>=220&&arg<=223){s->tabs_position=arg-220;tab_offset=0;geometry(s);}
         else if(arg>=230&&arg<=232){s->tabs_height=64+(arg-230)*16;geometry(s);}
         else if(arg==240||arg==241)s->tabs_hold=clamp(s->tabs_hold+(arg==240?-100:100),300,2000);
-        else if(arg==250){s->battery_label_visible=!s->battery_label_visible;draw_battery(s);}
+        else if(arg==250){s->battery_label_visible=!s->battery_label_visible;draw_panels(s,1,0);}
         else if(arg==251){s->wifi_label_visible=!s->wifi_label_visible;draw_panels(s,1,0);}
+        else if(arg>=260&&arg<=264){s->status_mask^=1<<(arg-260);draw_panels(s,1,0);}
         draw_tabs(s);
         config_save(s);break;
     case GRID:if(arg<0)dropdown=!dropdown;else{int c[]={3,4,5,4},rr[]={4,5,6,3};if(arg<4){s->columns=c[arg];s->rows=rr[arg];s->page=0;config_save(s);}dropdown=0;}break;
@@ -1766,7 +1810,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
     case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
-    case RESCAN:sample(s);draw_battery(s);sample_resources();s->need_catalog=1;break;
+    case RESCAN:sample(s);draw_panels(s,1,0);sample_resources();s->need_catalog=1;break;
     case EXIT_SHELL:s->running=0;break;
     default:break;
     }
@@ -1874,6 +1918,7 @@ static Window create_window(Shell *s,int override,int w,int h){
 static void physical_action(void *ctx,const char *a){
     Shell *s=ctx;
     if(session_suspending||s->blank.window||!strcmp(a,"none"))return;
+    if(!strcmp(a,"touch-toggle")){request_touch(s);return;}
     if(s->job.kind==10)job_cancel(s);
     /* A foreign keyboard grab (including a locker) must not be bypassed. */
     if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
@@ -2075,6 +2120,7 @@ int main(int argc,char **argv){
             power_key_deadline=0;strcpy(power_key_pending,power_key_single);
         }
         if(*power_key_pending){
+            if(!strcmp(power_key_pending,"touch-toggle"))request_touch(s);
             if(s->job.kind==10)job_cancel(s);
             /* Do not defer a power gesture until a long-running action ends. */
             if(!session_suspending&&s->job.fd<0){
@@ -2086,6 +2132,10 @@ int main(int argc,char **argv){
                 }
             }
             power_key_pending[0]=0;
+        }
+        if(touch_pending&&!session_suspending){
+            if(s->job.kind==2||s->job.kind==10)job_cancel(s);
+            if(s->job.fd<0){touch_pending=false;if(touch_state()>=0)platform(s,"touch-toggle",NULL);}
         }
         if(!session_suspending&&s->job.fd<0){
             const char *helper=getenv("KAARNE_PLATFORM");

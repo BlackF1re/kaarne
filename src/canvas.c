@@ -356,11 +356,14 @@ void ku_wifi_status(KuCanvas *c,KuRect r,int bars,int state){
         glyph_mask(c,r,GLYPH_wifi3,bars>=4?KU_ACTION:KU_LINE);
     }
 }
+void ku_light_status(KuCanvas *c,KuRect r,bool on,KuColor ink){
+    if(on)glyph_mask(c,r,GLYPH_bulb_on,ink);
+    else glyph_mask(c,r,GLYPH_bulb,ink);
+}
 void ku_round_control(KuCanvas *c,KuRect r,int kind,unsigned flags){
     int side=min(r.w,r.h);r=(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side};
     ku_surface(c,r,side/2,KU_SURFACE,(flags&KU_FOCUSED)?KU_INK:KU_SURFACE,(flags&KU_FOCUSED)?3:0);
     KuColor ink=flags&KU_UNAVAILABLE?KU_DISABLED:KU_ACTION;
     if(kind==0)glyph_mask(c,r,GLYPH_power,ink);
-    else if(kind==1)glyph_mask(c,r,GLYPH_bulb,ink);
-    else glyph_mask(c,r,GLYPH_bulb_on,ink);
+    else ku_light_status(c,r,kind==2,ink);
 }
