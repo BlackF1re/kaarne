@@ -82,6 +82,7 @@ static Window last_active, watched_active;
 static int fullscreen_active;
 static int custom_platform;
 static bool tether_refresh;
+static unsigned long connectivity_due;
 static unsigned long tether_retry_at,tether_retry_until;
 static char menu_id[4097],shortcut_id[128];
 static Slot *snapshot;
@@ -255,7 +256,7 @@ static void sample(Shell *s){
         if(e->d_name[0]=='.')continue;
         char path[2048],type[32];snprintf(path,sizeof path,"%s/%s/type",base,e->d_name);
         FILE *f=fopen(path,"r");if(!f)continue;int iswifi=fgets(type,sizeof type,f)&&!strncmp(type,"wlan",4);fclose(f);
-        if(iswifi){snprintf(path,sizeof path,"%s/%s/soft",base,e->d_name);int soft=read_number(path,-1);if(soft>=0)s->wifi_enabled=!soft;break;}
+        if(iswifi){snprintf(path,sizeof path,"%s/%s/soft",base,e->d_name);int soft=read_number(path,-1);if(soft>=0){snprintf(path,sizeof path,"%s/%s/hard",base,e->d_name);s->wifi_enabled=!soft&&read_number(path,0)==0;}break;}
     }closedir(rf);}
     sample_battery(s);
     sample_backlight(s);
@@ -1311,7 +1312,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     if(s->wifi_enabled!=0&&(s->wifi>=0||s->wifi_enabled>0||s->wifi_monitor)){
         int bars=s->wifi_dbm>=-55?4:s->wifi_dbm>=-67?3:s->wifi_dbm>=-80?2:1;
         if(!s->wifi_dbm)bars=0;
-        int state=s->wifi_monitor?3:s->wifi==1?0:1;
+        int state=s->wifi_monitor?3:s->wifi==1?(s->wifi_connectivity==2?2:0):1;
         ku_wifi_status(&s->ui,(KuRect){root_w-174,0,64,40},bars,state);
         if(s->wifi_label_visible&&s->wifi==1&&s->wifi_dbm&&!s->wifi_monitor){
             char signal[24];snprintf(signal,sizeof signal,"%d dBm",s->wifi_dbm);
@@ -2066,6 +2067,13 @@ int main(int argc,char **argv){
             }
         }
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
+        if(!panel_mode&&!fullscreen_active&&!session_suspending&&s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&
+           s->job.fd<0&&!s->quick&&!modal&&monotonic_ms()>=connectivity_due){
+            connectivity_due=monotonic_ms()+60000;
+            const char *provider=getenv("KAARNE_CONNECTIVITY_COMMAND");
+            if(provider&&*provider)connectivity_command(s,provider,1);
+            else if(access("/usr/bin/nmcli",X_OK)==0)connectivity_command(s,"/usr/bin/nmcli",0);
+        }
         bool wants_modal=s->confirm||*s->message;
         if(modal&&!wants_modal)modal_close(s);
         if(modal){if(s->dirty)modal_draw(s);}
@@ -2109,7 +2117,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;job_read(s);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==NETWORK_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==NETWORK_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+            int kind=s->job.kind;job_read(s);if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==NETWORK_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==NETWORK_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
         }
         job_timeout(s);
         if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}
@@ -2118,7 +2126,7 @@ int main(int argc,char **argv){
             battery_changed(s);battery_last=monotonic_ms();
         }
         int minute=(int)(time(NULL)/60);
-        if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
+        if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);if(s->wifi!=1)s->wifi_connectivity=0;draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
     }
     ka_idle_destroy(s->d,&s->idle_sleep);ka_idle_destroy(s->d,&s->idle_dim);
     ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);

@@ -103,3 +103,7 @@ The standalone source revision is pinned by the image builder for reproducibilit
 Touch authentication remains explicitly enabled by the user or qualified image
 policy. An automated Xvfb test is not a substitute for physical lock, wake and
 input-grab qualification.
+
+### Reader UX preferences
+
+Panels → Application tabs and Status labels configure optional tabs, edge, thickness, hold-to-close and battery/Wi-Fi metadata. Configuration keys `tabs`, `tabs_position` (0 bottom, 1 top, 2 left, 3 right), `tabs_height`, `tabs_hold`, `battery_label`, `wifi_label`. `position` accepts the same four edges. Physical bindings additionally accept `desktop-home` and `applications`, independent of the foreground client. Wi-Fi signal is shown only for a known dBm value; monitor mode is indicated when the Linux interface type reports radiotap. Internet connectivity is cached from NetworkManager's `nmcli networking connectivity` (no active check), or an optional executable `KAARNE_CONNECTIVITY_COMMAND` returning full, portal, limited, none or unknown. Without a reliable provider the shell does not infer Internet reachability from association. iwd alone does not report captive portal status. No new service or active external network probe is installed.

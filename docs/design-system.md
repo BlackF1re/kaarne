@@ -49,3 +49,7 @@ Themes: light, dark and monochrome. Light is the default.
 ### Status battery and modal backdrop
 
 The status battery is 74 × 62 px including its centered metadata label. It uses an elongated rounded outline, proportional fill with a grayscale fractional-pixel edge, and a rounded lightning silhouette during Charging. Full is shown only when the battery reports Full, using the same font and placement; no animation. Modal dialogs keep their original solid panel and use a frozen, 16-gray, white-dimmed 3 × 3 fixed-point Gaussian backdrop, including the status and navigation bars. Only the modal accepts input. The backdrop is calculated once per open or geometry change, then released on close. No compositor or persistent framebuffer is required.
+
+### Reader controls and edge docks
+
+The battery uses Action gray, with an optional metadata label. The Wi-Fi indicator uses the supplied 40-pixel silhouettes with Action and Line tokens for filled and empty arcs, and optional dBm metadata when the driver reports it. The power and light buttons are 64-pixel circular targets with traced 40-pixel masks from the supplied references. The navigation dock and optional running-window tabs can be placed on any edge; the selected tab has no line on the application-facing side. Horizontal tab widths use measured title text and overflow cycles through the window list. Hold duration is configurable. Vertical tabs currently use compact elided labels. No compositor or extra resident service.

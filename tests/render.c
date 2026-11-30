@@ -46,10 +46,17 @@ int main(void){
     ku_status(&c,(KuRect){24,584,300,96},KU_STALE,"Battery","Updated 09:41");
     ku_row(&c,(KuRect){336,584,300,80},"Settings","System",0);
     ku_battery(&c,24,650,50,false,false,"50%");
-    assert(pixel(d,p,36,674)==c.colors[KU_INK].pixel);
+    assert(pixel(d,p,36,674)==c.colors[KU_ACTION].pixel);
     assert(pixel(d,p,78,674)==c.colors[KU_PAPER].pixel);
     ku_battery(&c,104,650,87,true,false,"87%");
     ku_battery(&c,184,650,100,false,true,"FULL");
+    ku_wifi_status(&c,(KuRect){264,650,64,40},2,0);
+    ku_wifi_status(&c,(KuRect){328,650,64,40},4,2);
+    ku_wifi_status(&c,(KuRect){392,650,64,40},0,1);
+    ku_wifi_status(&c,(KuRect){456,650,64,40},0,3);
+    ku_round_control(&c,(KuRect){520,640,64,64},0,0);
+    ku_round_control(&c,(KuRect){584,640,64,64},1,0);
+    ku_round_control(&c,(KuRect){648,640,64,64},2,0);
     ku_dialog(&c,(KuRect){24,704,612,240},"Confirm","Save changes?");
     ku_button(&c,(KuRect){48,856,260,64},"Cancel",KU_SECONDARY_BUTTON,0);
     ku_button(&c,(KuRect){332,856,280,64},"Save",KU_PRIMARY,0);

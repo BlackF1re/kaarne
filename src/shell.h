@@ -39,7 +39,7 @@ typedef struct {
     KaBlank blank;
     bool idle_dim_active,idle_restore_pending;
     Battery battery_state;
-    int battery,light,light_enabled,light_level,wifi,wifi_enabled,wifi_dbm,wifi_monitor;
+    int battery,light,light_enabled,light_level,wifi,wifi_enabled,wifi_dbm,wifi_monitor,wifi_connectivity;
     int tether_state; /* -1 unknown, 0 off, 1 on, 2 pending */
     bool light_can_toggle,light_can_set;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;
@@ -67,6 +67,7 @@ void slots_reconcile(Shell *);
 int launch_app(Shell *,int);
 int run_command(Shell *,const char *,const char *,const char *);
 int tether_command(Shell *,const char *,const char *);
+int connectivity_command(Shell *,const char *,int);
 int idle_light_command(Shell *,const char *,bool,const char *);
 int request_details(Shell *,int);
 int save_shortcut(Shell *,const char *);

@@ -124,12 +124,17 @@ int tether_command(Shell *s,const char *file,const char *op){
     if(!file||!*file)return 0;
     char *args[]={(char *)file,(char *)op,NULL};return start(s,7,args);
 }
+int connectivity_command(Shell *s,const char *file,int custom){
+    char *args[]={(char *)file,custom?NULL:"networking",custom?NULL:"connectivity",NULL};
+    if(!start(s,10,args))return 0;
+    s->job.deadline=now_ms()+2000;return 1;
+}
 int job_wait_ms(Shell *s){
     if(s->job.fd<0)return -1;
     uint64_t now=now_ms();return now>=s->job.deadline?0:(int)(s->job.deadline-now);
 }
 void job_timeout(Shell *s){
-    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==5||kind==6)s->form_ready=1;if(kind==7)s->tether_state=-1;if(kind==8)s->idle_restore_pending=true;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
+    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==10){s->wifi_connectivity=0;return;}if(kind==5||kind==6)s->form_ready=1;if(kind==7)s->tether_state=-1;if(kind==8)s->idle_restore_pending=true;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
 }
 int request_details(Shell *s,int i){
     if(i<0||i>=s->app_count)return 0;
@@ -209,6 +214,14 @@ void job_read(Shell *s){
         if(n==5){snprintf(s->form_name,sizeof s->form_name,"%s",fields[0]);snprintf(s->form_exec,sizeof s->form_exec,"%s",fields[1]);snprintf(s->form_path,sizeof s->form_path,"%s",fields[2]);snprintf(s->form_icon,sizeof s->form_icon,"%s",fields[3]);s->form_terminal=atoi(fields[4])!=0;s->form_ready=1;}
     }else if(ok&&j->kind==6){s->need_catalog=1;s->form_ready=2;}
     else if(!ok&&(j->kind==5||j->kind==6)){s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Shortcut operation failed"));}
+    else if(j->kind==10){
+        s->wifi_connectivity=0;
+        if(ok&&j->data){
+            if(!strcmp(j->data,"full\n"))s->wifi_connectivity=1;
+            else if(!strcmp(j->data,"portal\n")||!strcmp(j->data,"limited\n")||!strcmp(j->data,"none\n"))s->wifi_connectivity=2;
+        }
+        job_cancel(s);return;
+    }
     else if(j->kind==7){
         s->tether_state=-1;
         if(ok&&j->data){

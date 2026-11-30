@@ -12,5 +12,12 @@ int main(void){
     strcpy(b.action[3][2],"keyboard");ka_buttons_edge(&b,3,1,2000,emit,NULL);ka_buttons_edge(&b,3,0,2010,emit,NULL);
     ka_buttons_edge(&b,3,1,2100,emit,NULL);ka_buttons_edge(&b,3,0,2110,emit,NULL);assert(n==3&&!strcmp(last,"keyboard"));
     ka_buttons_edge(&b,3,1,3000,emit,NULL);ka_buttons_cancel(&b);ka_buttons_tick(&b,5000,emit,NULL);assert(n==3);
+    assert(ka_button_valid("desktop-home")&&ka_button_valid("applications"));
+    strcpy(b.action[2][0],"desktop-home");
+    ka_buttons_edge(&b,2,1,6000,emit,NULL);ka_buttons_edge(&b,2,0,6100,emit,NULL);
+    assert(n==4&&!strcmp(last,"desktop-home"));
+    strcpy(b.action[3][0],"applications");strcpy(b.action[3][2],"light-toggle");
+    ka_buttons_edge(&b,3,1,7000,emit,NULL);ka_buttons_edge(&b,3,0,7100,emit,NULL);
+    ka_buttons_tick(&b,7450,emit,NULL);assert(n==5&&!strcmp(last,"applications"));
     puts("Physical button gestures: OK");
 }
