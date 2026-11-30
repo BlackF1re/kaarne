@@ -1,9 +1,16 @@
 #!/bin/sh
 set -eu
 export LC_ALL=C
-case "$1" in
+# Check the actual system sleep policy before invoking systemctl. The final
+# operation still checks inhibitors; a capability query is not authorization.
+can_suspend() {
+    if ! command -v busctl >/dev/null 2>&1; then return 0; fi
+    answer=$(busctl --system --timeout=2 call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanSuspend 2>/dev/null) || return 1
+    case "$answer" in 's "yes"'|'s "challenge"') return 0 ;; *) return 1 ;; esac
+}
+case "${1:-}" in
     reboot|poweroff) exec systemctl "$1" ;;
-    suspend|suspend-idle) exec systemctl --check-inhibitors=yes suspend ;;
+    suspend|suspend-idle) [ "$#" -eq 1 ] && can_suspend || exit 1; exec systemctl --check-inhibitors=yes suspend ;;
     frontlight) exec brightnessctl -c backlight set "$2%" ;;
     light-level|light-on|light-off)
         # The same device must supply power and brightness. Do not use LEDs.

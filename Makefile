@@ -74,6 +74,7 @@ $(BUILD)/test-buttons: tests/buttons.c src/buttons.h | $(BUILD)
 test-binaries: $(BUILD)/test-buttons $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
 
 check: all test-binaries
+	sh tests/platform.sh
 	$(BUILD)/test-battery
 	$(BUILD)/test-buttons
 	$(BUILD)/test-visual
