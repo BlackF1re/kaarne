@@ -113,7 +113,9 @@ void ku_pagination(KuCanvas *c,KuRect r,int index,int count,unsigned f){
     ku_text(c,(KuRect){r.x+KU_MIN_TARGET,r.y,r.w-2*KU_MIN_TARGET,r.h},KU_BODY,fg(f),text,true);
 }
 void ku_status(KuCanvas *c,KuRect r,KuStatus state,const char *title,const char *detail){
-    static const char *const states[]={"Unknown","Pending","Confirmed","Stale","Failed","Unavailable"};
+    #define N_(s) s
+    static const char *const states[]={N_("Unknown"),N_("Pending"),N_("Confirmed"),N_("Stale"),N_("Failed"),N_("Unavailable")};
+#undef N_
     const char *label=(unsigned)state<sizeof states/sizeof states[0]?states[state]:states[0];
     int h=r.h/3;
     ku_text(c,(KuRect){r.x+16,r.y+2,r.w-32,h},KU_META,KU_MUTED,dgettext("kaarne",label),false);

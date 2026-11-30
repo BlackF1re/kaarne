@@ -50,6 +50,33 @@ with tempfile.TemporaryDirectory() as tmp:
     for i in range(3):
         image = pixels[i*2305+1:(i+1)*2305]
         assert min(image) == 0 and max(image) == 15
+    # Inheritance and locale keys must work independently of the default theme.
+    child = user / "icons" / "child"
+    child.mkdir()
+    (child / "index.theme").write_text("[Icon Theme]\nName=Child\nDirectories=\nInherits=hicolor\n")
+    inherited = subprocess.check_output([helper, "icons", "sample.desktop"], env=dict(env, KAARNE_ICON_THEME="child"))
+    assert inherited == pixels[:2305]
+    localized = subprocess.check_output([helper, "catalog"], env=dict(env, LANGUAGE="ru", LC_ALL="C.UTF-8"), text=True)
+    assert "sample.desktop\tПример\t" in localized, localized
     subprocess.run([helper, "launch", "sample.desktop"], env=env, check=True)
     assert subprocess.run([helper, "launch", "missing.desktop"], env=env).returncode != 0
-print("XDG discovery, override, visibility, themed icons and launch: OK")
+    # Verify user-created entries and autostart precedence without a desktop.
+    subprocess.run([helper, "shortcut", "kaarne-custom-test.desktop", "Custom", "/bin/true", "", "sample", "false"], env=env, check=True)
+    assert (user / "applications/kaarne-custom-test.desktop").exists()
+    assert subprocess.check_output([helper, "details", "kaarne-custom-test.desktop"], env=env, text=True).startswith("Custom\t/bin/true\t")
+    user_config, system_config = root / "config", root / "etc"
+    for p in (user_config, system_config):
+        (p / "autostart").mkdir(parents=True)
+    marker = root / "started"
+    blocked = root / "blocked"
+    (system_config / "autostart/run.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=Start\nExec=/usr/bin/touch {marker}\nOnlyShowIn=Kaarne;\n")
+    (system_config / "autostart/skip.desktop").write_text(f"[Desktop Entry]\nType=Application\nName=Skip\nExec=/usr/bin/touch {blocked}\n")
+    (user_config / "autostart/skip.desktop").write_text("[Desktop Entry]\nType=Application\nName=Skip\nHidden=true\nExec=/bin/true\n")
+    subprocess.run([helper, "autostart"], env=dict(env, XDG_CONFIG_HOME=str(user_config), XDG_CONFIG_DIRS=str(system_config)), check=True)
+    import time
+    for _ in range(100):
+        if marker.exists():
+            break
+        time.sleep(.02)
+    assert marker.exists() and not blocked.exists()
+print("XDG discovery, localization, icon inheritance, shortcut and autostart: OK")

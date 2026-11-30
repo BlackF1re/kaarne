@@ -23,4 +23,4 @@ The catalog updates on filesystem events. Configuration uses atomic replacement 
 | Page preparation p95 | ≤50 ms |
 | Idle CPU | Event-driven, near zero |
 
-Measure PSS, helper peak PSS, X11 resources, CPU and physical update latency independently. CI logs native startup and idle metrics.
+Measure PSS, helper peak PSS, X11 resources, CPU and physical update latency independently. CI enforces a 6 MiB resident shell PSS budget and a 1% CPU limit over 65 seconds with 1000 catalog entries. ARM builds execute input and render tests under QEMU.

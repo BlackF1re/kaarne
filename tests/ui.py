@@ -1,0 +1,99 @@
+import os
+import pathlib
+import subprocess
+import tempfile
+import time
+
+PREVIEWS = pathlib.Path("build/previews").resolve()
+PREVIEWS.mkdir(parents=True, exist_ok=True)
+
+def check_ui(size, display, language):
+    with tempfile.TemporaryDirectory() as tmp:
+        root = pathlib.Path(tmp)
+        apps = root / "data/applications"
+        apps.mkdir(parents=True)
+        for name in ("Reader", "Terminal", "Files", "Notes", "Settings", "Calculator"):
+            (apps / (name.lower() + ".desktop")).write_text(
+                "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=/bin/true\nCategories=Utility;\n")
+        env = dict(os.environ, DISPLAY=display, XDG_DATA_HOME=str(root / "data"),
+                   XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
+                   LC_ALL=language)
+        def run(*args):
+            return subprocess.check_output(args, env=env, text=True, stderr=subprocess.DEVNULL).strip()
+        def wait(predicate, label):
+            for _ in range(100):
+                try:
+                    if predicate():
+                        return
+                except subprocess.CalledProcessError:
+                    pass
+                time.sleep(.05)
+            raise AssertionError(label)
+        def capture(name):
+            time.sleep(.15)
+            subprocess.run(["import", "-window", "root", str(PREVIEWS / (size + "-" + name + ".png"))],
+                           env=env, check=True, timeout=15)
+        def visible(name):
+            return bool(run("xdotool", "search", "--onlyvisible", "--name", "^" + name + "$"))
+        def active(wid):
+            return run("xdotool", "getactivewindow") == wid
+        def key(k):
+            run("xdotool", "key", "--clearmodifiers", k)
+            time.sleep(.2)
+        x = subprocess.Popen(["Xvfb", display, "-screen", "0", size + "x16", "-nolisten", "tcp"])
+        children = [x]
+        try:
+            wait(lambda: run("xdpyinfo"), "Xvfb")
+            wm = subprocess.Popen(["openbox"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            children.append(wm)
+            wait(lambda: "window id" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "EWMH window manager")
+            shell = subprocess.Popen(["kaarne"], env=env)
+            children.append(shell)
+            wait(lambda: visible("Kaarne"), "Shell window")
+            wid = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne$").splitlines()[0]
+            wait(lambda: active(wid), "Shell focus")
+            config = root / "config/kaarne/desktop.conf"
+            wait(lambda: config.exists() and config.read_text().count("slot=") == 6, "Catalog ready")
+            time.sleep(.3)
+            capture("home")
+            key("Super+F1")
+            capture("applications")
+            key("Tab")
+            key("Return")
+            capture("search-keyboard")
+            key("Escape")
+            key("Menu")
+            capture("settings")
+            key("Super+F3")
+            wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open")
+            capture("quick-settings")
+            key("Escape")
+            wait(lambda: not subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$"], env=env, stdout=subprocess.DEVNULL).returncode == 0, "Quick settings closed")
+            terminal = subprocess.Popen(["xterm", "-title", "Kaarne Test Window"], env=env)
+            children.append(terminal)
+            wait(lambda: visible("Kaarne Test Window"), "External application")
+            app = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Test Window$").splitlines()[0]
+            run("xdotool", "windowactivate", "--sync", app)
+            wait(lambda: active(app), "Application focus")
+            run("wmctrl", "-ir", app, "-b", "add,fullscreen")
+            wait(lambda: "_NET_WM_STATE_FULLSCREEN" in run("xprop", "-id", app, "_NET_WM_STATE"), "Fullscreen property")
+            wait(lambda: "IsUnMapped" in run("xwininfo", "-name", "Kaarne Navigation"), "Fullscreen navigation hidden")
+            capture("fullscreen")
+            key("Super+F2")
+            wait(lambda: active(wid), "Global window switcher")
+            wait(lambda: "IsViewable" in run("xwininfo", "-name", "Kaarne Navigation"), "Navigation restored")
+            capture("windows")
+            assert shell.poll() is None
+            print("EWMH, fullscreen, quick settings and screenshots:", size, language)
+        finally:
+            for p in reversed(children):
+                if p.poll() is None:
+                    p.terminate()
+                    try:
+                        p.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        p.kill()
+                        p.wait()
+
+check_ui("758x1024", ":92", "C.UTF-8")
+check_ui("1024x758", ":93", "ru_RU.UTF-8")

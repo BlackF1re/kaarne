@@ -16,8 +16,9 @@ An ultra-lightweight, full-featured Linux desktop environment bringing a modern 
 - Native X11 shell with a paged workspace, application catalog and window switching.
 - XDG desktop entries, localized metadata, themed icons and standard application launching.
 - Rounded grayscale controls, visible focus, static feedback and discrete navigation.
-- Configurable grid, navigation panel, widgets and light, dark and monochrome themes.
-- GNU gettext localization and XIM input.
+- Configurable pages, folders, custom shortcuts, navigation panel, widgets and themes.
+- GNU gettext localization, XIM input and an on-screen keyboard.
+- XDG autostart, EWMH window navigation and fullscreen panels.
 - Event-driven catalog updates and bounded icon cache.
 
 ## Install

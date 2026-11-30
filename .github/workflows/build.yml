@@ -33,15 +33,17 @@ jobs:
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 200M
       CCACHE_COMPILERCHECK: content
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: 'true'
     steps:
       - uses: actions/checkout@v4
       - name: Compiler cache
         uses: actions/cache@v4
         with:
           path: .ccache
-          key: trixie-ccache-v2-${{ matrix.arch }}-${{ hashFiles('src/**', 'include/**', 'Makefile', 'tests/**') }}
+          key: trixie-ccache-v3-${{ matrix.arch }}-${{ hashFiles('src/**', 'include/**', 'Makefile', 'tests/**') }}
           restore-keys: |
-            trixie-ccache-v2-${{ matrix.arch }}-
+            trixie-ccache-v3-${{ matrix.arch }}-
       - name: Dependencies
         shell: bash
         run: |
@@ -52,7 +54,8 @@ jobs:
           apt-get install -y --no-install-recommends make pkg-config ccache gettext binutils '${{ matrix.compiler }}' \
             "libx11-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
           if [ "$arch" != amd64 ]; then apt-get install -y "binutils-${{ matrix.triplet }}"; fi
-          if [ "$arch" = amd64 ]; then apt-get install -y python3 xvfb xauth xdotool x11-utils fonts-dejavu-core locales librsvg2-common; fi
+          if [ "$arch" = amd64 ]; then apt-get install -y python3 xvfb xauth xdotool x11-utils fonts-dejavu-core locales librsvg2-common openbox xterm wmctrl imagemagick; fi
+          if [ "$arch" = armhf ] || [ "$arch" = arm64 ]; then apt-get install -y --no-install-recommends qemu-user xvfb xauth fonts-dejavu-core; fi
       - name: Build
         shell: bash
         run: |
@@ -63,10 +66,21 @@ jobs:
           if [ "$arch" = i386 ]; then libdir=i386-linux-gnu; fi
           export PKG_CONFIG_LIBDIR="/usr/lib/$libdir/pkgconfig:/usr/share/pkgconfig"
           export CC="ccache $cc" AR='${{ matrix.ar }}'
+          ccache --zero-stats
           make -j"$(nproc)" all test-binaries
           ccache --show-stats
           size build/kaarne build/desktop
           sh scripts/package.sh "$arch" '${{ matrix.strip }}'
+      - name: ARM execution checks
+        if: matrix.arch == 'armhf' || matrix.arch == 'arm64'
+        shell: bash
+        run: |
+          set -eux
+          triplet='${{ matrix.triplet }}'
+          if [ '${{ matrix.arch }}' = armhf ]; then qemu=qemu-arm; else qemu=qemu-aarch64; fi
+          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-input
+          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/kaarne --version
+          xvfb-run -a -s '-screen 0 758x1024x16' "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-render
       - name: Native checks
         if: matrix.arch == 'amd64'
         shell: bash
@@ -75,7 +89,16 @@ jobs:
           make -j"$(nproc)" check
           apt-get install -y --no-install-recommends ./dist/*.deb
           kaarne --version
+          localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
           python3 tests/session.py
+          python3 tests/ui.py
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.arch == 'amd64'
+        with:
+          name: kaarne-ui-previews
+          path: build/previews/*.png
+          if-no-files-found: warn
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: kaarne-debian-${{ matrix.arch }}

@@ -661,6 +661,7 @@ static void power(Shell *s){
     if(lock_command()){row(s,(KuRect){24,y,s->w-48,80},_("Lock"),NULL,POWER_ACTION,1);y+=88;}
     row(s,(KuRect){24,y,s->w-48,80},_("Restart"),NULL,POWER_ACTION,2);
     row(s,(KuRect){24,y+88,s->w-48,80},_("Power off"),NULL,POWER_ACTION,3);
+    row(s,(KuRect){24,y+176,s->w-48,80},_("Log out"),NULL,POWER_ACTION,6);
 }
 static void body(Shell *s){
     ku_target(&s->ui,s->win);
@@ -683,7 +684,7 @@ static void body(Shell *s){
         KuRect r={x,y,w,240};s->target_count=0;
         ku_dialog(&s->ui,r,s->confirm?_("Confirm action"):_("Operation failed"),
             s->confirm==1?_("Restart the device?"):s->confirm==2?_("Power off the device?"):
-            s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->message);
+            s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->confirm==5?_("End the desktop session?"):s->message);
         button(s,(KuRect){x+24,y+152,(w-56)/2,64},_("Cancel"),KU_SECONDARY_BUTTON,DISMISS,0);
         button(s,(KuRect){x+32+(w-56)/2,y+152,(w-56)/2,64},s->confirm?_("Confirm"):_("Close"),KU_PRIMARY,s->confirm?CONFIRM:DISMISS,0);
     }
@@ -830,7 +831,7 @@ static void go(Shell *s,int view){
     if(editing&&view!=EDIT){cancel_edit(s);}
     if(view==EDIT&&!editing)begin_edit(s);
     if(view!=s->view){if(view<=WINDOWS)history_count=0;else if(history_count<16)history[history_count++]=s->view;}
-    keyboard=0;s->previous=s->view;s->view=view;s->app_page=0;s->input=(KuInput){0};dropdown=0;
+    keyboard=0;s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=0;s->input=(KuInput){0};dropdown=0;
     if(view==HOME||view==STATUS)sample(s);
     if(view==APPS&&s->watch<0)s->need_catalog=1;
     if(view==PAGES)selected_page=s->page;
@@ -889,7 +890,8 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
                 if(s->slots[i].state==4)s->slots[i]=(Slot){0};else if(s->slots[i].state==3){s->slots[i].state=0;s->slots[i].folder=0;}
             }
             free(s->folder_names[current_folder-1]);s->folder_names[current_folder-1]=NULL;slots_index(s);config_save(s);go(s,HOME);
-        }s->confirm=0;break;
+        }else if(s->confirm==5){s->running=0;}
+        s->confirm=0;break;
     case TOGGLE:
         if(arg==CFG_AUTO){s->auto_add=!s->auto_add;slots_reconcile(s);}
         else if(arg==CFG_LABELS)s->show_labels=!s->show_labels;
@@ -1042,8 +1044,8 @@ static void key(Shell *s,XKeyEvent *e){
         if(sym>XK_F3)return;if(sym==XK_F3)show_quick(s);else go(s,sym==XK_F1?APPS:WINDOWS);return;}
     if(sym==XK_Escape){
         if(s->quick)show_quick(s);
-        else if(keyboard){keyboard=0;s->dirty=1;}
         else if(s->confirm||*s->message)action(s,DISMISS,0,(KuRect){0},0);
+        else if(keyboard){keyboard=0;s->dirty=1;}
         else if(s->view!=HOME)action(s,BACK,0,(KuRect){0},0);
         return;
     }
@@ -1056,7 +1058,7 @@ static void key(Shell *s,XKeyEvent *e){
         s->damage=d;s->dirty=1;return;
     }
     Target *selected=NULL;for(int i=0;i<count;i++)if(t[i].id==s->input.focus)selected=&t[i];
-    if(!s->quick&&keyboard&&(s->view==APPS||s->view==FOLDER_PICK||s->view==SHORTCUT||s->view==RENAME)&&(!selected||selected->action==QUERY||selected->action==FORM_FIELD||sym!=XK_Return)){
+    if(!s->quick&&!s->confirm&&!*s->message&&keyboard&&(s->view==APPS||s->view==FOLDER_PICK||s->view==SHORTCUT||s->view==RENAME)&&(!selected||selected->action==QUERY||selected->action==FORM_FIELD||sym!=XK_Return)){
         KuEdit *edit=(s->view==APPS||s->view==FOLDER_PICK)?&s->edit:&s->form_edit;
         int changed=0;
         if(sym==XK_BackSpace)changed=ku_edit_backspace(edit);

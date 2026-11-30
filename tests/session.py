@@ -48,14 +48,15 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(2)
         before = cpu(shell.pid)
         samples = []
-        for _ in range(5):
+        for _ in range(65):
             time.sleep(1)
             samples.append(pss(shell.pid))
         ticks = cpu(shell.pid)-before
         hz = os.sysconf("SC_CLK_TCK")
         print(f"Resident shell PSS median: {statistics.median(samples):.0f} KiB; peak: {max(samples)} KiB")
-        print(f"Idle CPU over 5 s: {100*ticks/hz/5:.3f}% ({ticks} ticks)")
-        assert ticks <= hz, "Idle CPU exceeds 20% of one core"
+        print(f"Idle CPU over 65 s: {100*ticks/hz/65:.3f}% ({ticks} ticks)")
+        assert ticks <= hz * .65, "Idle CPU exceeds 1% of one core"
+        assert max(samples) <= 6144, "Resident shell PSS exceeds 6 MiB"
         cmd("xdotool", "windowfocus", wid, env=env)
         cmd("xdotool", "key", "Super+F1", env=env)
         time.sleep(.5)

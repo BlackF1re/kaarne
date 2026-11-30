@@ -16,3 +16,5 @@ Launch with a generated system locale, for example:
 ```sh
 LANG=ru_RU.UTF-8 kaarne
 ```
+
+CI compares the Russian catalog with extracted source messages and validates format specifiers.
