@@ -36,15 +36,15 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS
+    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, LIGHT_SWITCH
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay;
 static int overlay_h, overlay_y, root_w, root_h;
 static int active_surface, pending_power;
 static int history[16],history_count;
-static int view_pages[FOLDER_CHOOSE+1];
-static uint32_t view_focus[FOLDER_CHOOSE+1];
+static int view_pages[DISPLAY_SETTINGS+1];
+static uint32_t view_focus[DISPLAY_SETTINGS+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
@@ -181,11 +181,28 @@ static void sample(Shell *s){
         if(iswifi){snprintf(path,sizeof path,"/sys/class/rfkill/%s/soft",e->d_name);int soft=read_number(path,-1);if(soft>=0)s->wifi_enabled=!soft;break;}
     }closedir(rf);}
     s->battery=read_class("/sys/class/power_supply","capacity",-1);
-    int maxlight=read_class("/sys/class/backlight","max_brightness",-1);
-    int light=read_class("/sys/class/backlight","actual_brightness",-1);
-    if(light<0)light=read_class("/sys/class/backlight","brightness",-1);
-    int power=read_class("/sys/class/backlight","bl_power",-1);
-    s->light=maxlight>0&&light>=0?(power==4?0:clamp((int)((long long)light*100/maxlight),0,100)):-1;
+    /* Use one coherent device. Ambiguous multi-backlight hosts need selection. */
+    s->light=s->light_level=s->light_enabled=-1;
+    DIR *bl=opendir("/sys/class/backlight");
+    if(bl){
+        struct dirent *e;int count=0;
+        while((e=readdir(bl))){
+            if(e->d_name[0]=='.')continue;
+            char path[1024];
+            snprintf(path,sizeof path,"/sys/class/backlight/%s/max_brightness",e->d_name);
+            int maxlight=read_number(path,-1);if(maxlight<=0)continue;
+            snprintf(path,sizeof path,"/sys/class/backlight/%s/brightness",e->d_name);
+            int light=read_number(path,-1);if(light<0)continue;
+            snprintf(path,sizeof path,"/sys/class/backlight/%s/bl_power",e->d_name);
+            int power=read_number(path,-1);
+            s->light_level=clamp((int)((long long)light*100/maxlight),0,100);
+            s->light_enabled=power<0?-1:power==0;
+            s->light=s->light_enabled==0?0:s->light_level;
+            count++;
+        }
+        closedir(bl);
+        if(count!=1)s->light=s->light_level=s->light_enabled=-1;
+    }
     s->wifi=-1;
     DIR *d=opendir("/sys/class/net");if(d){
         struct dirent *e;while((e=readdir(d))){
@@ -520,7 +537,23 @@ static void settings(Shell *s){
     int columns=s->body_h<700&&s->w>=800?2:1;
     int w=(s->w-48-(columns-1)*8)/columns,step=max(68,min(88,(s->body_h-y-72)/((7+columns-1)/columns)));
     for(int i=0;i<7;i++)row(s,(KuRect){24+(i%columns)*(w+8),y+(i/columns)*step,w,step-4},v[i].name,v[i].sub,GO,v[i].view);
-    button(s,(KuRect){24,s->body_h-68,s->w-48,64},_("System settings"),KU_SECONDARY_BUTTON,SYSTEM_SETTINGS,0);
+    button(s,(KuRect){24,s->body_h-68,(s->w-56)/2,64},_("Display settings"),KU_SECONDARY_BUTTON,GO,DISPLAY_SETTINGS);
+    button(s,(KuRect){32+(s->w-56)/2,s->body_h-68,s->w-48-(s->w-56)/2-8,64},_("Power"),KU_SECONDARY_BUTTON,GO,POWER);
+}
+static void display_settings(Shell *s){
+    int y=heading(s,_("Display settings"),1);
+    if(s->light_level>=0&&s->can_light_level){
+        if(s->light_enabled>=0&&s->can_light_switch){
+            check(s,(KuRect){24,y,s->w-48,64},_("Backlight"),s->light_enabled,LIGHT_SWITCH,0);y+=72;
+        }
+        char value[32];snprintf(value,sizeof value,"%d%%",s->light_level);
+        text(s,(KuRect){24,y,s->w-144,40},KU_BODY,KU_INK,_("Brightness"));
+        text(s,(KuRect){s->w-120,y,96,40},KU_BODY,KU_INK,value);y+=44;
+        icon_button(s,(KuRect){24,y,64,64},KU_MINUS,LIGHT,-10);
+        ku_slider(&s->ui,(KuRect){96,y,s->w-192,64},s->light_level,100,0);
+        target(s,(KuRect){96,y,s->w-192,64},LIGHT,0);
+        icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,LIGHT,10);
+    }else text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("No adjustable backlight"));
 }
 static void desktop_settings(Shell *s){
     int y=heading(s,_("Desktop settings"),1);
@@ -729,6 +762,7 @@ static void power(Shell *s){
     row(s,(KuRect){24,y,s->w-48,80},_("Restart"),NULL,POWER_ACTION,2);
     row(s,(KuRect){24,y+88,s->w-48,80},_("Power off"),NULL,POWER_ACTION,3);
     row(s,(KuRect){24,y+176,s->w-48,80},_("Log out"),NULL,POWER_ACTION,6);
+    if(s->can_suspend)row(s,(KuRect){24,y+264,s->w-48,80},_("Suspend"),NULL,POWER_ACTION,7);
 }
 static void body(Shell *s){
     ku_target(&s->ui,s->win);
@@ -741,7 +775,7 @@ static void body(Shell *s){
     case WINDOWS:windows(s);break;case SETTINGS:settings(s);break;case DESKTOP:desktop_settings(s);break;
     case PAGES:pages(s);break;case CATEGORIES:categories_view(s);break;case HIDDEN:hidden_view(s);break;
     case APPEARANCE:appearance(s);break;case PANELS:panel_settings(s);break;case INPUT:input_settings(s);break;
-    case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
+    case DISPLAY_SETTINGS:display_settings(s);break;case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
     case PROPERTIES:properties(s);break;case POWER:power(s);break;
     case FOLDER:folder_view(s);break;case FOLDER_CHOOSE:choose_folder(s);break;
     case SHORTCUT:case RENAME:form_view(s);break;default:settings(s);break;
@@ -751,7 +785,7 @@ static void body(Shell *s){
         KuRect r={x,y,w,240};s->target_count=0;
         ku_dialog(&s->ui,r,s->confirm?_("Confirm action"):_("Operation failed"),
             s->confirm==1?_("Restart the device?"):s->confirm==2?_("Power off the device?"):
-            s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->confirm==5?_("End the desktop session?"):s->message);
+            s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->confirm==5?_("End the desktop session?"):s->confirm==6?_("Suspend the device?"):s->message);
         button(s,(KuRect){x+24,y+152,(w-56)/2,64},_("Cancel"),KU_SECONDARY_BUTTON,DISMISS,0);
         button(s,(KuRect){x+32+(w-56)/2,y+152,(w-56)/2,64},s->confirm?_("Confirm"):_("Close"),KU_PRIMARY,s->confirm?CONFIRM:DISMISS,0);
     }
@@ -806,12 +840,13 @@ static void quick_draw(Shell *s){
     if(s->wifi_enabled>=0&&(custom_platform||access("/usr/sbin/rfkill",X_OK)==0||access("/usr/bin/rfkill",X_OK)==0)){
         check(s,(KuRect){24,y,w-48,72},s->wifi==1?_("Wi-Fi connected"):_("Wi-Fi"),s->wifi_enabled,WIFI,0);y+=80;
     }else if(s->wifi>=0){row(s,(KuRect){24,y,w-48,72},_("Wi-Fi"),s->wifi?_("Connected"):_("Disconnected"),SYSTEM_SETTINGS,0);y+=80;}
-    if(s->light>=0&&(custom_platform||access("/usr/bin/brightnessctl",X_OK)==0)){
-        char value[32];snprintf(value,sizeof value,"%d%%",s->light);
-        text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Frontlight"));
+    if(s->light>=0&&(s->can_light_level||custom_platform||access("/usr/bin/brightnessctl",X_OK)==0)){
+        int level=s->can_light_level?s->light_level:s->light;
+        char value[32];snprintf(value,sizeof value,"%d%%",level);
+        text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Brightness"));
         ku_text(&s->ui,(KuRect){w-120,y,96,40},KU_BODY,KU_INK,value,true);y+=44;
         icon_button(s,(KuRect){24,y,64,64},KU_MINUS,LIGHT,-10);
-        ku_slider(&s->ui,(KuRect){96,y,w-192,64},s->light,100,0);
+        ku_slider(&s->ui,(KuRect){96,y,w-192,64},level,100,0);
         target(s,(KuRect){96,y,w-192,64},LIGHT,0);
         icon_button(s,(KuRect){w-88,y,64,64},KU_PLUS,LIGHT,10);y+=72;
     }
@@ -821,7 +856,7 @@ static void quick_draw(Shell *s){
         button(s,(KuRect){32+half,y,w-56-half,64},_("Full refresh"),KU_SECONDARY_BUTTON,REFRESH,0);
     }else button(s,(KuRect){24,y,w-48,64},_("Keyboard"),KU_SECONDARY_BUTTON,KEYBOARD,0);
     y+=72;
-    button(s,(KuRect){24,y,w-48,64},_("System settings"),KU_SECONDARY_BUTTON,SYSTEM_SETTINGS,0);y+=72;
+    button(s,(KuRect){24,y,w-48,64},_("Display settings"),KU_SECONDARY_BUTTON,GO,DISPLAY_SETTINGS);y+=72;
     button(s,(KuRect){24,y,(w-56)/2,64},_("Kaarne settings"),KU_SECONDARY_BUTTON,GO,SETTINGS);
     button(s,(KuRect){32+(w-56)/2,y,w-56-(w-56)/2,64},_("Power"),KU_SECONDARY_BUTTON,GO,POWER);
     if(s->job.kind==4||*s->message){
@@ -885,7 +920,7 @@ static void show_quick(Shell *s){
     s->quick=!s->quick;
     if(s->quick){
         s->message[0]=0;s->input.focus=0;
-        sample(s);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
+        sample(s);s->probe_pending=1;XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
     }else {XUnmapWindow(s->d,overlay);s->message[0]=0;s->input.focus=0;Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
     ku_cancel(&s->input);
 }
@@ -923,6 +958,7 @@ static void go(Shell *s,int view){
     }
     keyboard=0;s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
     if(view==HOME||view==STATUS){sample(s);sample_resources();}
+    if(view==POWER||view==DISPLAY_SETTINGS){sample(s);s->probe_pending=1;}
     if(view==APPS&&s->watch<0)s->need_catalog=1;
     if(view==PAGES&&s->previous!=RENAME)selected_page=s->page;
     activate(s,s->win);s->dirty=1;s->damage=(KuRect){0};draw_panels(s,0,1);
@@ -982,6 +1018,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             }
             free(s->folder_names[current_folder-1]);s->folder_names[current_folder-1]=NULL;slots_index(s);config_save(s);go(s,HOME);
         }else if(s->confirm==5){s->running=0;}
+        else if(s->confirm==6&&s->can_suspend)platform(s,"suspend",NULL);
         s->confirm=0;break;
     case TOGGLE:
         if(arg==CFG_AUTO){s->auto_add=!s->auto_add;slots_reconcile(s);}
@@ -1092,8 +1129,13 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case WIFI:if(s->wifi_enabled>=0)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
     case LIGHT:{
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
-        int value=arg?clamp(s->light+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);char b[16];snprintf(b,sizeof b,"%d",value);platform(s,"frontlight",b);break;}
-    case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
+        int level=s->can_light_level?s->light_level:s->light;
+        int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
+        if(s->can_light_level&&s->can_light_switch&&value==0)value=1;
+        char b[16];snprintf(b,sizeof b,"%d",value);
+        platform(s,s->can_light_level?"light-level":"frontlight",b);break;}
+    case LIGHT_SWITCH:if(s->can_light_switch&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);break;
+    case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,STATUS);break;}
     case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
     case RESCAN:sample(s);sample_resources();s->need_catalog=1;break;
@@ -1270,6 +1312,7 @@ int main(int argc,char **argv){
             snprintf(s->message,sizeof s->message,"%s",_("Settings could not be saved. Check the configuration directory permissions and available storage."));
             s->dirty=1;s->damage=(KuRect){0};
         }
+        if(s->probe_pending&&s->job.fd<0){s->probe_pending=0;platform_probe(s,getenv("KAARNE_PLATFORM"));}
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         if(s->dirty&&s->visible){body(s);if(s->quick)quick_draw(s);}
         else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
@@ -1292,7 +1335,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;job_read(s);if(kind==4&&s->job.fd<0){sample(s);if(s->quick)quick_draw(s);}
+            int kind=s->job.kind;job_read(s);if((kind==4||kind==7)&&s->job.fd<0){sample(s);if(s->quick)quick_draw(s);}
         }
         job_timeout(s);
         int minute=(int)(time(NULL)/60);

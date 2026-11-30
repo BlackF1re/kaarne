@@ -1,8 +1,41 @@
 #!/bin/sh
 set -eu
-case "$1" in
+export LC_ALL=C
+# Standard Linux implementation. Never guess between multiple devices.
+backlight() {
+    device=
+    for path in /sys/class/backlight/*; do
+        [ -r "$path/max_brightness" ] && [ -r "$path/brightness" ] || continue
+        [ -z "$device" ] || return 1
+        device=$path
+    done
+    [ -n "$device" ]
+}
+can_suspend() {
+    command -v busctl >/dev/null 2>&1 || return 1
+    answer=$(busctl --system --timeout=2 call org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager CanSuspend 2>/dev/null) || return 1
+    case "$answer" in 's "yes"'|'s "challenge"') return 0 ;; *) return 1 ;; esac
+}
+case "${1:-}" in
+    capabilities)
+        if can_suspend; then echo suspend; fi
+        if backlight && command -v brightnessctl >/dev/null 2>&1; then
+            echo light-level
+            if [ -w "$device/bl_power" ]; then echo light-switch; fi
+        fi
+        ;;
     reboot|poweroff) exec systemctl "$1" ;;
-    frontlight) exec brightnessctl set "$2%" ;;
+    suspend) can_suspend && exec systemctl suspend; exit 1 ;;
+    frontlight|light-level)
+        [ "$#" -eq 2 ] && backlight || exit 2
+        case "$2" in ''|*[!0-9]*) exit 2 ;; esac
+        [ "$2" -le 100 ] || exit 2
+        exec brightnessctl -c backlight -d "${device##*/}" set "$2%"
+        ;;
+    light-on|light-off)
+        backlight && [ -w "$device/bl_power" ] || exit 1
+        if [ "$1" = light-on ]; then echo 0; else echo 4; fi > "$device/bl_power"
+        ;;
     wifi-on) exec rfkill unblock wifi ;;
     wifi-off) exec rfkill block wifi ;;
     *) exit 2 ;;

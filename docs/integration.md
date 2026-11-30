@@ -42,3 +42,14 @@ CI creates Debian 13 packages for seven architectures. Download the matching art
 Set `KAARNE_HARDWARE_KEYS=1` to reserve F9, F10 and F11 for applications, windows and quick settings. Map the device buttons through the existing input backend. Full refresh uses KAARNE_REFRESH_COMMAND.
 
 The standalone session reads XDG autostart entries in user/system precedence order.
+
+### Optional capability discovery
+
+The adapter may implement `capabilities` (one identifier per line, successful exit).
+Recognized identifiers: `suspend`, `light-level`, `light-switch`.
+The shell probes asynchronously on opening settings, not in a resident service.
+If a capability is absent, the corresponding new control is hidden.
+`light-level PERCENT` changes the stored brightness, while `light-on` and
+`light-off` change the power state independently. The standard adapter uses
+logind and Linux backlight interfaces. Multiple backlight devices are not
+selected implicitly. Older adapters retain their quick-setting operations.

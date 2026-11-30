@@ -19,7 +19,7 @@ typedef struct {char *id;int state,folder;} Slot;
 typedef struct {char *id;unsigned char *data;int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
-    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE } View;
+    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, DISPLAY_SETTINGS } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;} Target;
 typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
 typedef struct {
@@ -28,7 +28,8 @@ typedef struct {
     int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
     int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
     int panel_position,panel_keys,font_percent;
-    int battery,light,wifi,wifi_enabled;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
+    int battery,light,wifi,wifi_enabled;
+    int can_suspend,can_light_level,can_light_switch,light_enabled,light_level,probe_pending;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;
     uint64_t catalog_epoch;
     App *apps;uint16_t *app_index;unsigned index_size;char *catalog_data;Slot *slots;int slot_capacity;Icon icons[ICON_CACHE];
@@ -53,6 +54,7 @@ void icon_cache_clear(Shell *);
 void slots_reconcile(Shell *);
 int launch_app(Shell *,int);
 int run_command(Shell *,const char *,const char *,const char *);
+int platform_probe(Shell *,const char *);
 int request_details(Shell *,int);
 int save_shortcut(Shell *,const char *);
 int slot_empty(const Slot *);

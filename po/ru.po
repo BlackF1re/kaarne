@@ -559,3 +559,21 @@ msgstr "Введите PIN"
 
 msgid "Clear"
 msgstr "Очистить"
+
+msgid "Display settings"
+msgstr "Настройки экрана"
+
+msgid "Backlight"
+msgstr "Подсветка"
+
+msgid "Brightness"
+msgstr "Яркость"
+
+msgid "No adjustable backlight"
+msgstr "Регулируемая подсветка отсутствует"
+
+msgid "Suspend"
+msgstr "Спящий режим"
+
+msgid "Suspend the device?"
+msgstr "Перевести устройство в спящий режим?"
