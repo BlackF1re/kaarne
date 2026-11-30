@@ -2,6 +2,7 @@
 #ifndef KAARNE_SHELL_H
 #define KAARNE_SHELL_H
 #include "kaarne/ui.h"
+#include "battery.h"
 #include <libintl.h>
 #include <sys/types.h>
 #define _(s) gettext(s)
@@ -28,6 +29,7 @@ typedef struct {
     int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
     int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
     int panel_position,panel_keys,font_percent;
+    Battery battery_state;
     int battery,light,wifi,wifi_enabled;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;
     uint64_t catalog_epoch;

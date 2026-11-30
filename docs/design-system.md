@@ -45,3 +45,7 @@ Roboto preferred; DejaVu Sans fallback via Fontconfig. Grayscale antialiasing. T
 - The shell does not choose physical waveforms.
 
 Themes: light, dark and monochrome. Light is the default.
+
+### Status battery and modal backdrop
+
+The status battery is 74 × 62 px including its centered metadata label. It uses an elongated rounded outline, proportional fill with a grayscale fractional-pixel edge, and a rounded lightning silhouette during Charging. Full is shown only when the battery reports Full, using the same font and placement; no animation. Modal dialogs keep their original solid panel and use a frozen, 16-gray, white-dimmed 3 × 3 fixed-point Gaussian backdrop, including the status and navigation bars. Only the modal accepts input. The backdrop is calculated once per open or geometry change, then released on close. No compositor or persistent framebuffer is required.

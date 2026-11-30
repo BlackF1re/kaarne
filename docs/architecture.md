@@ -24,3 +24,5 @@ The catalog updates on filesystem events. Configuration uses atomic replacement 
 | Idle CPU | Event-driven, near zero |
 
 Measure PSS, helper peak PSS, X11 resources, CPU and physical update latency independently. CI enforces a 6 MiB resident shell PSS budget and a 1% CPU limit over 65 seconds with 1000 catalog entries. ARM builds execute input and render tests under QEMU.
+
+Battery monitoring uses a nonblocking Linux power_supply uevent socket in the existing poll loop and a periodic verification fallback. The selected system battery is sampled from a single sysfs device; peripheral batteries and absent devices are excluded. Modal backdrops are temporary X11 pixmaps with a bounded grayscale conversion buffer; unsupported visuals, allocation/capture failure, or screens over four million pixels use an opaque gray fallback. The filter is a generic implementation of the GPL-2.0-or-later pb626-linux sleep transform, with no board or runtime dependency.

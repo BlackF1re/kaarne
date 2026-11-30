@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #define _GNU_SOURCE
 #include "shell.h"
+#include "modal-filter.h"
+#include <sys/socket.h>
+#include <linux/netlink.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
@@ -39,7 +42,11 @@ enum {
     KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
-static Window overlay;
+static Window overlay,modal,modal_previous_focus;
+static uint32_t modal_previous_target;
+static int modal_w,modal_h;
+static int battery_fd=-1;
+static Window create_window(Shell *,int,int,int);
 static int overlay_h, overlay_y, root_w, root_h;
 static int active_surface, pending_power;
 static int history[16],history_count;
@@ -163,6 +170,37 @@ static void title_for(Shell *s,Window w,char *title,size_t size,char *app,size_t
 static int read_number(const char *path,int fallback){
     FILE *f=fopen(path,"r");int v=fallback;if(f){if(fscanf(f,"%d",&v)!=1)v=fallback;fclose(f);}return v;
 }
+static bool sample_battery(Shell *s){
+    const char *root=getenv("KAARNE_POWER_SUPPLY_ROOT");
+    Battery next=battery_read(root&&root[0]=='/'?root:"/sys/class/power_supply");
+    bool changed=!battery_equal(next,s->battery_state);
+    s->battery_state=next;s->battery=next.percent;
+    return changed;
+}
+static int battery_watch(void){
+    int fd=socket(AF_NETLINK,SOCK_DGRAM|SOCK_NONBLOCK|SOCK_CLOEXEC,NETLINK_KOBJECT_UEVENT);
+    if(fd<0)return -1;
+    struct sockaddr_nl addr={.nl_family=AF_NETLINK,.nl_groups=1};
+    if(bind(fd,(struct sockaddr *)&addr,sizeof addr)<0){close(fd);return -1;}
+    return fd;
+}
+static bool battery_event(int fd){
+    bool changed=false;
+    /* Bound the drain to avoid starving X11 under a burst of uevents. */
+    for(int i=0;i<64;i++){
+        char buf[8192];struct sockaddr_nl addr={0};socklen_t len=sizeof addr;
+        ssize_t n=recvfrom(fd,buf,sizeof buf,MSG_DONTWAIT,(struct sockaddr *)&addr,&len);
+        if(n<0){if(errno==ENOBUFS)changed=true;break;}
+        if(!n||addr.nl_pid!=0)continue;
+        for(size_t off=0;off<(size_t)n;){
+            size_t size=strnlen(buf+off,(size_t)n-off);
+            if(size==(size_t)n-off)break;
+            if(!strcmp(buf+off,"SUBSYSTEM=power_supply")){changed=true;break;}
+            off+=size+1;
+        }
+    }
+    return changed;
+}
 static int read_class(const char *base,const char *field,int fallback){
     DIR *d=opendir(base);if(!d)return fallback;struct dirent *e;int result=fallback;
     while((e=readdir(d))){
@@ -180,7 +218,7 @@ static void sample(Shell *s){
         FILE *f=fopen(path,"r");if(!f)continue;int iswifi=fgets(type,sizeof type,f)&&!strncmp(type,"wlan",4);fclose(f);
         if(iswifi){snprintf(path,sizeof path,"/sys/class/rfkill/%s/soft",e->d_name);int soft=read_number(path,-1);if(soft>=0)s->wifi_enabled=!soft;break;}
     }closedir(rf);}
-    s->battery=read_class("/sys/class/power_supply","capacity",-1);
+    sample_battery(s);
     int maxlight=read_class("/sys/class/backlight","max_brightness",-1);
     int light=read_class("/sys/class/backlight","actual_brightness",-1);
     if(light<0)light=read_class("/sys/class/backlight","brightness",-1);
@@ -352,7 +390,7 @@ static void home_tools(Shell *s,int x,int y,int width,int height,int landscape){
     int count=0;
     char battery[32],frontlight[32],clock[32],windows_count[32];
     time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);
-    snprintf(battery,sizeof battery,s->battery>=0?"%d%%":"—",s->battery);
+    battery_label(s->battery_state,battery);
     snprintf(frontlight,sizeof frontlight,s->light>=0?"%d%%":"—",s->light);
     if(s->widget_mask&32)read_windows(s);
     snprintf(windows_count,sizeof windows_count,"%d",s->window_count);
@@ -637,7 +675,7 @@ static void status_view(Shell *s){
     const char *a=memory_text,*b=storage_text;
     row(s,(KuRect){24,y,s->w-48,80},_("Memory"),a,RESCAN,0);
     row(s,(KuRect){24,y+88,s->w-48,80},_("Storage"),b,RESCAN,0);
-    if(s->battery>=0)snprintf(c,sizeof c,"%d%%",s->battery);else snprintf(c,sizeof c,"%s",_("Unknown"));
+    if(s->battery>=0)battery_label(s->battery_state,c);else snprintf(c,sizeof c,"%s",_("Unknown"));
     row(s,(KuRect){24,y+176,s->w-48,80},_("Battery"),c,RESCAN,0);
     row(s,(KuRect){24,y+264,s->w-48,80},_("Wi-Fi"),s->wifi<0?_("Unknown"):s->wifi?_("Connected"):_("Disconnected"),RESCAN,0);
     if(s->light>=0){snprintf(c,sizeof c,"%d%%",s->light);row(s,(KuRect){24,y+352,s->w-48,80},_("Frontlight"),c,RESCAN,0);}
@@ -746,8 +784,45 @@ static void body(Shell *s){
     case FOLDER:folder_view(s);break;case FOLDER_CHOOSE:choose_folder(s);break;
     case SHORTCUT:case RENAME:form_view(s);break;default:settings(s);break;
     }
-    if(*s->message||s->confirm){
-        int w=min(s->w-48,640),x=(s->w-w)/2,y=max(8,(s->body_h-240)/2);
+    ku_unclip(&s->ui);s->dirty=0;s->damage=(KuRect){0};
+}
+/* One immutable screenshot for the lifetime of a modal. Do not filter
+ * the already filtered backdrop on focus changes or Expose events. */
+static unsigned channel(unsigned long pixel,unsigned long mask){
+    if(!mask)return 0;
+    unsigned long v=pixel&mask;
+    while(!(mask&1)){mask>>=1;v>>=1;}
+    return (unsigned)((v*255ull+mask/2)/mask);
+}
+static Pixmap modal_backdrop(Shell *s,int w,int h){
+    /* Bound transient memory on unusually large virtual desktops.
+       The target reader is 758x1024 (under one million pixels). */
+    if(w<1||h<1||(size_t)w*h>4u*1024*1024||s->ui.visual->class!=TrueColor)return None;
+    XImage *im=XGetImage(s->d,s->root,0,0,(unsigned)w,(unsigned)h,AllPlanes,ZPixmap);
+    if(!im)return None;
+    uint8_t *src=malloc((size_t)w*h);
+    if(!src){XDestroyImage(im);return None;}
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+        unsigned long p=XGetPixel(im,x,y);
+        unsigned red=channel(p,im->red_mask),green=channel(p,im->green_mask),blue=channel(p,im->blue_mask);
+        unsigned v=(77*red+150*green+29*blue+128)>>8;
+        src[(size_t)y*w+x]=(uint8_t)((v*15+127)/255);
+    }
+    for(int y=0;y<h;y++)for(int x=0;x<w;x++)
+        XPutPixel(im,x,y,gray[modal_gray(src,w,h,x,y)]);
+    free(src);
+    Pixmap p=XCreatePixmap(s->d,s->root,(unsigned)w,(unsigned)h,(unsigned)im->depth);
+    if(p){
+        ku_unclip(&s->ui);
+        XPutImage(s->d,p,s->ui.gc,im,0,0,0,0,(unsigned)w,(unsigned)h);
+    }
+    XDestroyImage(im);return p;
+}
+static void modal_draw(Shell *s){
+    if(!modal)return;
+    ku_target(&s->ui,modal);
+    {
+        int w=max(1,min(modal_w-48,640)),x=(modal_w-w)/2,y=max(0,(modal_h-240)/2);
         KuRect r={x,y,w,240};s->target_count=0;
         ku_dialog(&s->ui,r,s->confirm?_("Confirm action"):_("Operation failed"),
             s->confirm==1?_("Restart the device?"):s->confirm==2?_("Power off the device?"):
@@ -755,24 +830,67 @@ static void body(Shell *s){
         button(s,(KuRect){x+24,y+152,(w-56)/2,64},_("Cancel"),KU_SECONDARY_BUTTON,DISMISS,0);
         button(s,(KuRect){x+32+(w-56)/2,y+152,(w-56)/2,64},s->confirm?_("Confirm"):_("Close"),KU_PRIMARY,s->confirm?CONFIRM:DISMISS,0);
     }
-    ku_unclip(&s->ui);s->dirty=0;s->damage=(KuRect){0};
+    s->dirty=0;s->damage=(KuRect){0};
+}
+static void modal_open(Shell *s){
+    modal_w=root_w;modal_h=root_h;
+    Pixmap background=modal_backdrop(s,modal_w,modal_h);
+    modal=create_window(s,1,modal_w,modal_h);
+    if(!modal){if(background)XFreePixmap(s->d,background);return;}
+    XStoreName(s->d,modal,"Kaarne Dialog");
+    if(background){
+        XSetWindowBackgroundPixmap(s->d,modal,background);
+        XFreePixmap(s->d,background); /* window keeps a reference */
+    }else XSetWindowBackground(s->d,modal,gray[12]);
+    int revert;XGetInputFocus(s->d,&modal_previous_focus,&revert);
+    modal_previous_target=s->input.focus;
+    s->input=(KuInput){0};
+    XMapRaised(s->d,modal);
+    XSetInputFocus(s->d,modal,RevertToPointerRoot,CurrentTime);
+    modal_draw(s);
+}
+static void modal_close(Shell *s){
+    if(!modal)return;
+    Window old=modal;modal=None;
+    ku_target(&s->ui,s->win);
+    XDestroyWindow(s->d,old); /* also releases the backdrop */
+    Window focus=modal_previous_focus;
+    XWindowAttributes a;
+    if(focus!=None&&focus!=PointerRoot&&XGetWindowAttributes(s->d,focus,&a)&&a.map_state==IsViewable)
+        XSetInputFocus(s->d,focus,RevertToPointerRoot,CurrentTime);
+    s->input=(KuInput){.focus=modal_previous_target};
+    s->target_count=0;s->dirty=1;s->damage=(KuRect){0};
 }
 static Target panel_targets[16],overlay_targets[32];
 static int npanel,noverlay;
+static void draw_battery(Shell *s){
+    if(panel_mode||fullscreen_active)return;
+    ku_target(&s->ui,s->top);
+    int x=max(0,root_w-98);
+    ku_clear(&s->ui,(KuRect){x,0,74,62});
+    char label[16];battery_label(s->battery_state,label);
+    ku_battery(&s->ui,x,0,s->battery,s->battery_state.status==BAT_CHARGING,
+               s->battery_state.status==BAT_FULL,label);
+}
+static void battery_changed(Shell *s){
+    if(!sample_battery(s))return;
+    draw_battery(s);
+    if(!modal&&s->visible&&(s->view==STATUS||(s->view==HOME&&(s->widget_mask&4)))){
+        s->dirty=1;s->damage=(KuRect){0};
+    }
+}
 static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     if(panel_mode||fullscreen_active)return;
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
     int ph=s->panel_height;
     if(redraw_top){
     ku_target(&s->ui,s->top);ku_clear(&s->ui,(KuRect){0,0,root_w,64});
-    time_t now=time(NULL);struct tm tm;char clock[64],date[128],battery[32];
+    time_t now=time(NULL);struct tm tm;char clock[64],date[128];
     localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);strftime(date,sizeof date,"%a, %e %b",&tm);
     text(s,(KuRect){24,0,100,64},KU_BODY,KU_INK,clock);
-    text(s,(KuRect){136,0,max(0,root_w-400),64},KU_SECONDARY,KU_MUTED,date);
-    if(s->battery>=0)snprintf(battery,sizeof battery,"%d%%",s->battery);else snprintf(battery,sizeof battery,"—");
-    ku_icon(&s->ui,(KuRect){root_w-216,16,32,32},KU_WIFI,s->wifi==1?KU_INK:KU_MUTED);
-    ku_icon(&s->ui,(KuRect){root_w-168,16,32,32},KU_BATTERY,KU_INK);
-    text(s,(KuRect){root_w-128,0,104,64},KU_BODY,KU_INK,battery);
+    text(s,(KuRect){136,0,max(0,root_w-292),64},KU_SECONDARY,KU_MUTED,date);
+    ku_icon(&s->ui,(KuRect){root_w-146,16,32,32},KU_WIFI,s->wifi==1?KU_INK:KU_MUTED);
+    draw_battery(s);
     ku_surface(&s->ui,(KuRect){0,62,root_w,2},0,KU_LINE,KU_LINE,0);
     }
     if(redraw_bottom&&s->panel_visible){
@@ -824,9 +942,9 @@ static void quick_draw(Shell *s){
     button(s,(KuRect){24,y,w-48,64},_("System settings"),KU_SECONDARY_BUTTON,SYSTEM_SETTINGS,0);y+=72;
     button(s,(KuRect){24,y,(w-56)/2,64},_("Kaarne settings"),KU_SECONDARY_BUTTON,GO,SETTINGS);
     button(s,(KuRect){32+(w-56)/2,y,w-56-(w-56)/2,64},_("Power"),KU_SECONDARY_BUTTON,GO,POWER);
-    if(s->job.kind==4||*s->message){
+    if(s->job.kind==4){
         ku_surface(&s->ui,(KuRect){24,overlay_h-44,w-48,36},8,KU_SURFACE,KU_LINE,1);
-        text(s,(KuRect){32,overlay_h-44,w-64,36},KU_META,KU_INK,*s->message?s->message:_("Applying…"));
+        text(s,(KuRect){32,overlay_h-44,w-64,36},KU_META,KU_INK,_("Applying…"));
     }
     noverlay=min(s->target_count,32);memcpy(overlay_targets,s->targets,(size_t)noverlay*sizeof(Target));
     s->target_count=saved;memcpy(s->targets,old,(size_t)saved*sizeof(Target));
@@ -865,6 +983,7 @@ static void place_dock(Shell *s,Window w,int y,int h){
 static void geometry(Shell *s){
     XWindowAttributes a;
     if(!XGetWindowAttributes(s->d,s->root,&a))return;
+    if(modal&&(a.width!=modal_w||a.height!=modal_h))modal_close(s);
     root_w=a.width;root_h=a.height;
     place_dock(s,s->top,s->panel_position?root_h-64:0,64);
     place_dock(s,s->bottom,s->panel_position?0:root_h-s->panel_height,s->panel_height);
@@ -885,7 +1004,7 @@ static void show_quick(Shell *s){
     s->quick=!s->quick;
     if(s->quick){
         s->message[0]=0;s->input.focus=0;
-        sample(s);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
+        sample(s);draw_battery(s);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
     }else {XUnmapWindow(s->d,overlay);s->message[0]=0;s->input.focus=0;Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
     ku_cancel(&s->input);
 }
@@ -922,7 +1041,7 @@ static void go(Shell *s,int view){
         if(view<=WINDOWS)history_count=0;else if(history_count<16)history[history_count++]=s->view;
     }
     keyboard=0;s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
-    if(view==HOME||view==STATUS){sample(s);sample_resources();}
+    if(view==HOME||view==STATUS){sample(s);draw_battery(s);sample_resources();}
     if(view==APPS&&s->watch<0)s->need_catalog=1;
     if(view==PAGES&&s->previous!=RENAME)selected_page=s->page;
     activate(s,s->win);s->dirty=1;s->damage=(KuRect){0};draw_panels(s,0,1);
@@ -1096,7 +1215,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
     case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
-    case RESCAN:sample(s);sample_resources();s->need_catalog=1;break;
+    case RESCAN:sample(s);draw_battery(s);sample_resources();s->need_catalog=1;break;
     case EXIT_SHELL:s->running=0;break;
     default:break;
     }
@@ -1106,10 +1225,11 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
 static void click(Shell *s,XButtonEvent *e,int press){
     Target *t=s->targets;int n=s->target_count,which=1;
     if(e->button!=Button1&&e->button!=Button3)return;
-    if(e->window==s->top){if(!press)show_quick(s);return;}
+    if(modal){if(e->window!=modal)return;which=4;}
+    else if(e->window==s->top){if(!press)show_quick(s);return;}
     if(e->window==s->bottom){t=panel_targets;n=npanel;which=2;}
     if(e->window==overlay){t=overlay_targets;n=noverlay;which=3;}
-    if(s->quick&&which!=3){if(!press)show_quick(s);return;}
+    if(!modal&&s->quick&&which!=3){if(!press)show_quick(s);return;}
     if(e->button!=Button1&&e->button!=Button3)return;
     if(press){
         ku_cancel(&s->input);active_surface=which;
@@ -1130,6 +1250,18 @@ static void key(Shell *s,XKeyEvent *e){
     KeySym sym=NoSymbol;char buf[128];int n=0;
     if(s->ic&&e->window==s->win){Status status;n=Xutf8LookupString(s->ic,e,buf,sizeof buf,&sym,&status);if(status==XBufferOverflow)n=0;}
     else n=XLookupString(e,buf,sizeof buf,&sym,NULL);
+    if(modal){
+        if(sym==XK_Escape){action(s,DISMISS,0,(KuRect){0},0);return;}
+        if(sym==XK_Tab||sym==XK_ISO_Left_Tab||sym==XK_Up||sym==XK_Down||sym==XK_Left||sym==XK_Right){
+            uint32_t ids[TARGET_LIMIT];for(int i=0;i<s->target_count;i++)ids[i]=s->targets[i].id;
+            s->input.focus=ku_focus_next(s->input.focus,ids,(size_t)s->target_count,
+                sym==XK_ISO_Left_Tab||sym==XK_Up||sym==XK_Left||(e->state&ShiftMask));
+            s->dirty=1;return;
+        }
+        if(sym==XK_Return||sym==XK_space)for(int i=0;i<s->target_count;i++)
+            if(s->targets[i].id==s->input.focus){Target t=s->targets[i];action(s,t.action,t.arg,t.rect,t.rect.x+t.rect.w/2);break;}
+        return;
+    }
     if((e->state&Mod4Mask)&&sym==XK_Home){action(s,GO,HOME,(KuRect){0},0);return;}
     if(((e->state&Mod4Mask)&&sym>=XK_F1&&sym<=XK_F3)||(getenv("KAARNE_HARDWARE_KEYS")&&sym>=XK_F9&&sym<=XK_F11)){
         if(sym>=XK_F9&&sym<=XK_F11)sym=XK_F1+(sym-XK_F9);
@@ -1225,7 +1357,7 @@ static int setup(Shell *s){
 static void event(Shell *s,XEvent *e){
     if(XFilterEvent(e,None))return;
     switch(e->type){
-    case Expose:if(e->xexpose.count==0){if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
+    case Expose:if(e->xexpose.count==0){if(modal&&e->xexpose.window==modal)modal_draw(s);else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
     case ConfigureNotify:
         if(e->xconfigure.window==s->root)geometry(s);
         else if(e->xconfigure.window==s->win){s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
@@ -1260,7 +1392,8 @@ int main(int argc,char **argv){
     sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
     if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
     fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
-    sample(s);sample_resources();s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
+    s->battery_state=(Battery){-1,BAT_UNKNOWN};
+    battery_fd=battery_watch();sample(s);sample_resources();s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
     panels(s);
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
@@ -1271,16 +1404,24 @@ int main(int argc,char **argv){
             s->dirty=1;s->damage=(KuRect){0};
         }
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
-        if(s->dirty&&s->visible){body(s);if(s->quick)quick_draw(s);}
-        else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
-        if(s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
+        bool wants_modal=s->confirm||*s->message;
+        if(modal&&!wants_modal)modal_close(s);
+        if(modal){if(s->dirty)modal_draw(s);}
+        else{
+            if(s->dirty&&s->visible){body(s);if(s->quick)quick_draw(s);}
+            else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
+            if(wants_modal&&(s->visible||s->quick))modal_open(s);
+        }
+        if(!modal&&s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
         
         if(config_changed){config_changed=0;config_save(s);}
         XFlush(s->d);
-        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0}};
+        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0}};
         int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
+        /* Periodic verification covers drivers that omit a uevent. */
+        if(!panel_mode&&!fullscreen_active&&(timeout<0||timeout>15000))timeout=15000;
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
-        int rc=poll(p,4,timeout);
+        int rc=poll(p,5,timeout);
         if(rc<0){if(errno==EINTR)continue;break;}
         if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
         if(p[1].revents&POLLIN){char buf[16384];while(read(s->watch,buf,sizeof buf)>0){}close(s->watch);s->watch=watch_apps();s->need_catalog=1;icon_cache_clear(s);}
@@ -1292,12 +1433,15 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;job_read(s);if(kind==4&&s->job.fd<0){sample(s);if(s->quick)quick_draw(s);}
+            int kind=s->job.kind;job_read(s);if(kind==4&&s->job.fd<0){sample(s);draw_battery(s);if(s->quick&&!modal)quick_draw(s);}
         }
         job_timeout(s);
+        if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}
+        if((battery_fd>=0&&(p[4].revents&POLLIN)&&battery_event(battery_fd))||rc==0)battery_changed(s);
         int minute=(int)(time(NULL)/60);
         if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
     }
+    modal_close(s);if(battery_fd>=0)close(battery_fd);
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);
     if(signal_fd>=0)close(signal_fd);

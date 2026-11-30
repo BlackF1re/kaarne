@@ -13,7 +13,7 @@ LIBEXECDIR ?= $(PREFIX)/libexec/kaarne
 LOCALEDIR ?= $(PREFIX)/share/locale
 BUILD := build
 UI := $(addprefix $(BUILD)/,canvas.o controls.o input.o)
-SHELL_OBJS := $(addprefix $(BUILD)/,shell.o catalog.o config.o)
+SHELL_OBJS := $(addprefix $(BUILD)/,shell.o catalog.o config.o battery.o)
 LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
@@ -26,7 +26,8 @@ $(BUILD):
 $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(SHELL_OBJS): src/shell.h
+$(SHELL_OBJS): src/shell.h src/battery.h
+$(BUILD)/shell.o: src/modal-filter.h
 $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DLOCALEDIR=\"$(LOCALEDIR)\"
 
 $(BUILD)/libkaarne-ui.a: $(UI)
@@ -51,9 +52,13 @@ $(BUILD)/test-input: tests/input.c $(BUILD)/libkaarne-ui.a
 $(BUILD)/test-render: tests/render.c $(BUILD)/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
-test-binaries: $(BUILD)/test-input $(BUILD)/test-render
+$(BUILD)/test-battery: tests/battery.c src/battery.c src/battery.h src/modal-filter.h | $(BUILD)
+	$(CC) $(CFLAGS) -Isrc tests/battery.c src/battery.c -o $@
+
+test-binaries: $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery
 
 check: all test-binaries
+	$(BUILD)/test-battery
 	$(BUILD)/test-input
 	$(BUILD)/auth_kaarne --self-test
 	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render

@@ -126,5 +126,5 @@ void ku_dialog(KuCanvas *c,KuRect r,const char *title,const char *detail){
     ku_surface(c,r,24,KU_PAPER,KU_INK,2);
     ku_text(c,(KuRect){r.x+24,r.y+24,r.w-48,48},KU_TITLE,KU_INK,title,false);
     ku_text(c,(KuRect){r.x+24,r.y+80,r.w-48,40},KU_BODY,KU_INK,detail,false);
-    /* Buttons are composed by the caller. No dimmed backdrop. */
+    /* Buttons and the optional frozen modal backdrop are composed by the caller. */
 }

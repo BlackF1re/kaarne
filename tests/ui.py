@@ -16,7 +16,13 @@ def check_ui(size, display, language):
         for name in ("Reader", "Terminal", "Files", "Notes", "Settings", "Calculator"):
             (apps / (name.lower() + ".desktop")).write_text(
                 "[Desktop Entry]\nType=Application\nName=" + name + "\nExec=/bin/true\nCategories=Utility;\n")
+        power = root / "power/BAT0"
+        power.mkdir(parents=True)
+        (power / "type").write_text("Battery\n")
+        (power / "capacity").write_text("87\n")
+        (power / "status").write_text("Charging\n")
         env = dict(os.environ, DISPLAY=display, XDG_DATA_HOME=str(root / "data"),
+                   KAARNE_POWER_SUPPLY_ROOT=str(power.parent), KAARNE_LOCK_COMMAND="/bin/true",
                    XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
                    LC_ALL=language)
         def run(*args):
@@ -74,6 +80,32 @@ def check_ui(size, display, language):
             wait(placed, "Initial panel and workspace geometry")
             print("Initial geometry:", geometry(status), geometry(wid), geometry(nav))
             capture("home")
+            # Changing the system state, not the percentage alone, selects FULL.
+            (power / "capacity").write_text("100\n")
+            (power / "status").write_text("Full\n")
+            key("Super+F3")
+            wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open")
+            key("Escape")
+            capture("battery-full")
+            key("Super+F3")
+            wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open again")
+            key("Shift+Tab")
+            key("Return")
+            wait(lambda: active(wid), "Power view focus")
+            x0, y0, w0, h0 = geometry(wid)
+            capture("power")
+            run("xdotool", "mousemove", str(x0+w0//2), str(y0+216), "click", "1")
+            wait(lambda: visible("Kaarne Dialog"), "Modal shown")
+            dialog = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Dialog$").splitlines()[0]
+            assert geometry(dialog) == (0, 0, width, height)
+            capture("modal")
+            key("Super+F1")
+            assert visible("Kaarne Dialog"), "Modal blocks navigation"
+            key("Tab")
+            capture("modal-focus")
+            key("Escape")
+            wait(lambda: subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Kaarne Dialog$"], env=env, stdout=subprocess.DEVNULL).returncode != 0, "Modal dismissed")
+            capture("modal-restored")
             key("Super+F1")
             capture("applications")
             key("Tab")
