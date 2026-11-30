@@ -36,7 +36,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE
+    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay;
@@ -616,6 +616,7 @@ static void input_settings(Shell *s){
     text(s,(KuRect){24,y+184,s->w-48,48},KU_BODY,KU_INK,_("Keyboard shortcuts"));
     text(s,(KuRect){24,y+232,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + Home");
     text(s,(KuRect){24,y+280,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + F1 / F2 / F3");
+    if(access("/usr/bin/kaarne-lock-settings",X_OK)==0)row(s,(KuRect){24,y+336,s->w-48,80},_("Screen lock"),_("PIN and pattern settings"),LOCK_SETTINGS,0);
 }
 static const char *widget_name(int i){switch(i){case 0:return _("Memory");case 1:return _("Storage");case 2:return _("Battery");case 3:return _("Clock");case 4:return _("Frontlight");default:return _("Open windows");}}
 static void widgets(Shell *s){
@@ -720,7 +721,7 @@ static void form_view(Shell *s){
 }
 static const char *lock_command(void){
     const char *p=getenv("KAARNE_LOCK_COMMAND");
-    return p&&*p?p:access("/usr/bin/xsecurelock",X_OK)==0?"/usr/bin/xsecurelock":NULL;
+    return p&&*p?p:access("/usr/bin/xsecurelock",X_OK)==0?"/usr/bin/kaarne-lock":NULL;
 }
 static void power(Shell *s){
     int y=heading(s,_("Power"),1);
@@ -968,6 +969,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case CATEGORY:s->category=arg;view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);break;
     case QUICK_OPEN:show_quick(s);break;
     case DISMISS:s->confirm=0;s->message[0]=0;break;
+    case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
     case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else s->confirm=arg-1;break;
     case CONFIRM:
         if(s->confirm==1)platform(s,"reboot",NULL);

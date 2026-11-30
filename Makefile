@@ -18,7 +18,7 @@ LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
 .PHONY: all clean check test-binaries install pot
-all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/desktop $(MO)
+all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/desktop $(BUILD)/auth_kaarne $(MO)
 
 $(BUILD):
 	mkdir -p $@
@@ -38,6 +38,9 @@ $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
 $(BUILD)/desktop: src/desktop.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
 
+$(BUILD)/auth_kaarne: src/lock.c $(BUILD)/libkaarne-ui.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DLOCALEDIR=\"$(LOCALEDIR)\" $(LDFLAGS) $^ $(UI_LIBS) -lcrypt -o $@
+
 $(BUILD)/locale/%/LC_MESSAGES/kaarne.mo: po/%.po
 	mkdir -p $(dir $@)
 	msgfmt --check -o $@ $<
@@ -52,15 +55,21 @@ test-binaries: $(BUILD)/test-input $(BUILD)/test-render
 
 check: all test-binaries
 	$(BUILD)/test-input
+	$(BUILD)/auth_kaarne --self-test
 	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
 	python3 tests/catalog.py $(BUILD)/desktop
-	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/catalog.c src/controls.c
+	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/catalog.c src/controls.c src/lock.c
 	msgcmp --no-fuzzy-matching po/ru.po $(BUILD)/messages.pot
 
 install: all
 	install -Dm755 $(BUILD)/kaarne $(DESTDIR)$(PREFIX)/bin/kaarne
 	install -Dm755 $(BUILD)/desktop $(DESTDIR)$(LIBEXECDIR)/desktop
+	install -Dm755 $(BUILD)/auth_kaarne $(DESTDIR)$(LIBEXECDIR)/auth_kaarne
+	install -d $(DESTDIR)$(PREFIX)/libexec/xsecurelock $(DESTDIR)$(PREFIX)/bin
+	ln -sf ../kaarne/auth_kaarne $(DESTDIR)$(PREFIX)/libexec/xsecurelock/auth_kaarne
+	ln -sf ../libexec/kaarne/auth_kaarne $(DESTDIR)$(PREFIX)/bin/kaarne-lock-settings
+	install -Dm755 data/lock $(DESTDIR)$(PREFIX)/bin/kaarne-lock
 	install -Dm644 assets/kaarne.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/kaarne.png
 	install -Dm644 data/kaarne.desktop $(DESTDIR)$(PREFIX)/share/xsessions/kaarne.desktop
 	install -Dm755 data/kaarne-session $(DESTDIR)$(PREFIX)/bin/kaarne-session
@@ -68,7 +77,7 @@ install: all
 	for lang in $(LANGS); do install -Dm644 $(BUILD)/locale/$$lang/LC_MESSAGES/kaarne.mo $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/kaarne.mo; done
 
 pot:
-	xgettext --language=C --keyword=_ --keyword=N_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/catalog.c src/controls.c
+	xgettext --language=C --keyword=_ --keyword=N_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/catalog.c src/controls.c src/lock.c
 
 clean:
 	rm -rf $(BUILD)

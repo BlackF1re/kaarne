@@ -6,7 +6,7 @@ version=0.2.0
 stage=build/package
 rm -rf "$stage"
 make DESTDIR="$PWD/$stage" install
-"$strip" --strip-unneeded "$stage/usr/bin/kaarne" "$stage/usr/libexec/kaarne/desktop"
+"$strip" --strip-unneeded "$stage/usr/bin/kaarne" "$stage/usr/libexec/kaarne/desktop" "$stage/usr/libexec/kaarne/auth_kaarne"
 install -Dm644 LICENSE "$stage/usr/share/doc/kaarne/copyright"
 mkdir -p "$stage/DEBIAN" dist
 cat > "$stage/DEBIAN/control" <<EOF
@@ -14,7 +14,7 @@ Package: kaarne
 Version: $version
 Architecture: $arch
 Maintainer: Kaarne Project <kaarne@users.noreply.github.com>
-Depends: libc6, libx11-6, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core
+Depends: libc6, libcrypt1, libx11-6, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core
 Recommends: openbox | matchbox-window-manager, libgdk-pixbuf2.0-bin, matchbox-keyboard, xsecurelock
 Section: x11
 Priority: optional

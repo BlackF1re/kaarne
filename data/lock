@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+if [ -n "${XDG_CONFIG_HOME:-}" ] && [ "${XDG_CONFIG_HOME#/}" != "$XDG_CONFIG_HOME" ]; then
+    config=$XDG_CONFIG_HOME/kaarne/lock.conf
+else
+    config=${HOME:?}/.config/kaarne/lock.conf
+fi
+if [ -e "$config" ] || [ -L "$config" ]; then
+    export XSECURELOCK_AUTH=auth_kaarne
+    export XSECURELOCK_SAVER=saver_blank
+    export XSECURELOCK_AUTH_TIMEOUT=300
+fi
+exec xsecurelock

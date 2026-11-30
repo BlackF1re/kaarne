@@ -19,6 +19,7 @@ An ultra-lightweight, full-featured Linux desktop environment bringing a modern 
 - Configurable pages, folders, custom shortcuts, navigation panel, widgets and themes.
 - GNU gettext localization, XIM input and an on-screen keyboard.
 - XDG autostart, EWMH window navigation and fullscreen panels.
+- Configurable touch PIN and pattern authentication through XSecureLock.
 - Event-driven catalog updates and bounded icon cache.
 
 ## Install
@@ -37,7 +38,7 @@ Packages: amd64, arm64, armhf, i386, riscv64, ppc64el, s390x.
 
 ```sh
 sudo apt install build-essential pkg-config gettext libx11-dev libxft-dev \
-    libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev
+    libfontconfig-dev libcrypt-dev libglib2.0-dev libgdk-pixbuf-2.0-dev
 make -j"$(nproc)"
 ```
 

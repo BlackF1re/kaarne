@@ -494,3 +494,68 @@ msgstr "Не удалось сохранить настройки. Провер�
 
 msgid "Not enough memory"
 msgstr "Недостаточно памяти"
+
+msgid "Screen lock"
+msgstr "Блокировка экрана"
+
+msgid "PIN and pattern settings"
+msgstr "Настройки PIN и графического ключа"
+
+msgid "Incorrect code. Try again."
+msgstr "Неверный код. Повторите попытку."
+
+msgid "Connect at least four points"
+msgstr "Соедините не менее четырёх точек"
+
+msgid "Use at least six digits"
+msgstr "Введите не менее шести цифр"
+
+msgid "Confirm your code"
+msgstr "Подтвердите код"
+
+msgid "Codes do not match"
+msgstr "Коды не совпадают"
+
+msgid "Unable to save lock settings"
+msgstr "Не удалось сохранить настройки блокировки"
+
+msgid "Pattern"
+msgstr "Графический ключ"
+
+msgid "Shuffle digits"
+msgstr "Перемешивать цифры"
+
+msgid "Show digits"
+msgstr "Показывать цифры"
+
+msgid "Show connecting lines"
+msgstr "Показывать линии"
+
+msgid "Show selected points"
+msgstr "Показывать выбранные точки"
+
+#, c-format
+msgid "Grid columns: %d"
+msgstr "Столбцы: %d"
+
+#, c-format
+msgid "Grid rows: %d"
+msgstr "Строки: %d"
+
+msgid "Set code"
+msgstr "Задать код"
+
+msgid "Enter current code"
+msgstr "Введите текущий код"
+
+msgid "Choose a code"
+msgstr "Задайте код"
+
+msgid "Draw your pattern"
+msgstr "Введите графический ключ"
+
+msgid "Enter PIN"
+msgstr "Введите PIN"
+
+msgid "Clear"
+msgstr "Очистить"

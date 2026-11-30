@@ -29,7 +29,7 @@ Use `kaarne --external-panels` with an existing panel.
 
 The platform adapter receives an operation and optional argument: `frontlight PERCENT`, `wifi-on`, `wifi-off`, `reboot`, `poweroff`. Commands execute as the session user. Exit status determines success. Provide system authorization through the distribution.
 
-Locking uses xsecurelock or KAARNE_LOCK_COMMAND.
+Locking uses `kaarne-lock` (XSecureLock) or KAARNE_LOCK_COMMAND. Open **Input and language → Screen lock** to enroll a PIN or pattern. The helper stores a salted yescrypt verifier and preferences in `lock.conf` (0600). Without enrollment, XSecureLock uses its default system authentication. Touch authentication is local to the session; it does not replace login or disk encryption.
 
 Configuration: `$XDG_CONFIG_HOME/kaarne/desktop.conf` (default `~/.config/kaarne/desktop.conf`).
 
