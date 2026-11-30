@@ -1,3 +1,5 @@
 /build/
+/dist/
+/.ccache/
 *.o
 *.a

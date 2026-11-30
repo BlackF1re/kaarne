@@ -4,13 +4,21 @@ PKG_CONFIG ?= pkg-config
 CFLAGS ?= -Os
 CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig)
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections
-LDLIBS += $(shell $(PKG_CONFIG) --libs x11 xft fontconfig)
+UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig)
+DESKTOP_FLAGS := $(shell $(PKG_CONFIG) --cflags gio-unix-2.0 gdk-pixbuf-2.0)
+DESKTOP_LIBS := $(shell $(PKG_CONFIG) --libs gio-unix-2.0 gdk-pixbuf-2.0)
 LDFLAGS += -Wl,--gc-sections
+PREFIX ?= /usr
+LIBEXECDIR ?= $(PREFIX)/libexec/kaarne
+LOCALEDIR ?= $(PREFIX)/share/locale
 BUILD := build
-OBJECTS := $(addprefix $(BUILD)/,canvas.o controls.o input.o)
+UI := $(addprefix $(BUILD)/,canvas.o controls.o input.o)
+SHELL_OBJS := $(addprefix $(BUILD)/,shell.o catalog.o config.o)
+LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
+MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
-.PHONY: all clean check test-binaries
-all: $(BUILD)/libkaarne-ui.a
+.PHONY: all clean check test-binaries install pot
+all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/desktop $(MO)
 
 $(BUILD):
 	mkdir -p $@
@@ -18,21 +26,46 @@ $(BUILD):
 $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(BUILD)/libkaarne-ui.a: $(OBJECTS)
+$(SHELL_OBJS): src/shell.h
+$(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DLOCALEDIR=\"$(LOCALEDIR)\"
+
+$(BUILD)/libkaarne-ui.a: $(UI)
 	$(AR) rcs $@ $^
 
+$(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
+	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
+
+$(BUILD)/desktop: src/desktop.c | $(BUILD)
+	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
+
+$(BUILD)/locale/%/LC_MESSAGES/kaarne.mo: po/%.po
+	mkdir -p $(dir $@)
+	msgfmt --check -o $@ $<
+
 $(BUILD)/test-input: tests/input.c $(BUILD)/libkaarne-ui.a
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
 $(BUILD)/test-render: tests/render.c $(BUILD)/libkaarne-ui.a
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(LDLIBS) -o $@
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
 test-binaries: $(BUILD)/test-input $(BUILD)/test-render
 
-check: test-binaries
+check: all test-binaries
 	$(BUILD)/test-input
 	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
+	python3 tests/catalog.py $(BUILD)/desktop
+
+install: all
+	install -Dm755 $(BUILD)/kaarne $(DESTDIR)$(PREFIX)/bin/kaarne
+	install -Dm755 $(BUILD)/desktop $(DESTDIR)$(LIBEXECDIR)/desktop
+	install -Dm644 assets/kaarne.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/kaarne.png
+	install -Dm644 data/kaarne.desktop $(DESTDIR)$(PREFIX)/share/xsessions/kaarne.desktop
+	install -Dm755 data/kaarne-session $(DESTDIR)$(PREFIX)/bin/kaarne-session
+	for lang in $(LANGS); do install -Dm644 $(BUILD)/locale/$$lang/LC_MESSAGES/kaarne.mo $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/kaarne.mo; done
+
+pot:
+	xgettext --language=C --keyword=_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/catalog.c src/controls.c
 
 clean:
 	rm -rf $(BUILD)

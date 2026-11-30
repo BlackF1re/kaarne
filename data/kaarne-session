@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+export XDG_CURRENT_DESKTOP=Kaarne
+export XDG_SESSION_DESKTOP=kaarne
+export DESKTOP_SESSION=kaarne
+wm=
+if command -v matchbox-window-manager >/dev/null 2>&1; then
+    matchbox-window-manager -use_titlebar no &
+    wm=$!
+elif command -v openbox >/dev/null 2>&1; then
+    openbox &
+    wm=$!
+else
+    printf '%s\n' 'Kaarne requires an X11 window manager.' >&2
+    exit 1
+fi
+trap 'kill "$wm" 2>/dev/null || :' EXIT
+trap 'exit 1' INT TERM HUP
+kaarne

@@ -8,31 +8,78 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  native:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - name: Dependencies
-        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libx11-dev libxft-dev libfontconfig-dev fonts-dejavu-core xvfb xauth
-      - name: Build and test
-        run: make -j2 check
-      - name: Size
-        run: size build/*.o build/test-render
-  armhf:
+  packages:
+    name: Debian / ${{ matrix.arch }}
     runs-on: ubuntu-24.04
     container: debian:trixie
+    strategy:
+      fail-fast: false
+      max-parallel: 7
+      matrix:
+        include:
+          - {arch: amd64, triplet: x86_64-linux-gnu, compiler: gcc, ar: ar, strip: strip}
+          - {arch: armhf, triplet: arm-linux-gnueabihf, compiler: gcc-arm-linux-gnueabihf, ar: arm-linux-gnueabihf-ar, strip: arm-linux-gnueabihf-strip}
+          - {arch: arm64, triplet: aarch64-linux-gnu, compiler: gcc-aarch64-linux-gnu, ar: aarch64-linux-gnu-ar, strip: aarch64-linux-gnu-strip}
+          - {arch: i386, triplet: i686-linux-gnu, compiler: gcc-i686-linux-gnu, ar: i686-linux-gnu-ar, strip: i686-linux-gnu-strip}
+          - {arch: riscv64, triplet: riscv64-linux-gnu, compiler: gcc-riscv64-linux-gnu, ar: riscv64-linux-gnu-ar, strip: riscv64-linux-gnu-strip}
+          - {arch: ppc64el, triplet: powerpc64le-linux-gnu, compiler: gcc-powerpc64le-linux-gnu, ar: powerpc64le-linux-gnu-ar, strip: powerpc64le-linux-gnu-strip}
+          - {arch: s390x, triplet: s390x-linux-gnu, compiler: gcc-s390x-linux-gnu, ar: s390x-linux-gnu-ar, strip: s390x-linux-gnu-strip}
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 200M
+      CCACHE_COMPILERCHECK: content
     steps:
       - uses: actions/checkout@v4
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: trixie-ccache-v2-${{ matrix.arch }}-${{ hashFiles('src/**', 'include/**', 'Makefile', 'tests/**') }}
+          restore-keys: |
+            trixie-ccache-v2-${{ matrix.arch }}-
       - name: Dependencies
+        shell: bash
         run: |
-          dpkg --add-architecture armhf
+          set -eux
+          arch='${{ matrix.arch }}'
+          if [ "$arch" != amd64 ]; then dpkg --add-architecture "$arch"; fi
           apt-get update
-          apt-get install -y make pkg-config gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libx11-dev:armhf libxft-dev:armhf libfontconfig-dev:armhf
-      - name: Cross-build
-        env:
-          PKG_CONFIG_LIBDIR: /usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig
+          apt-get install -y --no-install-recommends make pkg-config ccache gettext binutils '${{ matrix.compiler }}' \
+            "libx11-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
+          if [ "$arch" != amd64 ]; then apt-get install -y "binutils-${{ matrix.triplet }}"; fi
+          if [ "$arch" = amd64 ]; then apt-get install -y python3 xvfb xauth xdotool x11-utils fonts-dejavu-core locales; fi
+      - name: Build
+        shell: bash
         run: |
-          make -j2 CC=arm-linux-gnueabihf-gcc AR=arm-linux-gnueabihf-ar test-binaries
-          arm-linux-gnueabihf-readelf -h build/test-render
-          arm-linux-gnueabihf-size build/*.o build/test-render
+          set -eux
+          arch='${{ matrix.arch }}'
+          triplet='${{ matrix.triplet }}'
+          if [ "$arch" = amd64 ]; then cc=gcc; libdir=x86_64-linux-gnu; else cc="$triplet-gcc"; libdir="$triplet"; fi
+          if [ "$arch" = i386 ]; then libdir=i386-linux-gnu; fi
+          export PKG_CONFIG_LIBDIR="/usr/lib/$libdir/pkgconfig:/usr/share/pkgconfig"
+          export CC="ccache $cc" AR='${{ matrix.ar }}'
+          make -j"$(nproc)" all test-binaries
+          ccache --show-stats
+          size build/kaarne build/desktop
+          sh scripts/package.sh "$arch" '${{ matrix.strip }}'
+      - name: Native checks
+        if: matrix.arch == 'amd64'
+        shell: bash
+        run: |
+          set -eux
+          make -j"$(nproc)" check
+          apt-get install -y --no-install-recommends ./dist/*.deb
+          kaarne --version
+          python3 tests/session.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaarne-debian-${{ matrix.arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30

@@ -1,0 +1,34 @@
+# Integration
+
+Run `kaarne` inside an X11 session with an EWMH window manager. Use `kaarne-session` for a standalone session.
+
+| Shortcut | Action |
+|---|---|
+| Super+Home | Home |
+| Super+F1 | Applications |
+| Super+F2 | Windows |
+| Super+F3 | Quick settings |
+| Tab / Shift+Tab | Focus navigation |
+| Enter | Activate |
+| Left / Right | Page navigation |
+| Escape | Back |
+
+Use `kaarne --external-panels` with an existing panel.
+
+## Platform commands
+
+| Environment variable | Purpose |
+|---|---|
+| KAARNE_PLATFORM | Device adapter executable |
+| KAARNE_SETTINGS_COMMAND | System settings executable |
+| KAARNE_KEYBOARD_COMMAND | On-screen keyboard executable |
+| KAARNE_REFRESH_COMMAND | Full display refresh executable |
+| KAARNE_ICON_THEME | Icon theme override |
+
+The platform adapter receives an operation and optional argument: `frontlight PERCENT`, `lock`, `reboot`, `poweroff`. Commands execute as the session user. Exit status determines success. Provide system authorization through the distribution.
+
+Configuration: `$XDG_CONFIG_HOME/kaarne/desktop.conf` (default `~/.config/kaarne/desktop.conf`).
+
+## Packaging
+
+CI creates Debian 13 packages for seven architectures. Download the matching artifact and install with APT to resolve runtime dependencies.

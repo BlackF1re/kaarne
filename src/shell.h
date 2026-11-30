@@ -1,0 +1,48 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef KAARNE_SHELL_H
+#define KAARNE_SHELL_H
+#include "kaarne/ui.h"
+#include <libintl.h>
+#include <sys/types.h>
+#define _(s) gettext(s)
+#define APP_LIMIT 4096
+#define SLOT_LIMIT 4096
+#define ICON_SIZE 48
+#define ICON_CACHE 64
+#define TARGET_LIMIT 256
+typedef struct {char *id,*name,*categories,*detail;} App;
+typedef struct {char *id;int state;} Slot;
+typedef struct {char *id;unsigned char data[ICON_SIZE*ICON_SIZE];int found;unsigned age;} Icon;
+typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
+    PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
+    QUICK, POWER, STATUS } View;
+typedef struct {KuRect rect;int action,arg;uint32_t id;} Target;
+typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count; uint64_t deadline; } Job;
+typedef struct {
+    Display *d;Window root,win,top,bottom;KuCanvas ui;XIM im;XIC ic;
+    Atom wm_delete,utf8,active,clients,name,net_state,skip_taskbar,net_type,desktop_type,dock_type,close,wm_protocols;
+    int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
+    int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
+    int battery,light,wifi;int dirty,need_catalog,watch,quick,confirm; KuRect damage;
+    int app_count,slot_count,icon_clock,window_count;
+    App apps[APP_LIMIT];Slot slots[SLOT_LIMIT];Icon icons[ICON_CACHE];
+    Window windows[256];Target targets[TARGET_LIMIT];int target_count;
+    KuInput input;KuEdit edit;char query[256];char message[256];char config[4096];
+    Job job;
+} Shell;
+int catalog_start(Shell *);
+int icons_start(Shell *,const int *,int);
+void job_read(Shell *);
+void job_cancel(Shell *);
+int app_find(Shell *,const char *);
+void catalog_free(Shell *);
+int watch_apps(void);
+void config_load(Shell *);
+void config_save(Shell *);
+void slots_reconcile(Shell *);
+int launch_app(Shell *,int);
+int run_command(Shell *,const char *,const char *,const char *);
+void job_timeout(Shell *);
+int job_wait_ms(Shell *);
+Icon *icon_get(Shell *,const char *);
+#endif

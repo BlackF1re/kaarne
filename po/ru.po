@@ -1,0 +1,251 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: Kaarne 0.2.0\n"
+"Language: ru\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=3; plural=(n%10==1 && n%100!=11 ? 0 : n%10>=2 && n%10<=4 && (n%100<10 || n%100>=20) ? 1 : 2);\n"
+
+msgid "Home"
+msgstr "Главная"
+
+msgid "Applications"
+msgstr "Приложения"
+
+msgid "Windows"
+msgstr "Окна"
+
+msgid "Open windows"
+msgstr "Открытые окна"
+
+msgid "Settings"
+msgstr "Настройки"
+
+msgid "Desktop"
+msgstr "Рабочий стол"
+
+msgid "Desktop settings"
+msgstr "Настройки стола"
+
+msgid "Appearance"
+msgstr "Оформление"
+
+msgid "Panels"
+msgstr "Панели"
+
+msgid "Input and language"
+msgstr "Управление и язык"
+
+msgid "Widgets"
+msgstr "Виджеты"
+
+msgid "System status"
+msgstr "Состояние системы"
+
+msgid "Quick settings"
+msgstr "Быстрые настройки"
+
+msgid "System settings"
+msgstr "Системные настройки"
+
+msgid "Memory"
+msgstr "ОЗУ"
+
+msgid "Storage"
+msgstr "Хранилище"
+
+msgid "Battery"
+msgstr "Батарея"
+
+msgid "Frontlight"
+msgstr "Подсветка"
+
+msgid "Connected"
+msgstr "Подключено"
+
+msgid "Disconnected"
+msgstr "Отключено"
+
+msgid "Unknown"
+msgstr "Неизвестно"
+
+msgid "Pending"
+msgstr "Выполняется"
+
+msgid "Confirmed"
+msgstr "Подтверждено"
+
+msgid "Stale"
+msgstr "Устарело"
+
+msgid "Failed"
+msgstr "Ошибка"
+
+msgid "Unavailable"
+msgstr "Недоступно"
+
+msgid "Grid"
+msgstr "Сетка"
+
+msgid "List"
+msgstr "Список"
+
+msgid "Categories"
+msgstr "Категории"
+
+msgid "All applications"
+msgstr "Все приложения"
+
+msgid "Search applications"
+msgstr "Поиск приложений"
+
+msgid "No matching applications"
+msgstr "Нет результатов"
+
+msgid "Loading applications…"
+msgstr "Загрузка приложений…"
+
+msgid "No open windows"
+msgstr "Нет открытых окон"
+
+msgid "Hidden applications"
+msgstr "Скрытые приложения"
+
+msgid "No hidden applications"
+msgstr "Нет скрытых приложений"
+
+msgid "Restore"
+msgstr "Восстановить"
+
+msgid "Launch"
+msgstr "Запустить"
+
+msgid "Hide from catalog"
+msgstr "Скрыть в каталоге"
+
+msgid "Application details"
+msgstr "Свойства приложения"
+
+msgid "Application"
+msgstr "Приложение"
+
+msgid "Edit pages"
+msgstr "Изменить страницы"
+
+msgid "Remove"
+msgstr "Убрать"
+
+msgid "Cancel"
+msgstr "Отмена"
+
+msgid "Done"
+msgstr "Готово"
+
+msgid "Close"
+msgstr "Закрыть"
+
+msgid "Pages"
+msgstr "Страницы"
+
+msgid "New page"
+msgstr "Новая страница"
+
+#, c-format
+msgid "Page %d"
+msgstr "Страница %d"
+
+msgid "Start page"
+msgstr "Стартовая"
+
+msgid "Set start page"
+msgstr "Сделать стартовой"
+
+msgid "Edit layout"
+msgstr "Редактирование"
+
+msgid "Add new applications automatically"
+msgstr "Авторазмещение приложений"
+
+msgid "Show application labels"
+msgstr "Показывать подписи"
+
+msgid "Show navigation panel"
+msgstr "Панель навигации"
+
+msgid "Panel height"
+msgstr "Высота панели"
+
+msgid "Light"
+msgstr "Светлая"
+
+msgid "Dark"
+msgstr "Тёмная"
+
+msgid "Monochrome"
+msgstr "Монохромная"
+
+msgid "Keyboard"
+msgstr "Клавиатура"
+
+msgid "On-screen keyboard"
+msgstr "Экранная клавиатура"
+
+msgid "Full refresh"
+msgstr "Полное обновление"
+
+msgid "Power"
+msgstr "Питание"
+
+msgid "Lock"
+msgstr "Заблокировать"
+
+msgid "Restart"
+msgstr "Перезагрузить"
+
+msgid "Power off"
+msgstr "Выключить"
+
+msgid "Confirm action"
+msgstr "Подтверждение"
+
+msgid "Confirm"
+msgstr "Подтвердить"
+
+msgid "Restart the device?"
+msgstr "Перезагрузить устройство?"
+
+msgid "Power off the device?"
+msgstr "Выключить устройство?"
+
+msgid "Remove this empty page?"
+msgstr "Удалить пустую страницу?"
+
+msgid "Operation failed"
+msgstr "Ошибка операции"
+
+msgid "Application launch failed"
+msgstr "Не удалось запустить приложение"
+
+msgid "System action failed"
+msgstr "Ошибка системной операции"
+
+msgid "Operation timed out"
+msgstr "Время ожидания истекло"
+
+msgid "Refresh values"
+msgstr "Обновить данные"
+
+msgid "System locale"
+msgstr "Системная локаль"
+
+msgid "Keyboard shortcuts"
+msgstr "Сочетания клавиш"
+
+#, c-format
+msgid "%lu / %lu MiB"
+msgstr "%lu / %lu МиБ"
+
+#, c-format
+msgid "%.1f GiB free"
+msgstr "%.1f ГиБ свободно"

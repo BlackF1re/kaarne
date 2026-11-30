@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Kaarne
+Comment=Lightweight desktop for electronic paper
+Exec=kaarne-session
+TryExec=kaarne-session
+Type=Application
+DesktopNames=Kaarne

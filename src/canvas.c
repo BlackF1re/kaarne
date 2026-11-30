@@ -76,6 +76,7 @@ static KuRect inset(KuRect r,int d){
 }
 static void fill(KuCanvas *c,KuRect r,int radius,KuColor col){
     if(!good(r))return;
+    if(c->clipped){KuRect q=ku_intersect(r,c->clip);if(!q.w||!q.h)return;}
     radius=max(0,min(radius,min(r.w,r.h)/2));
     color(c,col);
     if(!radius){
@@ -152,6 +153,7 @@ static void restore_clip(KuCanvas *c,bool clipped,KuRect old){
 void ku_text(KuCanvas *c,KuRect r,KuFont f,KuColor col,const char *s,bool center){
     if(!s||!good(r))return;
     bool clipped=c->clipped;KuRect old=c->clip;
+    if(clipped){KuRect q=ku_intersect(r,old);if(!q.w||!q.h)return;}
     ku_clip(c,clipped?ku_intersect(r,old):r);
     size_t n=bounded_len(s);
     int full=measure(c,f,s,n), ell=advance(c,pick(c,f,0x2026),0x2026);
@@ -175,7 +177,7 @@ void ku_edit_field(KuCanvas *c,KuRect r,const char *s,size_t cursor,unsigned fla
     KuRect area={r.x+16,r.y+4,r.w-32,r.h-8};
     if(!good(area))return;
     size_t n=bounded_len(s);if(cursor>n)cursor=n;
-    while(cursor<n&&((unsigned char)s[cursor]&0xc0)==0x80)cursor--;
+    while(cursor>0&&cursor<n&&((unsigned char)s[cursor]&0xc0)==0x80)cursor--;
     bool clipped=c->clipped;KuRect old=c->clip;
     ku_clip(c,clipped?ku_intersect(area,old):area);
     int cw=measure(c,KU_BODY,s,cursor);
@@ -211,6 +213,7 @@ static void path(KuCanvas *c,KuRect r,const Point *p,size_t n,KuColor col){
 #define P(...) path(c,r,(Point[]){__VA_ARGS__},sizeof((Point[]){__VA_ARGS__})/sizeof(Point),col)
 void ku_icon(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
     if(!good(r))return;
+    if(c->clipped){KuRect q=ku_intersect(r,c->clip);if(!q.w||!q.h)return;}
     int side=min(r.w,r.h);
     r=(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side};
     bool clipped=c->clipped;KuRect old=c->clip;

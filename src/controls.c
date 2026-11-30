@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "kaarne/ui.h"
 #include <stdio.h>
+#include <libintl.h>
 
 static int min(int a,int b){return a<b?a:b;}
 static int max(int a,int b){return a>b?a:b;}
@@ -115,7 +116,7 @@ void ku_status(KuCanvas *c,KuRect r,KuStatus state,const char *title,const char 
     static const char *const states[]={"Unknown","Pending","Confirmed","Stale","Failed","Unavailable"};
     const char *label=(unsigned)state<sizeof states/sizeof states[0]?states[state]:states[0];
     int h=r.h/3;
-    ku_text(c,(KuRect){r.x+16,r.y+2,r.w-32,h},KU_META,KU_MUTED,label,false);
+    ku_text(c,(KuRect){r.x+16,r.y+2,r.w-32,h},KU_META,KU_MUTED,dgettext("kaarne",label),false);
     ku_text(c,(KuRect){r.x+16,r.y+h,r.w-32,h},KU_BODY,KU_INK,title,false);
     ku_text(c,(KuRect){r.x+16,r.y+2*h,r.w-32,r.h-2*h},KU_SECONDARY,KU_MUTED,detail,false);
 }

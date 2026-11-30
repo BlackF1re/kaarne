@@ -1,44 +1,26 @@
 # Architecture
 
-## Scope
-
-The current deliverable is a small static control library, not a desktop shell.
-
-| Layer | Owner |
+| Component | Responsibility |
 |---|---|
-| UI primitives and input state | libkaarne-ui |
-| Layout, navigation, application state | Future Kaarne shell |
-| Window management | Existing X11 window manager |
-| Waveforms, ghosting, physical refresh | Display backend |
-| Privileged system operations | Platform services |
+| Kaarne | Workspace, navigation, panels, window requests, settings |
+| libkaarne-ui | Xlib/Xft controls, focus, input and clipped rendering |
+| Desktop helper | XDG entries, GIO launching, themed icon decoding |
+| Window manager | X11 window placement, focus and fullscreen |
+| Display backend | Physical refresh, waveforms and ghosting |
+| Platform adapter | Device-specific settings and power operations |
 
-## Stack
+The resident shell uses C11, Xlib, Xft and Fontconfig. Short-lived desktop helpers use GIO and GdkPixbuf. The shell owns one event loop, one canvas and one 48 × 48 staging image. The cache holds up to 64 grayscale icons. Applications remain separate X11 clients.
 
-C11 + Xlib + Xft + Fontconfig (FreeType through Xft). GNU make and pkg-config are build-only dependencies.
+The catalog updates on filesystem events. Configuration uses atomic replacement under XDG_CONFIG_HOME.
 
-The library draws directly to a caller-owned X11 drawable using one GC and one XftDraw. Colors and four font sizes are initialized once per canvas. No mandatory pixmaps, retained widget tree, compositor, event thread, timers, background process or image decoder.
+## Resource budgets
 
-The caller owns the event loop, layout, control IDs, application state, focus routing, XIM and dirty rectangles. Input primitives return results; they never perform system operations.
+| Metric | Target |
+|---|---|
+| Idle shell PSS | 2–4 MiB initially; ≤6 MiB with panels |
+| Stripped shell | ≤512 KiB |
+| Input to X11 | ≤20 ms |
+| Page preparation p95 | ≤50 ms |
+| Idle CPU | Event-driven, near zero |
 
-No PB626-specific driver access. The existing PB626 XDamage bridge remains responsible for display updates.
-
-## Resource targets
-
-These are shell targets, not measured library results.
-
-- Idle PSS: 2–4 MiB initially; at most 6 MiB with panels and basic widgets.
-- Stripped executable: at most 512 KiB, excluding libraries and assets.
-- Input to X11 update: at most 20 ms.
-- Page preparation: at most 50 ms p95.
-- No periodic UI wakeups while hidden.
-
-Measure on the target, including server-side resources and physical display latency separately.
-
-## Roadmap
-
-1. Control library and native/armhf CI.
-2. Desktop, XDG application catalog and window switching.
-3. Panels, widgets, settings and platform integration.
-4. Hardware qualification and resource measurements.
-
-No desktop screens are included in the current milestone.
+Measure PSS, helper peak PSS, X11 resources, CPU and physical update latency independently. CI logs native startup and idle metrics.

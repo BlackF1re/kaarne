@@ -1,43 +1,49 @@
 <p align="center">
-  <img src="assets/kaarne.png" alt="Kaarne" width="144">
+  <img src="assets/banner.svg" alt="Kaarne — a Linux desktop for electronic paper" width="100%">
 </p>
 
-<h1 align="center">Kaarne</h1>
+<p align="center">
+  <a href="https://github.com/BlackF1re/kaarne/actions/workflows/build.yml"><img alt="Build" src="https://github.com/BlackF1re/kaarne/actions/workflows/build.yml/badge.svg"></a>
+  <a href="LICENSE"><img alt="License: GPL-2.0-or-later" src="https://img.shields.io/badge/license-GPL--2.0--or--later-555555"></a>
+  <img alt="X11" src="https://img.shields.io/badge/display-X11-555555">
+  <img alt="Language: C11" src="https://img.shields.io/badge/language-C11-555555">
+</p>
 
 An ultra-lightweight, full-featured Linux desktop environment bringing a modern user experience to E-Ink devices.
 
-## Status
+## Features
 
-Early development. The control library is the first milestone; the desktop shell is not implemented yet.
+- Native X11 shell with a paged workspace, application catalog and window switching.
+- XDG desktop entries, localized metadata, themed icons and standard application launching.
+- Rounded grayscale controls, visible focus, static feedback and discrete navigation.
+- Configurable grid, navigation panel, widgets and light, dark and monochrome themes.
+- GNU gettext localization and XIM input.
+- Event-driven catalog updates and bounded icon cache.
 
-## Design
+## Install
 
-- Native C11, Xlib and Xft.
-- White-first grayscale UI, rounded controls and visible focus.
-- Event-driven updates, no animation, compositor or resident UI helpers.
-- Standard X11 clients remain independent.
-- PocketBook 626 Plus (ARMv7, 256 MiB) is the reference target.
+Download the Debian package for your architecture from [GitHub Actions](https://github.com/BlackF1re/kaarne/actions/workflows/build.yml).
+
+```sh
+sudo apt install ./kaarne_0.2.0_armhf.deb
+```
+
+Choose **Kaarne** in the X11 session selector, or run `kaarne` in an existing X11 session.
+
+Packages: amd64, arm64, armhf, i386, riscv64, ppc64el, s390x.
 
 ## Build
 
-Dependencies: a C compiler, make, pkg-config, libX11, libXft, Fontconfig and development headers.
-
-On Debian:
-
 ```sh
-sudo apt install build-essential pkg-config libx11-dev libxft-dev libfontconfig-dev
-make
+sudo apt install build-essential pkg-config gettext libx11-dev libxft-dev \
+    libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev
+make -j"$(nproc)"
 ```
-
-Tests: install `xvfb` and `xauth`, then run `make check`.
-See [the build workflow](.github/workflows/build.yml) for native and armhf builds.
 
 ## Documentation
 
-- [Architecture](docs/architecture.md)
-- [Design system](docs/design-system.md)
-- [Control API](docs/controls.md)
+[Architecture](docs/architecture.md) · [Design system](docs/design-system.md) · [Controls](docs/controls.md) · [Integration](docs/integration.md) · [Localization](docs/localization.md)
 
 ## License
 
-GPL-2.0-or-later. See [LICENSE](LICENSE).
+[GPL-2.0-or-later](LICENSE)
