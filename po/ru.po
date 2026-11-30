@@ -671,3 +671,12 @@ msgstr "Слева"
 
 msgid "Right"
 msgstr "Справа"
+
+msgid "Status labels"
+msgstr "Подписи индикаторов"
+
+msgid "Show battery label"
+msgstr "Показывать заряд батареи"
+
+msgid "Show Wi-Fi signal label"
+msgstr "Показывать уровень сигнала Wi-Fi"

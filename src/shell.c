@@ -66,8 +66,8 @@ static Window create_window(Shell *,int,int,int);
 static int overlay_h, overlay_y, root_w, root_h;
 static int active_surface, pending_power;
 static int history[16],history_count;
-static int view_pages[TABS_SETTINGS+1];
-static uint32_t view_focus[TABS_SETTINGS+1];
+static int view_pages[STATUS_LABEL_SETTINGS+1];
+static uint32_t view_focus[STATUS_LABEL_SETTINGS+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
@@ -259,16 +259,30 @@ static void sample(Shell *s){
     }closedir(rf);}
     sample_battery(s);
     sample_backlight(s);
-    s->wifi=-1;
+    s->wifi=-1;s->wifi_dbm=0;s->wifi_monitor=0;
     snprintf(base,sizeof base,"%s/class/net",sysfs_root());
     DIR *d=opendir(base);if(d){
         struct dirent *e;while((e=readdir(d))){
             char path[2048];snprintf(path,sizeof path,"%s/%s/wireless",base,e->d_name);
             if(access(path,F_OK)){snprintf(path,sizeof path,"%s/%s/phy80211",base,e->d_name);if(access(path,F_OK))continue;}
+            snprintf(path,sizeof path,"%s/%s/type",base,e->d_name);
+            if(read_number(path,0)==803){s->wifi_monitor=1;continue;}
+            snprintf(path,sizeof path,"%s/%s/carrier",base,e->d_name);
+            int carrier=read_number(path,-1);
             snprintf(path,sizeof path,"%s/%s/operstate",base,e->d_name);
             FILE *f=fopen(path,"r");char state[32];
-            if(f){if(fgets(state,sizeof state,f))s->wifi=!strncmp(state,"up",2);fclose(f);}
-            if(s->wifi==1)break;
+            int linked=0;if(f){if(fgets(state,sizeof state,f))linked=!strncmp(state,"up",2);fclose(f);}
+            if(carrier>=0)linked=carrier==1;
+            if(s->wifi!=1)s->wifi=linked;
+            if(linked){
+                FILE *wireless=fopen("/proc/net/wireless","r");
+                if(wireless){char line[256],name[64];double quality,dbm;
+                    while(fgets(line,sizeof line,wireless))
+                        if(sscanf(line," %63[^:]: %*x %lf %lf",name,&quality,&dbm)==3&&!strcmp(name,e->d_name)&&dbm<0&&dbm>=-120){s->wifi_dbm=(int)dbm;break;}
+                    fclose(wireless);
+                }
+                break;
+            }
         }closedir(d);
     }
 }
@@ -810,11 +824,17 @@ static int light_controls(Shell *s,int w,int y){
         bool separate=s->light_enabled>=0;
         bool enabled=s->job.kind!=4&&s->job.kind!=7&&s->light_can_set;
         int level=separate?s->light_level:s->light;
-        if(separate){check_enabled(s,(KuRect){24,y,w-48,64},_("Frontlight"),s->light_enabled,LIGHT,101,s->job.kind!=4&&s->job.kind!=7&&s->light_can_toggle);y+=72;}
         char value[32];snprintf(value,sizeof value,"%d%%",level);
         text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Brightness"));
         ku_text(&s->ui,(KuRect){w-120,y,96,40},KU_BODY,KU_INK,value,true);y+=44;
-        KuRect minus={24,y,64,64},track={96,y,w-192,64},plus={w-88,y,64,64};
+        int left=24;
+        if(separate){
+            KuRect toggle={24,y,64,64};
+            bool can=s->job.kind!=4&&s->job.kind!=7&&s->light_can_toggle;
+            ku_round_control(&s->ui,toggle,s->light_enabled?2:1,can?flags(s):KU_UNAVAILABLE);
+            target_enabled(s,toggle,LIGHT,101,can);left+=72;
+        }
+        KuRect minus={left,y,64,64},track={left+72,y,w-96-left-72,64},plus={w-88,y,64,64};
         ku_icon_button(&s->ui,minus,KU_MINUS,enabled&&level>(separate?1:0)?flags(s):KU_UNAVAILABLE);
         target_enabled(s,minus,LIGHT,-10,enabled&&level>(separate?1:0));
         ku_slider(&s->ui,track,level,100,enabled?flags(s):KU_UNAVAILABLE);
@@ -1023,6 +1043,11 @@ static void appearance(Shell *s){
     if(access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
         row(s,(KuRect){24,y+88,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
 }
+static void status_label_settings(Shell *s){
+    int y=heading(s,_("Status labels"),1);
+    check(s,(KuRect){24,y,s->w-48,64},_("Show battery label"),s->battery_label_visible,TOGGLE,250);
+    check(s,(KuRect){24,y+72,s->w-48,64},_("Show Wi-Fi signal label"),s->wifi_label_visible,TOGGLE,251);
+}
 static void tabs_settings(Shell *s){
     int y=heading(s,_("Application tabs"),1);
     check(s,(KuRect){24,y,s->w-48,64},_("Show application tabs"),s->tabs_visible,TOGGLE,210);y+=72;
@@ -1042,9 +1067,12 @@ static void panel_settings(Shell *s){
     int y=heading(s,_("Panels"),1);
     check(s,(KuRect){24,y,s->w-48,64},_("Show navigation panel"),s->panel_visible,TOGGLE,CFG_PANEL);y+=72;
     int half=(s->w-56)/2;
+    row(s,(KuRect){24,y,half,64},_("Application tabs"),NULL,GO,TABS_SETTINGS);
+    row(s,(KuRect){32+half,y,half,64},_("Status labels"),NULL,GO,STATUS_LABEL_SETTINGS);y+=72;
     const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
-    for(int i=0;i<4;i++)button(s,(KuRect){24+(i%2)*(half+8),y+(i/2)*72,half,64},edges[i],s->panel_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,200+i);
-    y+=144;
+    int edge_w=(s->w-72)/4;
+    for(int i=0;i<4;i++)button(s,(KuRect){24+i*(edge_w+8),y,edge_w,64},edges[i],s->panel_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,200+i);
+    y+=72;
     char label[64];snprintf(label,sizeof label,_("Panel height: %d px"),s->panel_height);
     text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
     int w=(s->w-64)/3;
@@ -1058,8 +1086,7 @@ static void panel_settings(Shell *s){
         KuRect q={24+col*(half+8),y+r*72,half,64};
         ku_checkbox(&s->ui,q,names[i],flags(s)|(s->panel_keys&(1<<i)?KU_SELECTED:0));target(s,q,PANEL_KEY,i);
     }
-    y+=144;
-    row(s,(KuRect){24,y,s->w-48,64},_("Application tabs"),NULL,GO,TABS_SETTINGS);
+
 }
 static void input_settings(Shell *s){
     int y=heading(s,_("Input and language"),1);
@@ -1196,7 +1223,7 @@ static void body(Shell *s){
     case HOME:home(s,0);break;case EDIT:home(s,1);break;case APPS:case FOLDER_PICK:applications(s);break;
     case WINDOWS:windows(s);break;case SETTINGS:settings(s);break;case DESKTOP:desktop_settings(s);break;
     case PAGES:pages(s);break;case CATEGORIES:categories_view(s);break;case HIDDEN:hidden_view(s);break;
-    case APPEARANCE:appearance(s);break;case PANELS:panel_settings(s);break;case TABS_SETTINGS:tabs_settings(s);break;case INPUT:input_settings(s);break;
+    case APPEARANCE:appearance(s);break;case PANELS:panel_settings(s);break;case TABS_SETTINGS:tabs_settings(s);break;case STATUS_LABEL_SETTINGS:status_label_settings(s);break;case INPUT:input_settings(s);break;
     case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
     case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;
     case DISPLAY_SETTINGS:display_settings(s);break;case NETWORK_SETTINGS:network_settings(s);break;
@@ -1280,8 +1307,17 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     time_t now=time(NULL);struct tm tm;char clock[64],date[128];
     localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);strftime(date,sizeof date,"%a, %e %b",&tm);
     text(s,(KuRect){24,0,100,64},KU_BODY,KU_INK,clock);
-    text(s,(KuRect){136,0,max(0,root_w-292),64},KU_SECONDARY,KU_MUTED,date);
-    ku_icon(&s->ui,(KuRect){root_w-146,16,32,32},KU_WIFI,s->wifi==1?KU_INK:KU_MUTED);
+    text(s,(KuRect){136,0,max(0,root_w-328),64},KU_SECONDARY,KU_MUTED,date);
+    if(s->wifi_enabled!=0&&(s->wifi>=0||s->wifi_enabled>0||s->wifi_monitor)){
+        int bars=s->wifi_dbm>=-55?4:s->wifi_dbm>=-67?3:s->wifi_dbm>=-80?2:1;
+        if(!s->wifi_dbm)bars=0;
+        int state=s->wifi_monitor?3:s->wifi==1?0:1;
+        ku_wifi_status(&s->ui,(KuRect){root_w-174,0,64,40},bars,state);
+        if(s->wifi_label_visible&&s->wifi==1&&s->wifi_dbm&&!s->wifi_monitor){
+            char signal[24];snprintf(signal,sizeof signal,"%d dBm",s->wifi_dbm);
+            ku_text(&s->ui,(KuRect){root_w-190,38,96,24},KU_META,KU_ACTION,signal,true);
+        }
+    }
     draw_battery(s);
     ku_surface(&s->ui,(KuRect){0,62,root_w,2},0,KU_LINE,KU_LINE,0);
     }
@@ -1363,8 +1399,8 @@ static void quick_draw(Shell *s){
         button(s,(KuRect){32+half,y,w-56-half,64},_("Full refresh"),KU_SECONDARY_BUTTON,REFRESH,0);
     }else button(s,(KuRect){24,y,w-48,64},_("Keyboard"),KU_SECONDARY_BUTTON,KEYBOARD,0);
     y+=72;
-    button(s,(KuRect){24,y,(w-56)/2,64},_("Kaarne settings"),KU_SECONDARY_BUTTON,GO,SETTINGS);
-    button(s,(KuRect){32+(w-56)/2,y,w-56-(w-56)/2,64},_("Power"),KU_SECONDARY_BUTTON,GO,POWER);
+    button(s,(KuRect){24,y,w-120,64},_("Kaarne settings"),KU_SECONDARY_BUTTON,GO,SETTINGS);
+    KuRect power={w-88,y,64,64};ku_round_control(&s->ui,power,0,flags(s));target(s,power,GO,POWER);
     if(s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9){
         ku_surface(&s->ui,(KuRect){24,overlay_h-44,w-48,36},8,KU_SURFACE,KU_LINE,1);
         text(s,(KuRect){32,overlay_h-44,w-64,36},KU_META,KU_INK,_("Applying…"));
@@ -2073,7 +2109,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;job_read(s);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_battery(s);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==NETWORK_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==NETWORK_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+            int kind=s->job.kind;job_read(s);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==NETWORK_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==NETWORK_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
         }
         job_timeout(s);
         if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}

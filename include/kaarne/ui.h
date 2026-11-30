@@ -55,6 +55,8 @@ void ku_surface(KuCanvas *, KuRect, int radius, KuColor fill, KuColor border, in
 int ku_text_width(KuCanvas *, KuFont, const char *);
 void ku_text(KuCanvas *, KuRect, KuFont, KuColor, const char *, bool center);
 void ku_icon(KuCanvas *, KuRect, KuIcon, KuColor);
+void ku_wifi_status(KuCanvas *, KuRect, int bars, int state);
+void ku_round_control(KuCanvas *, KuRect, int kind, unsigned flags);
 /* 74 x 62 status indicator. Label and fill are independent; unknown=-1. */
 void ku_battery(KuCanvas *, int x, int y, int percent, bool charging, bool full, const char *label);
 void ku_button(KuCanvas *, KuRect, const char *, KuButton, unsigned flags);

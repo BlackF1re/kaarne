@@ -144,10 +144,10 @@ def check_ui(size, display, language):
             quick = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$").splitlines()[0]
             qx, qy, qw, qh = geometry(quick)
             # The same disabled target must reject repeated pointer and keyboard activation.
-            run("xdotool", "mousemove", str(qx + qw - 60), str(qy + 110), "click", "1")
+            run("xdotool", "mousemove", str(qx + 56), str(qy + 164), "click", "1")
             wait(log.exists, "Independent light power command")
             time.sleep(.15)
-            run("xdotool", "mousemove", str(qx + qw - 60), str(qy + 110), "click", "1")
+            run("xdotool", "mousemove", str(qx + 56), str(qy + 164), "click", "1")
             key("Return")
             wait(lambda: (fake / "bl_power").read_text().strip() == "0", "Light enabled")
             assert log.read_text().splitlines() == ["light-on"], log.read_text()

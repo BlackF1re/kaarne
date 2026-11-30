@@ -309,3 +309,58 @@ void ku_icon(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
     restore_clip(c,clipped,old);
 }
 #undef P
+
+/* Native-size 40px masks traced from the approved reader icon references.
+ * A bounded batch of X rectangles preserves the exact monochrome silhouettes;
+ * no pixmap cache, image decoder, extra process or theme-specific asset. */
+static const uint64_t glyph_wifi0[]={UINT64_C(0x0000180000),UINT64_C(0x00007e0000),UINT64_C(0x00007e0000),UINT64_C(0x0000ff0000),UINT64_C(0x0000ff0000),UINT64_C(0x00007e0000),UINT64_C(0x00007e0000),UINT64_C(0x0000180000)};
+#define GLYPH_wifi0 glyph_wifi0,26,(int)(sizeof glyph_wifi0/sizeof glyph_wifi0[0])
+static const uint64_t glyph_wifi1[]={UINT64_C(0x00007e0000),UINT64_C(0x0001ff8000),UINT64_C(0x0007ffe000),UINT64_C(0x000ffff000),UINT64_C(0x001fe7f800),UINT64_C(0x001f00f800),UINT64_C(0x001e007800),UINT64_C(0x000c003000)};
+#define GLYPH_wifi1 glyph_wifi1,19,(int)(sizeof glyph_wifi1/sizeof glyph_wifi1[0])
+static const uint64_t glyph_wifi2[]={UINT64_C(0x0001ff8000),UINT64_C(0x000ffff000),UINT64_C(0x001ffff800),UINT64_C(0x007e007e00),UINT64_C(0x00f8001f00),UINT64_C(0x01f0000f80),UINT64_C(0x03c00003c0),UINT64_C(0x0380000180)};
+#define GLYPH_wifi2 glyph_wifi2,13,(int)(sizeof glyph_wifi2/sizeof glyph_wifi2[0])
+static const uint64_t glyph_wifi3[]={UINT64_C(0x0007ffe000),UINT64_C(0x003ffffc00),UINT64_C(0x00ffffff00),UINT64_C(0x01fc003f80),UINT64_C(0x07e00007e0),UINT64_C(0x0f800001f0),UINT64_C(0x1f000000f8),UINT64_C(0x3c0000003c),UINT64_C(0x780000001e),UINT64_C(0x700000000e)};
+#define GLYPH_wifi3 glyph_wifi3,6,(int)(sizeof glyph_wifi3/sizeof glyph_wifi3[0])
+static const uint64_t glyph_alert[]={UINT64_C(0x0007ffe000),UINT64_C(0x003ffffc00),UINT64_C(0x00ffffff00),UINT64_C(0x01fc003f80),UINT64_C(0x07e00007e0),UINT64_C(0x0f800001f0),UINT64_C(0x1f000000f8),UINT64_C(0x3c01ff803c),UINT64_C(0x780ffff01e),UINT64_C(0x701ffff80e),UINT64_C(0x007e007e00),UINT64_C(0x00f8001f00),UINT64_C(0x01f0000f80),UINT64_C(0x03c00003c0),UINT64_C(0x0180ff0180),UINT64_C(0x0003ffc000),UINT64_C(0x0007ffe000),UINT64_C(0x000f81cf80),UINT64_C(0x000e001fc0),UINT64_C(0x000c003de0),UINT64_C(0x0000003df0),UINT64_C(0x00003c7df0),UINT64_C(0x00007e7df0),UINT64_C(0x00007e7df0),UINT64_C(0x00007e3de0),UINT64_C(0x00007e3de0),UINT64_C(0x00003c1fc0),UINT64_C(0x0000000200)};
+#define GLYPH_alert glyph_alert,6,(int)(sizeof glyph_alert/sizeof glyph_alert[0])
+static const uint64_t glyph_disconnected[]={UINT64_C(0x0600000000),UINT64_C(0x0707ffe000),UINT64_C(0x079ffffc00),UINT64_C(0x03cfffff00),UINT64_C(0x01e4003f80),UINT64_C(0x04f00007e0),UINT64_C(0x0e780001f0),UINT64_C(0x1f3c0000f8),UINT64_C(0x3c1e7f803c),UINT64_C(0x780f3ff01e),UINT64_C(0x70279ff80e),UINT64_C(0x0073c07e00),UINT64_C(0x00f9e01f00),UINT64_C(0x01f0f00f80),UINT64_C(0x03c07803c0),UINT64_C(0x01803c0180),UINT64_C(0x00039ec000),UINT64_C(0x0007cf6000),UINT64_C(0x000f87b000),UINT64_C(0x000e03d800),UINT64_C(0x000c01e000),UINT64_C(0x000000f000),UINT64_C(0x00003c7800),UINT64_C(0x00007e3c00),UINT64_C(0x00007e1e00),UINT64_C(0x00007e0f00),UINT64_C(0x00007e0780),UINT64_C(0x00003c0380),UINT64_C(0x0000000180)};
+#define GLYPH_disconnected glyph_disconnected,5,(int)(sizeof glyph_disconnected/sizeof glyph_disconnected[0])
+static const uint64_t glyph_monitor[]={UINT64_C(0x0000180000),UINT64_C(0x0000180000),UINT64_C(0x0000180000),UINT64_C(0x0060180600),UINT64_C(0x0030000c00),UINT64_C(0x0030000c00),UINT64_C(0x0000000000),UINT64_C(0x0000000000),UINT64_C(0x0001ff8000),UINT64_C(0x700ffff00e),UINT64_C(0x301ffff80c),UINT64_C(0x007e007e00),UINT64_C(0x00f8001f00),UINT64_C(0x01f0000f80),UINT64_C(0x03c00003c0),UINT64_C(0x0180180180),UINT64_C(0x0001998000),UINT64_C(0x0001998000),UINT64_C(0x0001818000),UINT64_C(0x001c003800),UINT64_C(0x000c003000),UINT64_C(0x0004002000),UINT64_C(0x00003c0000),UINT64_C(0x00007e0000),UINT64_C(0x00007e0000),UINT64_C(0x00007e0000),UINT64_C(0x00007e0000),UINT64_C(0x00003c0000)};
+#define GLYPH_monitor glyph_monitor,5,(int)(sizeof glyph_monitor/sizeof glyph_monitor[0])
+static const uint64_t glyph_power[]={UINT64_C(0x0000180000),UINT64_C(0x00003c0000),UINT64_C(0x00003c0000),UINT64_C(0x00003c0000),UINT64_C(0x00043c0000),UINT64_C(0x001e3c7800),UINT64_C(0x003e3c7c00),UINT64_C(0x007e3c3e00),UINT64_C(0x007c3c1f00),UINT64_C(0x00f03c0f00),UINT64_C(0x01f03c0f80),UINT64_C(0x01e03c0780),UINT64_C(0x01e03c0380),UINT64_C(0x03c03c03c0),UINT64_C(0x03c03c03c0),UINT64_C(0x03c01803c0),UINT64_C(0x03c00003c0),UINT64_C(0x03c00003c0),UINT64_C(0x03c00003c0),UINT64_C(0x01c00003c0),UINT64_C(0x01e0000780),UINT64_C(0x01e0000780),UINT64_C(0x00f0000f80),UINT64_C(0x00f8001f00),UINT64_C(0x007c003e00),UINT64_C(0x003f007e00),UINT64_C(0x001fe7fc00),UINT64_C(0x000ffff000),UINT64_C(0x0007ffe000),UINT64_C(0x0000ff8000)};
+#define GLYPH_power glyph_power,5,(int)(sizeof glyph_power/sizeof glyph_power[0])
+static const uint64_t glyph_bulb[]={UINT64_C(0x0000180000),UINT64_C(0x0001ff0000),UINT64_C(0x000300c000),UINT64_C(0x0004002000),UINT64_C(0x0008001000),UINT64_C(0x0010000800),UINT64_C(0x0030000c00),UINT64_C(0x0020000400),UINT64_C(0x0020000400),UINT64_C(0x0060000400),UINT64_C(0x0060000600),UINT64_C(0x0060240600),UINT64_C(0x0061248600),UINT64_C(0x0021bd8400),UINT64_C(0x0020c30400),UINT64_C(0x0030420c00),UINT64_C(0x0010420800),UINT64_C(0x0008421000),UINT64_C(0x000c003000),UINT64_C(0x0004242000),UINT64_C(0x0006246000),UINT64_C(0x0002244000),UINT64_C(0x0002244000),UINT64_C(0x0002244000),UINT64_C(0x0001ff8000),UINT64_C(0x0001008000),UINT64_C(0x0001078000),UINT64_C(0x0001f08000),UINT64_C(0x0001078000),UINT64_C(0x0001f08000),UINT64_C(0x0001818000),UINT64_C(0x0000ff0000),UINT64_C(0x00003c0000)};
+#define GLYPH_bulb glyph_bulb,3,(int)(sizeof glyph_bulb/sizeof glyph_bulb[0])
+static const uint64_t glyph_bulb_on[]={UINT64_C(0x0000100000),UINT64_C(0x0000100000),UINT64_C(0x0000100000),UINT64_C(0x0010100800),UINT64_C(0x0018101800),UINT64_C(0x0008001000),UINT64_C(0x000c002000),UINT64_C(0x0000000000),UINT64_C(0x0000ff0000),UINT64_C(0x0c0301c020),UINT64_C(0x07043060c0),UINT64_C(0x0188e03180),UINT64_C(0x0013001800),UINT64_C(0x0032000800),UINT64_C(0x0024000c00),UINT64_C(0x0024000400),UINT64_C(0x0068000400),UINT64_C(0x0068000400),UINT64_C(0x3e6024047c),UINT64_C(0x0061258400),UINT64_C(0x0021ff0400),UINT64_C(0x0020820c00),UINT64_C(0x0030420800),UINT64_C(0x0010421800),UINT64_C(0x0088401100),UINT64_C(0x030c0421c0),UINT64_C(0x0e04246060),UINT64_C(0x0006244000),UINT64_C(0x0002244000),UINT64_C(0x0002244000),UINT64_C(0x000224c000),UINT64_C(0x0001ff8000),UINT64_C(0x0001008000),UINT64_C(0x00017f8000),UINT64_C(0x0001008000),UINT64_C(0x00013f8000),UINT64_C(0x0001808000),UINT64_C(0x0001830000),UINT64_C(0x00007e0000),UINT64_C(0x00003c0000)};
+#define GLYPH_bulb_on glyph_bulb_on,0,(int)(sizeof glyph_bulb_on/sizeof glyph_bulb_on[0])
+static void glyph_mask(KuCanvas *c,KuRect r,const uint64_t *rows,int first,int count,KuColor col){
+    int ox=r.x+(r.w-40)/2,oy=r.y+(r.h-40)/2;
+    XRectangle rects[800];int n=0;
+    for(int y=0;y<count;y++){
+        for(int x=0;x<40;){
+            if(!(rows[y]&(UINT64_C(1)<<(39-x)))){x++;continue;}
+            int start=x++;while(x<40&&(rows[y]&(UINT64_C(1)<<(39-x))))x++;
+            rects[n++]=(XRectangle){(short)(ox+start),(short)(oy+first+y),(unsigned short)(x-start),1};
+        }
+    }
+    color(c,col);if(n)XFillRectangles(c->display,c->drawable,c->gc,rects,n);
+}
+void ku_wifi_status(KuCanvas *c,KuRect r,int bars,int state){
+    if(state==1)glyph_mask(c,r,GLYPH_disconnected,KU_ACTION);
+    else if(state==2)glyph_mask(c,r,GLYPH_alert,KU_ACTION);
+    else if(state==3)glyph_mask(c,r,GLYPH_monitor,KU_ACTION);
+    else{
+        glyph_mask(c,r,GLYPH_wifi0,bars>=1?KU_ACTION:KU_LINE);
+        glyph_mask(c,r,GLYPH_wifi1,bars>=2?KU_ACTION:KU_LINE);
+        glyph_mask(c,r,GLYPH_wifi2,bars>=3?KU_ACTION:KU_LINE);
+        glyph_mask(c,r,GLYPH_wifi3,bars>=4?KU_ACTION:KU_LINE);
+    }
+}
+void ku_round_control(KuCanvas *c,KuRect r,int kind,unsigned flags){
+    int side=min(r.w,r.h);r=(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side};
+    ku_surface(c,r,side/2,KU_SURFACE,(flags&KU_FOCUSED)?KU_INK:KU_SURFACE,(flags&KU_FOCUSED)?3:0);
+    KuColor ink=flags&KU_UNAVAILABLE?KU_DISABLED:KU_ACTION;
+    if(kind==0)glyph_mask(c,r,GLYPH_power,ink);
+    else if(kind==1)glyph_mask(c,r,GLYPH_bulb,ink);
+    else glyph_mask(c,r,GLYPH_bulb_on,ink);
+}
