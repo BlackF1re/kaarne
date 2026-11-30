@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #define _GNU_SOURCE
 #include "shell.h"
+#include "buttons.h"
+#include <X11/extensions/XTest.h>
 #include "visual.h"
 #include <sys/socket.h>
 #include <linux/netlink.h>
@@ -43,7 +45,10 @@ enum {
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,modal,modal_previous_focus,sleep_cover;
-static Atom lifecycle_atom;
+static Atom lifecycle_atom,physical_button,display_request,keyboard_request;
+static KaButtons physical_keys;
+static bool physical_enabled,pointer_fallback,pointer_vertical;
+static unsigned physical_wake_mask;
 static bool session_suspending;
 static unsigned long power_key_deadline;
 static char power_key_single[16],power_key_double[16];
@@ -704,7 +709,7 @@ static void lifecycle(Shell *s,const XClientMessageEvent *e){
     long op=e->data.l[0];bool ok=true;
     if(op==1){idle_blank_close(s);}
     else if(op==2||op==3){
-        session_suspending=true;power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
+        session_suspending=true;ka_buttons_cancel(&physical_keys);physical_wake_mask=0;power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
         s->idle_sleep.pending=s->idle_dim.pending=s->idle_blank.pending=s->idle_off.pending=false;
         if(op==3)ok=show_sleep_cover(s);
     }else if(op==4){
@@ -1700,11 +1705,72 @@ static Window create_window(Shell *s,int override,int w,int h){
     a.event_mask=ExposureMask|ButtonPressMask|ButtonReleaseMask|KeyPressMask|StructureNotifyMask|FocusChangeMask|VisibilityChangeMask;
     return XCreateWindow(s->d,s->root,0,0,(unsigned)max(1,w),(unsigned)max(1,h),0,CopyFromParent,InputOutput,CopyFromParent,CWOverrideRedirect|CWBackPixel|CWEventMask,&a);
 }
+static void physical_action(void *ctx,const char *a){
+    Shell *s=ctx;
+    if(session_suspending||s->blank.window||!strcmp(a,"none"))return;
+    /* A foreign keyboard grab (including a locker) must not be bypassed. */
+    if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
+    XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
+    if(!strcmp(a,"keyboard"))spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);
+    else if(!strcmp(a,"recent-apps"))go(s,WINDOWS);
+    else if(!strcmp(a,"light-toggle")){sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);}
+    else if(!strcmp(a,"refresh")){
+        XEvent x={0};x.xclient.type=ClientMessage;x.xclient.window=s->root;x.xclient.message_type=display_request;x.xclient.format=32;x.xclient.data.l[0]=1;
+        XSendEvent(s->d,s->root,False,StructureNotifyMask,&x);
+    }else{
+        KeyCode code=XKeysymToKeycode(s->d,XStringToKeysym(a));
+        if(code){XTestFakeKeyEvent(s->d,code,True,CurrentTime);XTestFakeKeyEvent(s->d,code,False,CurrentTime);}
+    }
+    XFlush(s->d);
+}
+static void physical_pointer(Shell *s){
+    XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=s->root;e.xclient.message_type=display_request;e.xclient.format=32;
+    e.xclient.data.l[0]=2;e.xclient.data.l[1]=pointer_vertical?2:1;XSendEvent(s->d,s->root,False,StructureNotifyMask,&e);XFlush(s->d);
+}
+static void physical_edge(Shell *s,const XClientMessageEvent *e){
+    if(!physical_enabled)return;
+    long k=e->data.l[0],v=e->data.l[1];
+    if(k==-1){ka_buttons_cancel(&physical_keys);physical_wake_mask=0;return;}
+    if(k<0||k>=KA_KEYS||v<0||v>2)return;
+    if(session_suspending){ka_buttons_cancel(&physical_keys);return;}
+    XResetScreenSaver(s->d);
+    if(s->blank.window){if(v==1)physical_wake_mask|=1u<<k;if(v==0){idle_blank_close(s);physical_wake_mask=0;ka_buttons_cancel(&physical_keys);}return;}
+    if(pointer_fallback){
+        if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
+        XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
+        if(k==2&&v==1){pointer_vertical=!pointer_vertical;physical_pointer(s);}
+        else if(k<2&&v){int step=(v==2?28:12)*(k==0?-1:1);XTestFakeRelativeMotionEvent(s->d,pointer_vertical?0:step,pointer_vertical?step:0,CurrentTime);physical_pointer(s);}
+        else if(k==3&&v==1){XTestFakeButtonEvent(s->d,1,True,CurrentTime);XTestFakeButtonEvent(s->d,1,False,CurrentTime);XFlush(s->d);}
+    }else ka_buttons_edge(&physical_keys,(int)k,(int)v,monotonic_ms(),physical_action,s);
+}
+static void keyboard_focus_policy(Shell *s,Window w){
+    if(!physical_enabled||!getenv("KAARNE_KEYBOARD_COMMAND")||session_suspending)return;
+    XClassHint hint={0};if(w)XGetClassHint(s->d,w,&hint);
+    bool typing=hint.res_class&&(!strcasecmp(hint.res_class,"XTerm")||!strcasecmp(hint.res_class,"NEdit"));
+    if(hint.res_name&&!strcmp(hint.res_name,"pb626-monitor"))typing=false;
+    if(hint.res_name)XFree(hint.res_name);
+    if(hint.res_class)XFree(hint.res_class);
+    XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=s->root;e.xclient.message_type=keyboard_request;e.xclient.format=32;
+    e.xclient.data.l[0]=typing?1:2;XSendEvent(s->d,s->root,False,SubstructureNotifyMask,&e);XFlush(s->d);
+}
 static int setup(Shell *s){
     s->d=XOpenDisplay(NULL);if(!s->d)return 0;
     XSetErrorHandler(xerror);
     int sc=DefaultScreen(s->d);s->root=RootWindow(s->d,sc);root_w=DisplayWidth(s->d,sc);root_h=DisplayHeight(s->d,sc);
     lifecycle_atom=atom(s,"_KAARNE_SESSION_LIFECYCLE");
+    physical_button=atom(s,"_LINUX_DESKTOP_BUTTON");
+    display_request=atom(s,"_LINUX_EINK_REQUEST");
+    keyboard_request=atom(s,"_MB_IM_INVOKER_COMMAND");
+    physical_enabled=getenv("KAARNE_PHYSICAL_BUTTONS")!=NULL;
+    pointer_fallback=physical_enabled&&getenv("KAARNE_POINTER_FALLBACK")!=NULL;
+    ka_buttons_defaults(&physical_keys);
+    if(physical_enabled&&*s->config){
+        char path[sizeof s->config];memcpy(path,s->config,strlen(s->config)+1);
+        char *slash=strrchr(path,'/');
+        if(slash&&(size_t)(slash-path)+sizeof "/buttons.conf"<=sizeof path){
+            strcpy(slash,"/buttons.conf");FILE *f=fopen(path,"r");if(f){(void)ka_buttons_load(&physical_keys,f);fclose(f);}
+        }
+    }
     s->wm_delete=atom(s,"WM_DELETE_WINDOW");s->wm_protocols=atom(s,"WM_PROTOCOLS");
     s->utf8=atom(s,"UTF8_STRING");s->name=atom(s,"_NET_WM_NAME");s->active=atom(s,"_NET_ACTIVE_WINDOW");
     s->clients=atom(s,"_NET_CLIENT_LIST");s->net_state=atom(s,"_NET_WM_STATE");s->skip_taskbar=atom(s,"_NET_WM_STATE_SKIP_TASKBAR");
@@ -1771,9 +1837,9 @@ static void event(Shell *s,XEvent *e){
     case KeyPress:key(s,&e->xkey);break;
     case PropertyNotify:
         if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
-        if(e->xproperty.atom==s->active){Window w=active_window(s);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=overlay)last_active=w;}
+        if(e->xproperty.atom==s->active){Window w=active_window(s);keyboard_focus_policy(s,w);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=overlay)last_active=w;}
         if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||s->view==WINDOWS){if(s->view==WINDOWS){ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}break;
-    case ClientMessage:if(e->xclient.message_type==lifecycle_atom&&e->xclient.format==32)lifecycle(s,&e->xclient);else if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
+    case ClientMessage:if(e->xclient.message_type==physical_button&&e->xclient.format==32)physical_edge(s,&e->xclient);else if(e->xclient.message_type==lifecycle_atom&&e->xclient.format==32)lifecycle(s,&e->xclient);else if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
     }
 }
 
@@ -1807,7 +1873,7 @@ int main(int argc,char **argv){
     if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
        (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
@@ -1835,6 +1901,7 @@ int main(int argc,char **argv){
            (tether_refresh||(tether_retry_at&&monotonic_ms()>=tether_retry_at))){
             tether_retry_at=0;query_tether(s,"status");
         }
+        if(physical_enabled)ka_buttons_tick(&physical_keys,monotonic_ms(),physical_action,s);
         if(power_key_deadline&&(long)(monotonic_ms()-power_key_deadline)>=0){
             power_key_deadline=0;strcpy(power_key_pending,power_key_single);
         }
@@ -1901,6 +1968,7 @@ int main(int argc,char **argv){
             long remaining=(long)(power_key_deadline-monotonic_ms());int delay=remaining>0?(int)remaining:0;
             if(timeout<0||delay<timeout)timeout=delay;
         }
+        int key_wait=physical_enabled?ka_buttons_wait(&physical_keys,monotonic_ms()):-1;if(key_wait>=0&&(timeout<0||key_wait<timeout))timeout=key_wait;
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
         if(s->view==NETWORK_SETTINGS&&tether_retry_at&&s->job.fd<0){
             unsigned long now=monotonic_ms();int retry=tether_retry_at<=now?0:(int)(tether_retry_at-now);

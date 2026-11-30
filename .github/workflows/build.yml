@@ -51,7 +51,7 @@ jobs:
           if [ "$arch" != amd64 ]; then dpkg --add-architecture "$arch"; fi
           apt-get update
           apt-get install -y --no-install-recommends make pkg-config ccache gettext binutils '${{ matrix.compiler }}' \
-            "libcrypt-dev:$arch" "libx11-dev:$arch" "libxext-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
+            "libcrypt-dev:$arch" "libx11-dev:$arch" "libxext-dev:$arch" "libxtst-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
           if [ "$arch" != amd64 ]; then apt-get install -y "binutils-${{ matrix.triplet }}"; fi
           if [ "$arch" = amd64 ]; then apt-get install -y --no-install-recommends python3 python3-tk procps xvfb xauth xdotool x11-utils fonts-dejavu-core locales librsvg2-common openbox xsecurelock xterm wmctrl imagemagick; fi
           if [ "$arch" = armhf ] || [ "$arch" = arm64 ]; then apt-get install -y --no-install-recommends qemu-user xvfb xauth fonts-dejavu-core; fi

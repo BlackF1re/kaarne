@@ -2,9 +2,9 @@ CC ?= cc
 AR ?= ar
 PKG_CONFIG ?= pkg-config
 CFLAGS ?= -Os
-CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig xext)
+CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig xext xtst)
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections
-UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig xext)
+UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig xext xtst)
 DESKTOP_FLAGS := $(shell $(PKG_CONFIG) --cflags gio-unix-2.0 gdk-pixbuf-2.0)
 DESKTOP_LIBS := $(shell $(PKG_CONFIG) --libs gio-unix-2.0 gdk-pixbuf-2.0)
 LDFLAGS += -Wl,--gc-sections
@@ -27,7 +27,7 @@ $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 $(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h
-$(BUILD)/shell.o: src/visual.h
+$(BUILD)/shell.o: src/visual.h src/buttons.h
 $(BUILD)/visual.o: src/visual.h
 $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DLOCALEDIR=\"$(LOCALEDIR)\"
 
@@ -68,10 +68,14 @@ $(BUILD)/test-battery: tests/battery.c src/battery.c src/battery.h src/visual.h 
 $(BUILD)/test-idle: tests/idle.c src/idle.h src/blank.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/idle.c $(UI_LIBS) -o $@
 
-test-binaries: $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
+$(BUILD)/test-buttons: tests/buttons.c src/buttons.h | $(BUILD)
+	$(CC) $(CFLAGS) $(LDFLAGS) tests/buttons.c -o $@
+
+test-binaries: $(BUILD)/test-buttons $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
 
 check: all test-binaries
 	$(BUILD)/test-battery
+	$(BUILD)/test-buttons
 	$(BUILD)/test-visual
 	$(BUILD)/test-input
 	$(BUILD)/auth_kaarne --self-test
