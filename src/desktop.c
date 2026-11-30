@@ -280,9 +280,38 @@ static int shortcut(char **v){
     }
     g_key_file_unref(key);return ok?0:1;
 }
+static void autostart_dir(const char *base,GHashTable *seen){
+    char *dir=g_build_filename(base,"autostart",NULL);
+    GDir *list=g_dir_open(dir,0,NULL);
+    if(!list){g_free(dir);return;}
+    const char *name;
+    while((name=g_dir_read_name(list))){
+        if(!g_str_has_suffix(name,".desktop")||g_hash_table_contains(seen,name))continue;
+        g_hash_table_add(seen,g_strdup(name));
+        char *path=g_build_filename(dir,name,NULL);
+        GDesktopAppInfo *entry=g_desktop_app_info_new_from_filename(path);g_free(path);
+        if(!entry)continue;
+        if(!g_desktop_app_info_get_is_hidden(entry)&&g_desktop_app_info_get_show_in(entry,NULL)){
+            char *tryexec=g_desktop_app_info_get_string(entry,"TryExec");
+            char *found=tryexec&&*tryexec?g_find_program_in_path(tryexec):NULL;
+            if(!tryexec||!*tryexec||found)g_app_info_launch(G_APP_INFO(entry),NULL,NULL,NULL);
+            g_free(found);g_free(tryexec);
+        }
+        g_object_unref(entry);
+    }
+    g_dir_close(list);g_free(dir);
+}
+static int autostart(void){
+    GHashTable *seen=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
+    autostart_dir(g_get_user_config_dir(),seen);
+    const char *const *dirs=g_get_system_config_dirs();
+    for(;*dirs;dirs++)autostart_dir(*dirs,seen);
+    g_hash_table_destroy(seen);return 0;
+}
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");
     if(argc==2&&!strcmp(argv[1],"catalog"))return catalog();
+    if(argc==2&&!strcmp(argv[1],"autostart"))return autostart();
     if(argc==3&&!strcmp(argv[1],"launch"))return launch(argv[2]);
     if(argc==3&&!strcmp(argv[1],"details"))return details(argv[2]);
     if(argc==8&&!strcmp(argv[1],"shortcut"))return shortcut(argv+2);

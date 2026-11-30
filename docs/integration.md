@@ -35,3 +35,9 @@ Configuration: `$XDG_CONFIG_HOME/kaarne/desktop.conf` (default `~/.config/kaarne
 ## Packaging
 
 CI creates Debian 13 packages for seven architectures. Download the matching artifact and install with APT to resolve runtime dependencies.
+
+## Hardware keys
+
+Set `KAARNE_HARDWARE_KEYS=1` to reserve F9, F10 and F11 for applications, windows and quick settings. Map the device buttons through the existing input backend. Full refresh uses KAARNE_REFRESH_COMMAND.
+
+The standalone session reads XDG autostart entries in user/system precedence order.

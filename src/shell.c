@@ -46,7 +46,8 @@ static int history[16],history_count;
 static int dropdown, menu_app=-1, editing, config_changed, snapshot_count;
 static int selected_page,current_folder,rename_kind,rename_target,keyboard,keyboard_ru,keyboard_shift,keyboard_num;
 static int widget_index;
-static Window last_active;
+static Window last_active, watched_active;
+static int fullscreen_active;
 static int platform_pb626;
 static char menu_id[4097],shortcut_id[128];
 static Slot snapshot[SLOT_LIMIT];
@@ -108,6 +109,18 @@ static void close_window(Shell *s,Window w){
 static Window active_window(Shell *s){
     unsigned long n;Window *v=(Window *)property(s,s->root,s->active,XA_WINDOW,1,&n);
     Window w=v&&n?v[0]:None;if(v)XFree(v);return w;
+}
+static void update_fullscreen(Shell *s){
+    Window w=active_window(s);
+    if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=overlay){
+        if(w!=watched_active){XSelectInput(s->d,w,PropertyChangeMask|StructureNotifyMask);watched_active=w;}
+    }
+    int full=w&&w!=s->win&&has_atom(s,w,s->net_state,atom(s,"_NET_WM_STATE_FULLSCREEN"));
+    if(full==fullscreen_active)return;
+    fullscreen_active=full;
+    if(panel_mode)return;
+    if(full){XUnmapWindow(s->d,s->top);XUnmapWindow(s->d,s->bottom);}
+    else {XMapWindow(s->d,s->top);if(s->panel_visible)XMapWindow(s->d,s->bottom);}
 }
 static void read_windows(Shell *s){
     unsigned long n;Window *v=(Window *)property(s,s->root,s->clients,XA_WINDOW,1024,&n);
@@ -239,20 +252,21 @@ static void draw_icon(Shell *s,KuRect r,int app){
     remember_icon(app);
     Icon *icon=icon_get(s,s->apps[app].id);
     if(s->ui.clipped){KuRect q=ku_intersect(r,s->ui.clip);if(!q.w||!q.h)return;}
+    int side=min(ICON_SIZE,min(r.w,r.h));if(side<=0)return;
     if(icon&&icon->found&&icon_image){
-        for(int y=0;y<ICON_SIZE;y++)for(int x=0;x<ICON_SIZE;x++){
-            unsigned n=icon->data[y*ICON_SIZE+x]&15u;
+        for(int y=0;y<side;y++)for(int x=0;x<side;x++){
+            unsigned n=icon->data[(y*ICON_SIZE/side)*ICON_SIZE+x*ICON_SIZE/side]&15u;
             if(s->theme==1)n=15-n;else if(s->theme==2)n=n>=8?15:0;
             XPutPixel(icon_image,x,y,gray[n]);
         }
-        XPutImage(s->d,s->ui.drawable,s->ui.gc,icon_image,0,0,r.x+(r.w-ICON_SIZE)/2,r.y+(r.h-ICON_SIZE)/2,ICON_SIZE,ICON_SIZE);
-    }else ku_icon(&s->ui,(KuRect){r.x+(r.w-40)/2,r.y+(r.h-40)/2,40,40},KU_GRID,KU_INK);
+        XPutImage(s->d,s->ui.drawable,s->ui.gc,icon_image,0,0,r.x+(r.w-side)/2,r.y+(r.h-side)/2,(unsigned)side,(unsigned)side);
+    }else {side=min(40,side);ku_icon(&s->ui,(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side},KU_GRID,KU_INK);}
 }
 static void tile(Shell *s,KuRect r,int app,int action,int arg,int selected){
     unsigned f=flags(s);
     if(selected||f)ku_surface(&s->ui,r,16,selected?KU_SURFACE:KU_PAPER,KU_INK,f?3:2);
     if(app>=0){
-        draw_icon(s,(KuRect){r.x,r.y,r.w,r.h-28},app);
+        draw_icon(s,(KuRect){r.x+4,r.y+2,r.w-8,r.h-((s->show_labels||s->view==APPS)?36:4)},app);
         if(s->show_labels||s->view==APPS)ku_text(&s->ui,(KuRect){r.x+4,r.y+r.h-34,r.w-8,32},KU_SECONDARY,KU_INK,s->apps[app].name,true);
     }else ku_icon(&s->ui,(KuRect){r.x+(r.w-32)/2,r.y+(r.h-32)/2,32,32},KU_PLUS,KU_MUTED);
     target(s,r,action,arg);
@@ -261,11 +275,12 @@ static int cols(Shell *s){return max(1,min(s->columns,(s->w-48)/96));}
 static void folder_tile(Shell *s,KuRect r,int folder,int action,int arg,int selected){
     unsigned f=flags(s);
     if(selected||f)ku_surface(&s->ui,r,16,selected?KU_SURFACE:KU_PAPER,KU_INK,f?3:2);
-    ku_icon(&s->ui,(KuRect){r.x+(r.w-48)/2,r.y+(r.h-76)/2,48,48},KU_FOLDER,KU_INK);
+    int area=r.h-(s->show_labels?36:4),side=min(48,min(r.w-8,area));
+    if(side>0)ku_icon(&s->ui,(KuRect){r.x+(r.w-side)/2,r.y+(area-side)/2,side,side},KU_FOLDER,KU_INK);
     if(s->show_labels)ku_text(&s->ui,(KuRect){r.x+4,r.y+r.h-34,r.w-8,32},KU_SECONDARY,KU_INK,s->folder_names[folder-1],true);
     target(s,r,action,arg);
 }
-static int rows(Shell *s,int available){return max(1,min(s->rows,available/80));}
+static int rows(Shell *s,int available){return max(1,min(s->rows,(available+8)/72));}
 static int page_size(Shell *s){int reserve=s->h>680&&s->widget_mask?248:160;return cols(s)*rows(s,s->body_h-reserve);}
 static int page_count(Shell *s){return max(1,(s->slot_count+page_size(s)-1)/page_size(s));}
 static void pagination(Shell *s,int y,int p,int count){
@@ -307,7 +322,8 @@ static void home(Shell *s,int edit){
         time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);
         snprintf(battery,sizeof battery,s->battery>=0?"%d%%":"—",s->battery);
         snprintf(light,sizeof light,s->light>=0?"%d%%":"—",s->light);
-        read_windows(s);snprintf(windows_count,sizeof windows_count,"%d",s->window_count);
+        if(s->widget_mask&32)read_windows(s);
+        snprintf(windows_count,sizeof windows_count,"%d",s->window_count);
         const char *names[]={_("Memory"),_("Storage"),_("Battery"),_("Clock"),_("Frontlight"),_("Open windows")};
         const char *values[]={a,b,battery,clock,light,windows_count};
         int half=(s->w-56)/2,shown=0,max_items=2*max(1,(s->body_h-y-148)/80);
@@ -385,6 +401,7 @@ static void applications(Shell *s){
     }
     int bottom=keyboard?keyboard_top(s):s->body_h;
     int available=bottom-y-76,list=s->list||keyboard||picking;
+    if(keyboard&&available<72){draw_keyboard(s);return;}
     int columns=cols(s),per=list?max(1,available/80):columns*max(1,available/112);
     int count=0;for(int i=0;i<s->app_count;i++)if(matches(s,i))count++;
     int pages=max(1,(count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
@@ -434,8 +451,9 @@ static void settings(Shell *s){
         {_("Input and language"),_("Keyboard and locale"),INPUT},
         {_("Widgets"),_("Memory and storage"),WIDGETS},
         {_("System status"),_("Battery, network and resources"),STATUS}};
-    int step=max(68,min(88,(s->body_h-y-72)/7));
-    for(int i=0;i<7;i++)row(s,(KuRect){24,y+i*step,s->w-48,step-4},v[i].name,v[i].sub,GO,v[i].view);
+    int columns=s->body_h<700&&s->w>=800?2:1;
+    int w=(s->w-48-(columns-1)*8)/columns,step=max(68,min(88,(s->body_h-y-72)/((7+columns-1)/columns)));
+    for(int i=0;i<7;i++)row(s,(KuRect){24+(i%columns)*(w+8),y+(i/columns)*step,w,step-4},v[i].name,v[i].sub,GO,v[i].view);
     button(s,(KuRect){24,s->body_h-68,s->w-48,64},_("System settings"),KU_SECONDARY_BUTTON,SYSTEM_SETTINGS,0);
 }
 static void desktop_settings(Shell *s){
@@ -617,14 +635,17 @@ static void form_view(Shell *s){
     if(!rename&&!s->form_ready){text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("Loading…"));return;}
     const char *labels[]={_("Name"),_("Command"),_("Working directory"),_("Icon name or path")};
     int begin=keyboard?s->form_field:0,end=keyboard?begin+1:rename?1:4;
+    int columns=!keyboard&&!rename&&s->body_h<700&&s->w>=800?2:1;
+    int width=(s->w-48-(columns-1)*8)/columns,top=y;
     for(int i=begin;i<end;i++){
         size_t n;char *value=form_buffer(s,i,&n);(void)n;
-        text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,labels[i]);y+=32;
-        KuRect r={24,y,s->w-48,64};
+        int x=24+((i-begin)%columns)*(width+8);y=top+((i-begin)/columns)*104;
+        text(s,(KuRect){x,y,width,32},KU_SECONDARY,KU_MUTED,labels[i]);y+=32;
+        KuRect r={x,y,width,64};
         ku_edit_field(&s->ui,r,value,keyboard?s->form_edit.cursor:strlen(value),flags(s)|(keyboard?KU_FOCUSED:0));
         target(s,r,FORM_FIELD,i);y+=72;
     }
-    if(!rename&&!keyboard){check(s,(KuRect){24,y,s->w-48,64},_("Run in terminal"),s->form_terminal,FORM_TERMINAL,0);}
+    if(!rename&&!keyboard){check(s,(KuRect){24,top+((end-begin+columns-1)/columns)*104,s->w-48,64},_("Run in terminal"),s->form_terminal,FORM_TERMINAL,0);}
     int bottom=keyboard?keyboard_top(s):s->body_h;
     int half=(s->w-56)/2;
     button(s,(KuRect){24,bottom-68,half,64},keyboard?_("Hide keyboard"):_("Cancel"),KU_SECONDARY_BUTTON,keyboard?KEY_DONE:FORM_CANCEL,0);
@@ -671,7 +692,7 @@ static void body(Shell *s){
 static Target panel_targets[16],overlay_targets[32];
 static int npanel,noverlay;
 static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
-    if(panel_mode)return;
+    if(panel_mode||fullscreen_active)return;
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
     int ph=s->panel_height;
     if(redraw_top){
@@ -693,8 +714,8 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     int count=0;for(int i=0;i<4;i++)if(s->panel_keys&(1<<i))count++;
     int w=(root_w-32)/max(1,count),index=0;
     for(int i=0;i<4;i++)if(s->panel_keys&(1<<i)){
-        KuRect r={16+index++*w,4,w-8,ph-8};
-        if(s->visible&&s->view==i)ku_surface(&s->ui,r,16,KU_SURFACE,KU_SURFACE,0);
+        KuRect r={16+index++*w,0,w-8,ph};
+        if(s->visible&&s->view==i)ku_surface(&s->ui,(KuRect){r.x,r.y+4,r.w,r.h-8},16,KU_SURFACE,KU_SURFACE,0);
         if(r.w>=144){
             ku_icon(&s->ui,(KuRect){r.x+12,r.y+(r.h-32)/2,32,32},icons[i],KU_INK);
             ku_text(&s->ui,(KuRect){r.x+52,r.y,r.w-56,r.h},KU_SECONDARY,KU_INK,labels[i],true);
@@ -772,8 +793,8 @@ static void geometry(Shell *s){
     XMoveResizeWindow(s->d,s->top,0,s->panel_position?root_h-64:0,(unsigned)root_w,64);
     XMoveResizeWindow(s->d,s->bottom,0,s->panel_position?0:root_h-s->panel_height,(unsigned)root_w,(unsigned)s->panel_height);
     struts(s);
-    if(s->panel_visible&&!panel_mode)XMapWindow(s->d,s->bottom);else XUnmapWindow(s->d,s->bottom);
-    if(!panel_mode)XMapWindow(s->d,s->top);else XUnmapWindow(s->d,s->top);
+    if(s->panel_visible&&!panel_mode&&!fullscreen_active)XMapWindow(s->d,s->bottom);else XUnmapWindow(s->d,s->bottom);
+    if(!panel_mode&&!fullscreen_active)XMapWindow(s->d,s->top);else XUnmapWindow(s->d,s->top);
     if(!has_atom(s,s->root,atom(s,"_NET_SUPPORTED"),atom(s,"_NET_WM_STATE_MAXIMIZED_VERT"))){
         int top=panel_mode?0:s->panel_position?(s->panel_visible?s->panel_height:0):64;
         int bottom=panel_mode?0:s->panel_position?64:(s->panel_visible?s->panel_height:0);
@@ -1016,12 +1037,14 @@ static void key(Shell *s,XKeyEvent *e){
     if(s->ic&&e->window==s->win){Status status;n=Xutf8LookupString(s->ic,e,buf,sizeof buf,&sym,&status);if(status==XBufferOverflow)n=0;}
     else n=XLookupString(e,buf,sizeof buf,&sym,NULL);
     if((e->state&Mod4Mask)&&sym==XK_Home){go(s,HOME);return;}
-    if((e->state&Mod4Mask)&&sym>=XK_F1&&sym<=XK_F3){if(sym==XK_F3)show_quick(s);else go(s,sym==XK_F1?APPS:WINDOWS);return;}
+    if(((e->state&Mod4Mask)&&sym>=XK_F1&&sym<=XK_F3)||(getenv("KAARNE_HARDWARE_KEYS")&&sym>=XK_F9&&sym<=XK_F11)){
+        if(sym>=XK_F9&&sym<=XK_F11)sym=XK_F1+(sym-XK_F9);
+        if(sym>XK_F3)return;if(sym==XK_F3)show_quick(s);else go(s,sym==XK_F1?APPS:WINDOWS);return;}
     if(sym==XK_Escape){
         if(s->quick)show_quick(s);
         else if(keyboard){keyboard=0;s->dirty=1;}
         else if(s->confirm||*s->message)action(s,DISMISS,0,(KuRect){0},0);
-        else if(s->view!=HOME)go(s,HOME);
+        else if(s->view!=HOME)action(s,BACK,0,(KuRect){0},0);
         return;
     }
     Target *t=s->quick?overlay_targets:s->targets;int count=s->quick?noverlay:s->target_count;
@@ -1069,7 +1092,9 @@ static int setup(Shell *s){
     s->win=create_window(s,0,root_w,max(1,root_h-64-s->panel_height));
     s->top=create_window(s,0,root_w,64);s->bottom=create_window(s,0,root_w,s->panel_height);
     overlay=create_window(s,1,max(1,root_w-48),600);
-    XStoreName(s->d,s->win,"Kaarne");XClassHint hint={(char *)"kaarne",(char *)"Kaarne"};XSetClassHint(s->d,s->win,&hint);
+    XStoreName(s->d,s->win,"Kaarne");XStoreName(s->d,s->top,"Kaarne Status");XStoreName(s->d,s->bottom,"Kaarne Navigation");XStoreName(s->d,overlay,"Kaarne Quick Settings");
+    unsigned long motif[5]={2,0,0,0,0};Atom mh=atom(s,"_MOTIF_WM_HINTS");XChangeProperty(s->d,s->win,mh,mh,32,PropModeReplace,(unsigned char *)motif,5);
+    XClassHint hint={(char *)"kaarne",(char *)"Kaarne"};XSetClassHint(s->d,s->win,&hint);
     XSetWMProtocols(s->d,s->win,&s->wm_delete,1);
     Atom state[]={s->skip_taskbar,atom(s,"_NET_WM_STATE_MAXIMIZED_VERT"),atom(s,"_NET_WM_STATE_MAXIMIZED_HORZ")};
     set_atoms(s,s->win,s->net_state,state,3);
@@ -1094,6 +1119,9 @@ static int setup(Shell *s){
     for(unsigned i=0;i<sizeof keys/sizeof keys[0];i++)for(unsigned j=0;j<sizeof mods/sizeof mods[0];j++){
         KeyCode code=XKeysymToKeycode(s->d,keys[i]);if(code)XGrabKey(s->d,code,mods[j],s->root,False,GrabModeAsync,GrabModeAsync);
     }
+    if(getenv("KAARNE_HARDWARE_KEYS"))for(KeySym sym=XK_F9;sym<=XK_F11;sym++)for(unsigned j=0;j<sizeof mods/sizeof mods[0];j++){
+        KeyCode code=XKeysymToKeycode(s->d,sym);if(code)XGrabKey(s->d,code,mods[j]&~Mod4Mask,s->root,False,GrabModeAsync,GrabModeAsync);
+    }
     geometry(s);XMapWindow(s->d,s->win);s->visible=1;return 1;
 }
 static void event(Shell *s,XEvent *e){
@@ -1113,6 +1141,7 @@ static void event(Shell *s,XEvent *e){
     case ButtonRelease:click(s,&e->xbutton,0);break;
     case KeyPress:key(s,&e->xkey);break;
     case PropertyNotify:
+        if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
         if(e->xproperty.atom==s->active){Window w=active_window(s);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=overlay)last_active=w;}
         if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||s->view==WINDOWS){if(s->view==WINDOWS){ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}break;
     case ClientMessage:if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
@@ -1132,7 +1161,7 @@ int main(int argc,char **argv){
     config_load(s);keyboard_ru=strstr(setlocale(LC_CTYPE,NULL),"ru")!=NULL;ku_edit_init(&s->edit,s->query,sizeof s->query);
     sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGTERM);sigaddset(&signals,SIGINT);sigaddset(&signals,SIGCHLD);
     sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
-    if(!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
+    if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
     fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
     sample(s);s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
     panels(s);
@@ -1147,7 +1176,7 @@ int main(int argc,char **argv){
         if(config_changed){config_changed=0;config_save(s);}
         XFlush(s->d);
         struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0}};
-        int timeout=!panel_mode?(int)((60-time(NULL)%60)*1000):-1;
+        int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
         int rc=poll(p,4,timeout);
         if(rc<0){if(errno==EINTR)continue;break;}
@@ -1165,7 +1194,7 @@ int main(int argc,char **argv){
         }
         job_timeout(s);
         int minute=(int)(time(NULL)/60);
-        if(minute!=clock_minute&&!panel_mode){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&(s->widget_mask&8)){s->dirty=1;s->damage=(KuRect){0};}}
+        if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&(s->widget_mask&8)){s->dirty=1;s->damage=(KuRect){0};}}
     }
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);

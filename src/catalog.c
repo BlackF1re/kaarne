@@ -204,6 +204,8 @@ static void watch_base(int fd,const char *base,int *budget){
     if(n<=0||(size_t)n>=sizeof path)return;
     if(inotify_add_watch(fd,base,IN_CREATE|IN_DELETE|IN_MOVED_TO|IN_MOVED_FROM)>=0)(*budget)--;
     watch_tree(fd,path,0,budget);
+    n=snprintf(path,sizeof path,"%s/icons",base);
+    if(n>0&&(size_t)n<sizeof path)watch_tree(fd,path,0,budget);
 }
 int watch_apps(void){
     int fd=inotify_init1(IN_NONBLOCK|IN_CLOEXEC);if(fd<0)return -1;
@@ -214,5 +216,9 @@ int watch_apps(void){
     const char *dirs=getenv("XDG_DATA_DIRS");if(!dirs||!*dirs)dirs="/usr/local/share:/usr/share";
     char *copy=strdup(dirs),*save=NULL;
     if(copy){for(char *p=strtok_r(copy,":",&save);p&&budget>0;p=strtok_r(NULL,":",&save))if(p[0]=='/')watch_base(fd,p,&budget);free(copy);}
+    const char *cfg=getenv("XDG_CONFIG_HOME");char path[4096];int n=-1;
+    if(cfg&&cfg[0]=='/')n=snprintf(path,sizeof path,"%s/gtk-3.0",cfg);
+    else if((cfg=getenv("HOME")))n=snprintf(path,sizeof path,"%s/.config/gtk-3.0",cfg);
+    if(n>0&&(size_t)n<sizeof path)watch_tree(fd,path,0,&budget);
     return fd;
 }

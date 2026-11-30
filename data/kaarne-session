@@ -16,4 +16,5 @@ else
 fi
 trap 'kill "$wm" 2>/dev/null || :' EXIT
 trap 'exit 1' INT TERM HUP
+/usr/libexec/kaarne/desktop autostart &
 kaarne
