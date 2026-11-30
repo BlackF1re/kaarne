@@ -40,6 +40,7 @@ typedef struct {
     bool idle_dim_active,idle_restore_pending;
     Battery battery_state;
     int battery,light,light_enabled,light_level,wifi,wifi_enabled,wifi_dbm,wifi_monitor,wifi_connectivity;
+    char wifi_interface[64];
     int tether_state; /* -1 unknown, 0 off, 1 on, 2 pending */
     bool light_can_toggle,light_can_set;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;

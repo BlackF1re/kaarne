@@ -260,7 +260,8 @@ static void sample(Shell *s){
     }closedir(rf);}
     sample_battery(s);
     sample_backlight(s);
-    s->wifi=-1;s->wifi_dbm=0;s->wifi_monitor=0;
+    char previous_iface[64];memcpy(previous_iface,s->wifi_interface,sizeof previous_iface);
+    s->wifi=-1;s->wifi_dbm=0;s->wifi_monitor=0;s->wifi_interface[0]=0;
     snprintf(base,sizeof base,"%s/class/net",sysfs_root());
     DIR *d=opendir(base);if(d){
         struct dirent *e;while((e=readdir(d))){
@@ -276,6 +277,7 @@ static void sample(Shell *s){
             if(carrier>=0)linked=carrier==1;
             if(s->wifi!=1)s->wifi=linked;
             if(linked){
+                if(strlen(e->d_name)<sizeof s->wifi_interface)memcpy(s->wifi_interface,e->d_name,strlen(e->d_name)+1);
                 FILE *wireless=fopen("/proc/net/wireless","r");
                 if(wireless){char line[256],name[64];double quality,dbm;
                     while(fgets(line,sizeof line,wireless))
@@ -285,6 +287,10 @@ static void sample(Shell *s){
                 break;
             }
         }closedir(d);
+    }
+    if(s->wifi!=1||strcmp(previous_iface,s->wifi_interface)){
+        s->wifi_connectivity=0;connectivity_due=0;
+        if(s->job.kind==10)job_cancel(s);
     }
 }
 static void resource_text(char *mem,size_t m,char *disk,size_t d){
@@ -1732,6 +1738,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     if(a==TOGGLE&&arg==CFG_LABELS&&s->view==DESKTOP&&!*s->message)s->damage=r;
 }
 static void click(Shell *s,XButtonEvent *e,int press){
+    if(press&&s->job.kind==10)job_cancel(s);
     Target *t=s->targets;int n=s->target_count,which=1;
     if(e->button!=Button1&&e->button!=Button3)return;
     if(modal){if(e->window!=modal)return;which=4;}
@@ -1766,6 +1773,7 @@ static void click(Shell *s,XButtonEvent *e,int press){
     }
 }
 static void key(Shell *s,XKeyEvent *e){
+    if(s->job.kind==10)job_cancel(s);
     KeySym sym=NoSymbol;char buf[128];int n=0;
     if(s->ic&&e->window==s->win){Status status;n=Xutf8LookupString(s->ic,e,buf,sizeof buf,&sym,&status);if(status==XBufferOverflow)n=0;}
     else n=XLookupString(e,buf,sizeof buf,&sym,NULL);
@@ -1830,6 +1838,7 @@ static Window create_window(Shell *s,int override,int w,int h){
 static void physical_action(void *ctx,const char *a){
     Shell *s=ctx;
     if(session_suspending||s->blank.window||!strcmp(a,"none"))return;
+    if(s->job.kind==10)job_cancel(s);
     /* A foreign keyboard grab (including a locker) must not be bypassed. */
     if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
     XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
@@ -2030,6 +2039,7 @@ int main(int argc,char **argv){
             power_key_deadline=0;strcpy(power_key_pending,power_key_single);
         }
         if(*power_key_pending){
+            if(s->job.kind==10)job_cancel(s);
             /* Do not defer a power gesture until a long-running action ends. */
             if(!session_suspending&&s->job.fd<0){
                 if(!strcmp(power_key_pending,"lock"))spawn_command(s,"kaarne-session-event","toggle");
@@ -2068,9 +2078,9 @@ int main(int argc,char **argv){
         }
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         if(!panel_mode&&!fullscreen_active&&!session_suspending&&s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&
-           s->job.fd<0&&!s->quick&&!modal&&monotonic_ms()>=connectivity_due){
-            connectivity_due=monotonic_ms()+60000;
+           s->job.fd<0&&!s->quick&&!modal&&*s->wifi_interface&&monotonic_ms()>=connectivity_due){
             const char *provider=getenv("KAARNE_CONNECTIVITY_COMMAND");
+            connectivity_due=monotonic_ms()+((provider&&*provider)?300000ul:60000ul);
             if(provider&&*provider)connectivity_command(s,provider,1);
             else if(access("/usr/bin/nmcli",X_OK)==0)connectivity_command(s,"/usr/bin/nmcli",0);
         }

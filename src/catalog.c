@@ -125,9 +125,9 @@ int tether_command(Shell *s,const char *file,const char *op){
     char *args[]={(char *)file,(char *)op,NULL};return start(s,7,args);
 }
 int connectivity_command(Shell *s,const char *file,int custom){
-    char *args[]={(char *)file,custom?NULL:"networking",custom?NULL:"connectivity",NULL};
+    char *args[]={(char *)file,custom?s->wifi_interface:"networking",custom?NULL:"connectivity",NULL};
     if(!start(s,10,args))return 0;
-    s->job.deadline=now_ms()+2000;return 1;
+    s->job.deadline=now_ms()+5000;return 1;
 }
 int job_wait_ms(Shell *s){
     if(s->job.fd<0)return -1;
@@ -217,8 +217,10 @@ void job_read(Shell *s){
     else if(j->kind==10){
         s->wifi_connectivity=0;
         if(ok&&j->data){
-            if(!strcmp(j->data,"full\n"))s->wifi_connectivity=1;
-            else if(!strcmp(j->data,"portal\n")||!strcmp(j->data,"limited\n")||!strcmp(j->data,"none\n"))s->wifi_connectivity=2;
+            char *end=strchr(j->data,'\n');
+            if(end){*end++=0;int dbm=0;char extra[2];if(sscanf(end,"%d %1s",&dbm,extra)==1&&dbm<0&&dbm>=-120)s->wifi_dbm=dbm;}
+            if(!strcmp(j->data,"full"))s->wifi_connectivity=1;
+            else if(!strcmp(j->data,"portal")||!strcmp(j->data,"limited")||!strcmp(j->data,"none"))s->wifi_connectivity=2;
         }
         job_cancel(s);return;
     }
