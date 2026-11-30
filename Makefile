@@ -2,9 +2,9 @@ CC ?= cc
 AR ?= ar
 PKG_CONFIG ?= pkg-config
 CFLAGS ?= -Os
-CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig)
+CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig xext)
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections
-UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig)
+UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig xext)
 DESKTOP_FLAGS := $(shell $(PKG_CONFIG) --cflags gio-unix-2.0 gdk-pixbuf-2.0)
 DESKTOP_LIBS := $(shell $(PKG_CONFIG) --libs gio-unix-2.0 gdk-pixbuf-2.0)
 LDFLAGS += -Wl,--gc-sections

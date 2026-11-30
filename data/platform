@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 case "$1" in
-    reboot|poweroff|suspend) exec systemctl "$1" ;;
+    reboot|poweroff) exec systemctl "$1" ;;
+    suspend|suspend-idle) exec systemctl --check-inhibitors=yes suspend ;;
     frontlight) exec brightnessctl -c backlight set "$2%" ;;
     light-level|light-on|light-off)
         # The same device must supply power and brightness. Do not use LEDs.

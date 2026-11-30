@@ -562,3 +562,28 @@ msgstr "Очистить"
 
 msgid "Brightness"
 msgstr "Яркость"
+
+msgid "Power & Battery"
+msgstr "Питание и аккумулятор"
+
+msgid "Sleep after inactivity"
+msgstr "Сон при бездействии"
+
+msgid "Device settings"
+msgstr "Настройки устройства"
+
+msgid "Inactivity is managed by the system"
+msgstr "Бездействием управляет система"
+
+msgid "Automatic sleep unavailable"
+msgstr "Автоматический сон недоступен"
+
+msgid "Never"
+msgstr "Никогда"
+
+#, c-format
+msgid "%d min"
+msgstr "%d мин"
+
+msgid "Sleep"
+msgstr "Сон"

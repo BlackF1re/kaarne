@@ -42,3 +42,7 @@ CI creates Debian 13 packages for seven architectures. Download the matching art
 Set `KAARNE_HARDWARE_KEYS=1` to reserve F9, F10 and F11 for applications, windows and quick settings. Map the device buttons through the existing input backend. Full refresh uses KAARNE_REFRESH_COMMAND.
 
 The standalone session reads XDG autostart entries in user/system precedence order.
+
+## Session idle policy
+
+Kaarne uses the XSync IDLETIME counter and two alternating threshold alarms, without a polling loop or a resident power daemon. The initial idle-sleep timeout is disabled. Power & Battery configures an inactivity timeout (stored in the XDG user configuration). A blocked sleep is not retried until new activity. The default platform helper requests systemctl suspend with inhibitor checks; the adapter may enforce additional system restrictions. Set KAARNE_EXTERNAL_IDLE=1 in a session whose existing power manager still owns inactivity to prevent duplicate policies. This first implementation covers automatic suspend; dimming, blanking, shutdown, and AC/battery-specific policy still require migration.

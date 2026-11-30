@@ -9,7 +9,7 @@
 | Display backend | Physical refresh, waveforms and ghosting |
 | Platform adapter | Device-specific settings and power operations |
 
-The resident shell uses C11, Xlib, Xft and Fontconfig. Short-lived desktop helpers use GIO and GdkPixbuf. The shell owns one event loop, one canvas and one 48 × 48 staging image. The cache holds up to 64 grayscale icons. Applications remain separate X11 clients.
+The resident shell uses C11, Xlib, Xft, Fontconfig and Xext (XSync idle alarms). Short-lived desktop helpers use GIO and GdkPixbuf. The shell owns one event loop, one canvas and one 48 × 48 staging image. The cache holds up to 64 grayscale icons. Applications remain separate X11 clients.
 
 The catalog updates on filesystem events. Configuration uses atomic replacement under XDG_CONFIG_HOME.
 

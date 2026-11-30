@@ -36,15 +36,15 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS
+    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, IDLE_MINUTES
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay;
 static int overlay_h, overlay_y, root_w, root_h;
 static int active_surface, pending_power;
 static int history[16],history_count;
-static int view_pages[FOLDER_CHOOSE+1];
-static uint32_t view_focus[FOLDER_CHOOSE+1];
+static int view_pages[POWER_SETTINGS+1];
+static uint32_t view_focus[POWER_SETTINGS+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
@@ -527,20 +527,100 @@ static void windows(Shell *s){
     if(!s->window_count)ku_text(&s->ui,(KuRect){24,96,s->w-48,96},KU_BODY,KU_MUTED,_("No open windows"),true);
     pagination(s,s->body_h-68,s->app_page,pages);
 }
+static int can_sleep(void){
+    if(access("/usr/bin/systemctl",X_OK)!=0&&access("/bin/systemctl",X_OK)!=0)return 0;
+    FILE *f=fopen("/sys/power/state","r");if(!f)return 0;
+    char mode[32];int found=0;
+    while(fscanf(f,"%31s",mode)==1)if(!strcmp(mode,"mem")||!strcmp(mode,"freeze")){found=1;break;}
+    fclose(f);return found;
+}
+static void idle_arm(Shell *s,bool wait_activity){
+    if(s->idle_alarm){XSyncDestroyAlarm(s->d,s->idle_alarm);s->idle_alarm=None;}
+    if(!s->idle_counter||!s->idle_minutes)return;
+    XSyncAlarmAttributes a={0};
+    a.trigger.counter=s->idle_counter;a.trigger.value_type=XSyncAbsolute;
+    a.trigger.test_type=wait_activity?XSyncNegativeComparison:XSyncPositiveComparison;
+    XSyncIntToValue(&a.trigger.wait_value,s->idle_minutes*60000-(wait_activity?1:0));
+    XSyncIntToValue(&a.delta,0);a.events=True;
+    s->idle_wait_activity=wait_activity;
+    s->idle_alarm=XSyncCreateAlarm(s->d,XSyncCACounter|XSyncCAValueType|XSyncCAValue|XSyncCATestType|XSyncCADelta|XSyncCAEvents,&a);
+}
+static void idle_configure(Shell *s){
+    s->idle_pending=false;
+    if(s->idle_alarm){XSyncDestroyAlarm(s->d,s->idle_alarm);s->idle_alarm=None;}
+    if(!s->idle_minutes||!s->idle_counter||!can_sleep())return;
+    XSyncValue now,limit;XSyncIntToValue(&limit,s->idle_minutes*60000);
+    if(XSyncQueryCounter(s->d,s->idle_counter,&now))idle_arm(s,XSyncValueGreaterOrEqual(now,limit));
+}
+static void idle_init(Shell *s){
+    if(getenv("KAARNE_EXTERNAL_IDLE"))return;
+    int error,major,minor,count;
+    if(!XSyncQueryExtension(s->d,&s->idle_event_base,&error)||!XSyncInitialize(s->d,&major,&minor))return;
+    XSyncSystemCounter *c=XSyncListSystemCounters(s->d,&count);
+    for(int i=0;c&&i<count;i++)if(!strcmp(c[i].name,"IDLETIME")){s->idle_counter=c[i].counter;break;}
+    if(c)XSyncFreeSystemCounterList(c);
+    idle_configure(s);
+}
+static int idle_event(Shell *s,XEvent *e){
+    if(!s->idle_counter||e->type!=s->idle_event_base+XSyncAlarmNotify)return 0;
+    XSyncAlarmNotifyEvent *a=(XSyncAlarmNotifyEvent *)e;
+    if(a->alarm!=s->idle_alarm||a->state==XSyncAlarmDestroyed)return 1;
+    if(s->idle_wait_activity){s->idle_pending=false;idle_arm(s,false);}
+    else{s->idle_pending=true;idle_arm(s,true);}
+    return 1;
+}
 static void settings(Shell *s){
     int y=heading(s,_("Settings"),1);
-    struct {const char *name,*sub;int view;} v[]={
-        {_("Desktop"),_("Pages, layout and shortcuts"),DESKTOP},
-        {_("Applications"),_("Categories and hidden applications"),CATEGORIES},
-        {_("Panels"),_("Navigation and visibility"),PANELS},
-        {_("Appearance"),_("Theme and layout"),APPEARANCE},
-        {_("Input and language"),_("Keyboard and locale"),INPUT},
-        {_("Widgets"),_("Memory and storage"),WIDGETS},
-        {_("System status"),_("Battery, network and resources"),STATUS}};
-    int columns=s->body_h<700&&s->w>=800?2:1;
-    int w=(s->w-48-(columns-1)*8)/columns,step=max(68,min(88,(s->body_h-y-72)/((7+columns-1)/columns)));
-    for(int i=0;i<7;i++)row(s,(KuRect){24+(i%columns)*(w+8),y+(i/columns)*step,w,step-4},v[i].name,v[i].sub,GO,v[i].view);
-    button(s,(KuRect){24,s->body_h-68,s->w-48,64},_("System settings"),KU_SECONDARY_BUTTON,SYSTEM_SETTINGS,0);
+    struct {const char *name,*sub;int action,arg;} v[]={
+        {_("Desktop"),_("Pages, layout and shortcuts"),GO,DESKTOP},
+        {_("Applications"),_("Categories and hidden applications"),GO,CATEGORIES},
+        {_("Panels"),_("Navigation and visibility"),GO,PANELS},
+        {_("Appearance"),_("Theme and layout"),GO,APPEARANCE},
+        {_("Input and language"),_("Keyboard and locale"),GO,INPUT},
+        {_("Widgets"),_("Memory and storage"),GO,WIDGETS},
+        {_("Power & Battery"),_("Sleep after inactivity"),GO,POWER_SETTINGS},
+        {_("System status"),_("Battery, network and resources"),GO,STATUS},
+        {_("Device settings"),NULL,SYSTEM_SETTINGS,0}};
+    int count=(int)(sizeof v/sizeof v[0]);
+    const char *external=getenv("KAARNE_SETTINGS_COMMAND");if(!external||!*external)count--;
+    int columns=s->body_h<780&&s->w>=800?2:1;
+    int w=(s->w-48-(columns-1)*8)/columns;
+    int per=max(1,(s->body_h-y)/72)*columns;
+    if(per<count)per=max(1,(s->body_h-y-72)/72)*columns;
+    int pages=max(1,(count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
+    int shown=min(per,count-s->app_page*per);
+    int rows=(shown+columns-1)/columns;
+    int step=max(72,min(88,(s->body_h-y-(pages>1?72:0))/max(1,rows)));
+    for(int i=0;i<shown;i++){
+        int n=s->app_page*per+i;
+        row(s,(KuRect){24+(i%columns)*(w+8),y+(i/columns)*step,w,step-8},v[n].name,v[n].sub,v[n].action,v[n].arg);
+    }
+    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
+
+}
+static void power_settings(Shell *s){
+    int y=heading(s,_("Power & Battery"),1);
+    if(!s->idle_counter||!can_sleep()){
+        text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,
+            getenv("KAARNE_EXTERNAL_IDLE")?_("Inactivity is managed by the system"):_("Automatic sleep unavailable"));
+        return;
+    }
+    text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,_("Sleep after inactivity"));y+=48;
+    const int minutes[]={0,5,10,15,30,60};
+    int columns=s->body_h-y<6*72&&s->w>=440?2:1;
+    int w=(s->w-48-(columns-1)*8)/columns;
+    int per=max(1,(s->body_h-y)/72)*columns;
+    if(per<6)per=max(1,(s->body_h-y-72)/72)*columns;
+    int pages=(6+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=0;i<per&&s->app_page*per+i<6;i++){
+        int n=s->app_page*per+i;char label[64];
+        if(!minutes[n])snprintf(label,sizeof label,"%s",_("Never"));
+        else snprintf(label,sizeof label,_("%d min"),minutes[n]);
+        KuRect r={24+(i%columns)*(w+8),y+(i/columns)*72,w,64};
+        ku_radio(&s->ui,r,label,flags(s)|(minutes[n]==s->idle_minutes?KU_SELECTED:0));
+        target(s,r,IDLE_MINUTES,minutes[n]);
+    }
+    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 }
 static void desktop_settings(Shell *s){
     int y=heading(s,_("Desktop settings"),1);
@@ -746,6 +826,7 @@ static const char *lock_command(void){
 static void power(Shell *s){
     int y=heading(s,_("Power"),1);
     if(lock_command()){row(s,(KuRect){24,y,s->w-48,80},_("Lock"),NULL,POWER_ACTION,1);y+=88;}
+    if(can_sleep()){row(s,(KuRect){24,y,s->w-48,80},_("Sleep"),NULL,POWER_ACTION,7);y+=88;}
     row(s,(KuRect){24,y,s->w-48,80},_("Restart"),NULL,POWER_ACTION,2);
     row(s,(KuRect){24,y+88,s->w-48,80},_("Power off"),NULL,POWER_ACTION,3);
     row(s,(KuRect){24,y+176,s->w-48,80},_("Log out"),NULL,POWER_ACTION,6);
@@ -762,7 +843,7 @@ static void body(Shell *s){
     case PAGES:pages(s);break;case CATEGORIES:categories_view(s);break;case HIDDEN:hidden_view(s);break;
     case APPEARANCE:appearance(s);break;case PANELS:panel_settings(s);break;case INPUT:input_settings(s);break;
     case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
-    case PROPERTIES:properties(s);break;case POWER:power(s);break;
+    case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;
     case FOLDER:folder_view(s);break;case FOLDER_CHOOSE:choose_folder(s);break;
     case SHORTCUT:case RENAME:form_view(s);break;default:settings(s);break;
     }
@@ -997,7 +1078,8 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case QUICK_OPEN:show_quick(s);break;
     case DISMISS:s->confirm=0;s->message[0]=0;break;
     case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
-    case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else s->confirm=arg-1;break;
+    case POWER_ACTION:if(arg==1){const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else if(arg==7){if(can_sleep())platform(s,"suspend",NULL);}else s->confirm=arg-1;break;
+    case IDLE_MINUTES:s->idle_minutes=arg;config_save(s);idle_configure(s);break;
     case CONFIRM:
         if(s->confirm==1)platform(s,"reboot",NULL);
         else if(s->confirm==2)platform(s,"poweroff",NULL);
@@ -1255,7 +1337,7 @@ static int setup(Shell *s){
     geometry(s);XMapWindow(s->d,s->win);wm_request(s,s->win,s->active,2,CurrentTime,0);XFlush(s->d);s->visible=1;return 1;
 }
 static void event(Shell *s,XEvent *e){
-    if(XFilterEvent(e,None))return;
+    if(idle_event(s,e)||XFilterEvent(e,None))return;
     switch(e->type){
     case Expose:if(e->xexpose.count==0){if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
     case ConfigureNotify:
@@ -1293,7 +1375,7 @@ int main(int argc,char **argv){
     if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
     fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
     sample(s);sample_resources();s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
-    panels(s);
+    panels(s);idle_init(s);
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
         if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;go(s,APPS);}
@@ -1302,6 +1384,7 @@ int main(int argc,char **argv){
             snprintf(s->message,sizeof s->message,"%s",_("Settings could not be saved. Check the configuration directory permissions and available storage."));
             s->dirty=1;s->damage=(KuRect){0};
         }
+        if(s->idle_pending&&s->job.fd<0){s->idle_pending=false;platform(s,"suspend-idle",NULL);}
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         if(s->dirty&&s->visible){body(s);if(s->quick)quick_draw(s);}
         else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
@@ -1330,6 +1413,7 @@ int main(int argc,char **argv){
         int minute=(int)(time(NULL)/60);
         if(minute!=clock_minute&&!panel_mode&&!fullscreen_active){clock_minute=minute;sample(s);draw_panels(s,1,0);if(s->visible&&s->view==HOME&&clock_widget.w>0&&!s->dirty){s->dirty=1;s->damage=clock_widget;}}
     }
+    if(s->idle_alarm)XSyncDestroyAlarm(s->d,s->idle_alarm);
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);
     if(signal_fd>=0)close(signal_fd);
