@@ -1,5 +1,6 @@
 import os
 import pathlib
+import re
 import subprocess
 import tempfile
 import time
@@ -29,6 +30,10 @@ def check_ui(size, display, language):
                     pass
                 time.sleep(.05)
             raise AssertionError(label)
+        def geometry(wid):
+            info = run("xwininfo", "-id", wid)
+            return tuple(int(re.search(r"^\s*" + label + r":\s*(-?\d+)", info, re.M).group(1))
+                         for label in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height"))
         def capture(name):
             time.sleep(.15)
             subprocess.run(["import", "-window", "root", str(PREVIEWS / (size + "-" + name + ".png"))],
@@ -58,7 +63,15 @@ def check_ui(size, display, language):
             wait(lambda: active(wid), "Shell focus")
             config = root / "config/kaarne/desktop.conf"
             wait(lambda: config.exists() and config.read_text().count("slot=") == 6, "Catalog ready")
-            time.sleep(.3)
+            width, height = map(int, size.split("x"))
+            status = run("xdotool", "search", "--name", "^Kaarne Status$").splitlines()[0]
+            nav = run("xdotool", "search", "--name", "^Kaarne Navigation$").splitlines()[0]
+            def placed():
+                return (geometry(status) == (0, 0, width, 64)
+                        and geometry(nav) == (0, height-72, width, 72)
+                        and geometry(wid) == (0, 64, width, height-136))
+            wait(placed, "Initial panel and workspace geometry")
+            print("Initial geometry:", geometry(status), geometry(wid), geometry(nav))
             capture("home")
             key("Super+F1")
             capture("applications")
@@ -87,6 +100,7 @@ def check_ui(size, display, language):
             key("Super+F2")
             wait(lambda: active(wid), "Global window switcher")
             wait(lambda: "IsViewable" in run("xwininfo", "-id", nav), "Navigation restored")
+            wait(placed, "Restored panel and workspace geometry")
             capture("windows")
             assert shell.poll() is None
             print("EWMH, fullscreen, quick settings and screenshots:", size, language)

@@ -852,12 +852,20 @@ static void struts(Shell *s){
     if(!s->panel_visible||panel_mode)bottom[2]=bottom[3]=0;
     cardinals(s,s->bottom,p,bottom,12);cardinals(s,s->bottom,legacy,bottom,4);
 }
+static void place_dock(Shell *s,Window w,int y,int h){
+    XSizeHints hints={0};
+    hints.flags=USPosition|PPosition|PSize|PWinGravity;
+    hints.x=0;hints.y=y;hints.width=root_w;hints.height=h;
+    hints.win_gravity=NorthWestGravity;
+    XSetWMNormalHints(s->d,w,&hints);
+    XMoveResizeWindow(s->d,w,0,y,(unsigned)root_w,(unsigned)h);
+}
 static void geometry(Shell *s){
     XWindowAttributes a;
     if(!XGetWindowAttributes(s->d,s->root,&a))return;
     root_w=a.width;root_h=a.height;
-    XMoveResizeWindow(s->d,s->top,0,s->panel_position?root_h-64:0,(unsigned)root_w,64);
-    XMoveResizeWindow(s->d,s->bottom,0,s->panel_position?0:root_h-s->panel_height,(unsigned)root_w,(unsigned)s->panel_height);
+    place_dock(s,s->top,s->panel_position?root_h-64:0,64);
+    place_dock(s,s->bottom,s->panel_position?0:root_h-s->panel_height,s->panel_height);
     struts(s);
     if(s->panel_visible&&!panel_mode&&!fullscreen_active)XMapWindow(s->d,s->bottom);else XUnmapWindow(s->d,s->bottom);
     if(!panel_mode&&!fullscreen_active)XMapWindow(s->d,s->top);else XUnmapWindow(s->d,s->top);
