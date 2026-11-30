@@ -145,39 +145,18 @@ def main():
     root=tk.Tk()
     root.title("Kaarne — System settings")
     root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(790,root.winfo_screenheight()-80)}")
-    # Pixel-based typography, shared with the native Kaarne design tokens.
-    prefs=dict(line.split("=",1) for line in read(dpi_path().with_name("desktop.conf")).splitlines() if "=" in line)
-    try: scale=max(85,min(120,int(prefs.get("font","100"))))/100
-    except ValueError: scale=1
-    dark=prefs.get("theme")=="1"; mono=prefs.get("theme")=="2"
-    paper,surface,line,control,muted,disabled,action,ink=("#000000","#222222","#444444","#888888","#bbbbbb","#666666","#dddddd","#ffffff") if dark else ("#ffffff","#eeeeee","#cccccc","#777777","#555555","#999999","#222222","#000000")
-    if mono: surface=line=paper; control=muted=disabled=action=ink
-    family="DejaVu Sans"
-    body=(family,-round(24*scale)); secondary=(family,-round(20*scale)); title=(family,-round(32*scale),"bold")
-    root.configure(bg=paper)
-    root.option_add("*Font",body)
-    root.option_add("*Background",paper)
-    root.option_add("*Foreground",ink)
-    root.option_add("*Listbox.selectBackground",action)
-    root.option_add("*Listbox.selectForeground",paper)
-    root.option_add("*TCombobox*Listbox.font",body)
-    style=ttk.Style(root);style.theme_use("clam")
-    style.configure(".",font=body,background=paper,foreground=ink,fieldbackground=paper,bordercolor=line,lightcolor=paper,darkcolor=paper,focuscolor=ink)
-    style.configure("TButton",padding=(16,max(12,(64-round(32*scale))//2)),background=surface,borderwidth=2)
-    style.map("TButton",background=[("pressed",action),("active",surface)],foreground=[("disabled",disabled),("pressed",paper)])
-    style.configure("TCombobox",padding=12,arrowsize=24)
-    style.configure("Vertical.TScrollbar",width=32,arrowsize=24)
-    style.map("TCombobox",fieldbackground=[("readonly",paper)],foreground=[("readonly",ink)])
-    style.configure("TEntry",padding=12)
-    style.configure("TLabel",font=body)
-    style.configure("TNotebook",background=paper,borderwidth=0)
-    style.configure("TNotebook.Tab",font=secondary,padding=(12,12),background=surface)
-    style.map("TNotebook.Tab",background=[("selected",action),("active",surface)],foreground=[("selected",paper)])
+    import runpy
+    theme_path=Path(__file__).with_name("tk-theme.py")
+    if not theme_path.is_file(): theme_path=Path(__file__).resolve().parent.parent/"libexec/kaarne/tk-theme.py"
+    theme=runpy.run_path(str(theme_path))
+    colors=theme["apply"](root)
+    paper=colors["paper"];muted=colors["muted"];ink=colors["ink"]
+    secondary=colors["secondary"];title=colors["title"]
     status=tk.StringVar(value="")
     tk.Label(root,text="System settings",font=title,anchor="w",bg=paper,fg=ink).pack(fill="x",padx=24,pady=8)
     # A single selector avoids clipped multi-tab headers on narrow readers.
     section=tk.StringVar(); chooser=ttk.Combobox(root,textvariable=section,state="readonly");chooser.pack(fill="x",padx=24,pady=8)
-    host=ttk.Frame(root);host.pack(fill="both",expand=True,padx=24)
+    page_host=ttk.Frame(root);page_host.pack(fill="both",expand=True,padx=24)
     pages={}
     def choose(_=None):
         for frame in pages.values(): frame.pack_forget()
@@ -186,7 +165,7 @@ def main():
     tk.Label(root,textvariable=status,font=secondary,wraplength=max(240,min(540,root.winfo_screenwidth()-80)),anchor="w",justify="left",bg=paper,fg=muted).pack(fill="x",padx=24,pady=6)
     ttk.Button(root,text="Close",command=root.destroy).pack(fill="x",padx=12,pady=8)
     def page(title):
-        outer=ttk.Frame(host);pages[title]=outer
+        outer=ttk.Frame(page_host);pages[title]=outer
         canvas=tk.Canvas(outer,bg=paper,highlightthickness=0)
         bar=ttk.Scrollbar(outer,orient="vertical",command=canvas.yview)
         bar.pack(side="right",fill="y");canvas.pack(side="left",fill="both",expand=True)
@@ -196,8 +175,21 @@ def main():
         canvas.bind("<Configure>",lambda e:canvas.itemconfigure(item,width=e.width))
         canvas.bind("<Button-4>",lambda _:canvas.yview_scroll(-1,"pages"))
         canvas.bind("<Button-5>",lambda _:canvas.yview_scroll(1,"pages"))
+        # Wheel events over controls are forwarded only for non-editing widgets.
+        def wheel(e):
+            if e.widget.winfo_class() not in ("TCombobox","TEntry","Listbox","Entry","Scrollbar","TScrollbar"):
+                canvas.yview_scroll(-1 if e.num==4 else 1,"pages");return "break"
+        def bind_wheel(parent):
+            for child in parent.winfo_children():
+                if not getattr(child,"_kaarne_wheel",False):
+                    child.bind("<Button-4>",wheel,add="+");child.bind("<Button-5>",wheel,add="+");child._kaarne_wheel=True
+                bind_wheel(child)
+        outer.bind("<Map>",lambda _:bind_wheel(p))
         chooser.configure(values=tuple(pages));return p
-    def label(p,text): ttk.Label(p,text=text,wraplength=520).pack(fill="x",pady=(12,4))
+    def label(p,text):
+        widget=ttk.Label(p,text=text,wraplength=520)
+        widget.pack(fill="x",pady=(12,4))
+        widget.bind("<Configure>",lambda e:widget.configure(wraplength=max(80,e.width-8)) if int(widget.cget("wraplength"))!=max(80,e.width-8) else None)
     def button(p,text,fn): return ttk.Button(p,text=text,command=fn)
     def act(fn,refresh=None):
         try:
@@ -250,14 +242,14 @@ def main():
         button(p,"Set date and time",lambda:act(lambda:platform("set-time",local_time(date.get(),clock.get())),refresh_time)).pack(fill="x",pady=4)
     if shutil.which("hostnamectl"):
         p=page("Identity");label(p,"Computer name")
-        host=tk.StringVar(value=os.uname().nodename)
-        ttk.Entry(p,textvariable=host).pack(fill="x")
-        button(p,"Apply hostname",lambda:act(lambda:platform("hostname",host.get()))).pack(fill="x",pady=8)
+        hostname=tk.StringVar(value=os.uname().nodename)
+        ttk.Entry(p,textvariable=hostname).pack(fill="x")
+        button(p,"Apply hostname",lambda:act(lambda:platform("hostname",hostname.get()))).pack(fill="x",pady=8)
     # Storage adapter has a narrowly scoped removable-media contract.
     storage=os.environ.get("KAARNE_STORAGE_COMMAND")
     if storage or (shutil.which("lsblk") and shutil.which("udisksctl")):
         p=page("Storage");label(p,"Removable storage")
-        listing=tk.Listbox(p,height=7,exportselection=False);listing.pack(fill="both",expand=True)
+        listframe,listing=theme["scroll_list"](p,colors,height=7);listframe.pack(fill="both",expand=True)
         devices=[]
         def refresh_storage():
             nonlocal devices
@@ -313,13 +305,13 @@ def main():
     if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
         p=page("Power button")
         try:
-            single,double,interval=(read(power_key_path()) or "lock light 350").split()
-            power_key_policy(single,double,interval)
+            single,power_double,interval=(read(power_key_path()) or "lock light 350").split()
+            power_key_policy(single,power_double,interval)
         except ValueError:
-            single,double,interval="lock","light","350"
+            single,power_double,interval="lock","light","350"
         display_action=lambda a: "Touchscreen power" if a=="touch-toggle" else a
         stored_action=lambda a: "touch-toggle" if a=="Touchscreen power" else a
-        s=tk.StringVar(value=display_action(single));d=tk.StringVar(value=display_action(double));i=tk.StringVar(value=interval)
+        s=tk.StringVar(value=display_action(single));d=tk.StringVar(value=display_action(power_double));i=tk.StringVar(value=interval)
         power_choices=tuple(a for a in POWER_ACTIONS if a!="touch-toggle" or touch_power_available())
         label(p,"Single press")
         ttk.Combobox(p,textvariable=s,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")

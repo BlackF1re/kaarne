@@ -92,6 +92,7 @@ install: all
 	install -Dm755 $(BUILD)/desktop $(DESTDIR)$(LIBEXECDIR)/desktop
 	install -Dm755 $(BUILD)/wifi $(DESTDIR)$(LIBEXECDIR)/wifi
 	install -Dm755 data/wifi-settings $(DESTDIR)$(PREFIX)/bin/kaarne-wifi-settings
+	install -Dm644 data/tk-theme.py $(DESTDIR)$(LIBEXECDIR)/tk-theme.py
 	install -Dm755 $(BUILD)/auth_kaarne $(DESTDIR)$(LIBEXECDIR)/auth_kaarne
 	install -Dm755 $(BUILD)/saver_kaarne $(DESTDIR)$(LIBEXECDIR)/saver_kaarne
 	install -Dm755 data/lock-wake-parent $(DESTDIR)$(LIBEXECDIR)/lock-wake-parent
