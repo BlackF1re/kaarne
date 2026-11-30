@@ -656,3 +656,18 @@ msgstr "Время активных ступеней должно возраст
 
 msgid "CPU, storage, date and time"
 msgstr "Процессор, накопители, дата и время"
+
+msgid "Application tabs"
+msgstr "Вкладки приложений"
+
+msgid "Show application tabs"
+msgstr "Показывать вкладки приложений"
+
+msgid "Close on hold: %d ms"
+msgstr "Закрытие удержанием: %d мс"
+
+msgid "Left"
+msgstr "Слева"
+
+msgid "Right"
+msgstr "Справа"

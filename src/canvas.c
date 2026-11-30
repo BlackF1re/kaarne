@@ -162,6 +162,7 @@ static int baseline(KuCanvas *c,KuFont f,KuRect r){
 static void restore_clip(KuCanvas *c,bool clipped,KuRect old){
     if(clipped)ku_clip(c,old);else ku_unclip(c);
 }
+int ku_text_width(KuCanvas *c,KuFont f,const char *s){return measure(c,f,s,strlen(s));}
 void ku_text(KuCanvas *c,KuRect r,KuFont f,KuColor col,const char *s,bool center){
     if(!s||!good(r))return;
     bool clipped=c->clipped;KuRect old=c->clip;

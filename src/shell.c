@@ -44,7 +44,13 @@ enum {
     KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
-static Window overlay,modal,modal_previous_focus,sleep_cover;
+static Window overlay,modal,modal_previous_focus,sleep_cover,tabs_dock;
+static Window tab_press;
+static unsigned long tab_press_time;
+static KuRect tab_rects[256];
+static Window tab_windows[256];
+static int tab_count,tab_offset;
+static void draw_tabs(Shell *);
 static Atom lifecycle_atom,physical_button,display_request,keyboard_request;
 static KaButtons physical_keys;
 static bool physical_enabled,pointer_fallback,pointer_vertical;
@@ -60,8 +66,8 @@ static Window create_window(Shell *,int,int,int);
 static int overlay_h, overlay_y, root_w, root_h;
 static int active_surface, pending_power;
 static int history[16],history_count;
-static int view_pages[IDLE_OFF_SETTINGS+1];
-static uint32_t view_focus[IDLE_OFF_SETTINGS+1];
+static int view_pages[TABS_SETTINGS+1];
+static uint32_t view_focus[TABS_SETTINGS+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
@@ -140,22 +146,22 @@ static Window active_window(Shell *s){
 }
 static void update_fullscreen(Shell *s){
     Window w=active_window(s);
-    if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=overlay){
+    if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=tabs_dock&&w!=overlay){
         if(w!=watched_active){XSelectInput(s->d,w,PropertyChangeMask|StructureNotifyMask);watched_active=w;}
     }
     int full=w&&w!=s->win&&has_atom(s,w,s->net_state,atom(s,"_NET_WM_STATE_FULLSCREEN"));
     if(full==fullscreen_active)return;
     fullscreen_active=full;
     if(panel_mode)return;
-    if(full){XUnmapWindow(s->d,s->top);XUnmapWindow(s->d,s->bottom);}
-    else {XMapWindow(s->d,s->top);if(s->panel_visible)XMapWindow(s->d,s->bottom);}
+    if(full){XUnmapWindow(s->d,s->top);XUnmapWindow(s->d,s->bottom);XUnmapWindow(s->d,tabs_dock);}
+    else {XMapWindow(s->d,s->top);if(s->panel_visible)XMapWindow(s->d,s->bottom);if(s->tabs_visible)XMapWindow(s->d,tabs_dock);}
 }
 static void read_windows(Shell *s){
     unsigned long n;Window *v=(Window *)property(s,s->root,s->clients,XA_WINDOW,1024,&n);
     s->window_count=0;
     for(unsigned long i=0;v&&i<n&&s->window_count<256;i++){
         Window w=v[i];
-        if(w==s->win||w==s->top||w==s->bottom||w==overlay||
+        if(w==s->win||w==s->top||w==s->bottom||w==tabs_dock||w==overlay||
            has_atom(s,w,s->net_state,s->skip_taskbar)||has_atom(s,w,s->net_type,s->desktop_type)||
            has_atom(s,w,s->net_type,s->dock_type))continue;
         Window transient=None;if(XGetTransientForHint(s->d,w,&transient)&&transient!=s->root)continue;
@@ -1017,12 +1023,28 @@ static void appearance(Shell *s){
     if(access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
         row(s,(KuRect){24,y+88,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
 }
+static void tabs_settings(Shell *s){
+    int y=heading(s,_("Application tabs"),1);
+    check(s,(KuRect){24,y,s->w-48,64},_("Show application tabs"),s->tabs_visible,TOGGLE,210);y+=72;
+    const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
+    int w=(s->w-56)/2;
+    for(int i=0;i<4;i++)button(s,(KuRect){24+(i%2)*(w+8),y+(i/2)*72,w,64},edges[i],s->tabs_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,220+i);
+    y+=144;char label[64];snprintf(label,sizeof label,_("Panel height: %d px"),s->tabs_height);
+    text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
+    w=(s->w-64)/3;
+    for(int i=0;i<3;i++){char v[32];int h=64+i*16;snprintf(v,sizeof v,"%d px",h);button(s,(KuRect){24+i*(w+8),y,w,64},v,s->tabs_height==h?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,230+i);}
+    y+=72;snprintf(label,sizeof label,_("Close on hold: %d ms"),s->tabs_hold);
+    text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
+    button(s,(KuRect){24,y,w,64},"−",KU_SECONDARY_BUTTON,TOGGLE,240);
+    button(s,(KuRect){24+2*(w+8),y,w,64},"+",KU_SECONDARY_BUTTON,TOGGLE,241);
+}
 static void panel_settings(Shell *s){
     int y=heading(s,_("Panels"),1);
     check(s,(KuRect){24,y,s->w-48,64},_("Show navigation panel"),s->panel_visible,TOGGLE,CFG_PANEL);y+=72;
     int half=(s->w-56)/2;
-    button(s,(KuRect){24,y,half,64},_("Top"),s->panel_position?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,200);
-    button(s,(KuRect){32+half,y,s->w-56-half,64},_("Bottom"),!s->panel_position?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,201);y+=72;
+    const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
+    for(int i=0;i<4;i++)button(s,(KuRect){24+(i%2)*(half+8),y+(i/2)*72,half,64},edges[i],s->panel_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,200+i);
+    y+=144;
     char label[64];snprintf(label,sizeof label,_("Panel height: %d px"),s->panel_height);
     text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
     int w=(s->w-64)/3;
@@ -1036,6 +1058,8 @@ static void panel_settings(Shell *s){
         KuRect q={24+col*(half+8),y+r*72,half,64};
         ku_checkbox(&s->ui,q,names[i],flags(s)|(s->panel_keys&(1<<i)?KU_SELECTED:0));target(s,q,PANEL_KEY,i);
     }
+    y+=144;
+    row(s,(KuRect){24,y,s->w-48,64},_("Application tabs"),NULL,GO,TABS_SETTINGS);
 }
 static void input_settings(Shell *s){
     int y=heading(s,_("Input and language"),1);
@@ -1172,7 +1196,7 @@ static void body(Shell *s){
     case HOME:home(s,0);break;case EDIT:home(s,1);break;case APPS:case FOLDER_PICK:applications(s);break;
     case WINDOWS:windows(s);break;case SETTINGS:settings(s);break;case DESKTOP:desktop_settings(s);break;
     case PAGES:pages(s);break;case CATEGORIES:categories_view(s);break;case HIDDEN:hidden_view(s);break;
-    case APPEARANCE:appearance(s);break;case PANELS:panel_settings(s);break;case INPUT:input_settings(s);break;
+    case APPEARANCE:appearance(s);break;case PANELS:panel_settings(s);break;case TABS_SETTINGS:tabs_settings(s);break;case INPUT:input_settings(s);break;
     case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
     case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;
     case DISPLAY_SETTINGS:display_settings(s);break;case NETWORK_SETTINGS:network_settings(s);break;
@@ -1266,11 +1290,14 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     const char *labels[]={_("Home"),_("Applications"),_("Windows"),_("Keyboard")};
     KuIcon icons[]={KU_HOME,KU_GRID,KU_WINDOWS,KU_KEYBOARD};
     int count=0;for(int i=0;i<4;i++)if(s->panel_keys&(1<<i))count++;
-    int w=(root_w-32)/max(1,count),index=0;
+    XWindowAttributes a;if(!XGetWindowAttributes(s->d,s->bottom,&a))return;
+    bool vertical=s->panel_position>=2;
+    ku_clear(&s->ui,(KuRect){0,0,a.width,a.height});
+    int w=((vertical?a.height:a.width)-32)/max(1,count),index=0;
     for(int i=0;i<4;i++)if(s->panel_keys&(1<<i)){
-        KuRect r={16+index++*w,0,w-8,ph};
+        KuRect r=vertical?(KuRect){0,16+index*w,ph,w-8}:(KuRect){16+index*w,0,w-8,ph};index++;
         if(s->visible&&s->view==i)ku_surface(&s->ui,(KuRect){r.x,r.y+4,r.w,r.h-8},16,KU_SURFACE,KU_SURFACE,0);
-        if(r.w>=144){
+        if(!vertical&&r.w>=144){
             ku_icon(&s->ui,(KuRect){r.x+12,r.y+(r.h-32)/2,32,32},icons[i],KU_INK);
             ku_text(&s->ui,(KuRect){r.x+52,r.y,r.w-56,r.h},KU_SECONDARY,KU_INK,labels[i],true);
         }else ku_icon(&s->ui,(KuRect){r.x+(r.w-32)/2,r.y+(r.h-32)/2,32,32},icons[i],KU_INK);
@@ -1280,7 +1307,44 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     }
     s->target_count=saved;memcpy(s->targets,old,(size_t)saved*sizeof(Target));
 }
-static void panels(Shell *s){draw_panels(s,1,1);}
+static void draw_tabs(Shell *s){
+    if(!s->tabs_visible||panel_mode||fullscreen_active)return;
+    XWindowAttributes a;if(!XGetWindowAttributes(s->d,tabs_dock,&a))return;
+    ku_target(&s->ui,tabs_dock);ku_clear(&s->ui,(KuRect){0,0,a.width,a.height});
+    read_windows(s);
+    Window active=active_window(s);int vertical=s->tabs_position>=2;
+    int length=vertical?a.height:a.width,thick=vertical?a.width:a.height;
+    int offset=0;tab_count=0;
+    if(tab_offset>=s->window_count)tab_offset=max(0,s->window_count-1);
+    if(s->window_count==0)tab_offset=0;
+    int edge=s->tabs_position;
+    KuRect border=edge==0?(KuRect){0,0,a.width,2}:edge==1?(KuRect){0,a.height-2,a.width,2}:edge==2?(KuRect){a.width-2,0,2,a.height}:(KuRect){0,0,2,a.height};
+    ku_surface(&s->ui,border,0,KU_LINE,KU_LINE,0);
+    for(int i=tab_offset;i<s->window_count;i++){
+        char title[256],app[128];title_for(s,s->windows[i],title,sizeof title,app,sizeof app);
+        const char *label=*title?title:app;
+        int available=length-offset;
+        int extent=vertical?max(64,thick):max(72,ku_text_width(&s->ui,KU_SECONDARY,label)+32);
+        if(i+1<s->window_count&&available>64)available-=48;
+        extent=min(extent,available);
+        if(extent<48)break;
+        KuRect r=vertical?(KuRect){0,offset,thick,extent}:(KuRect){offset,0,extent,thick};
+        bool selected=s->windows[i]==active;
+        ku_surface(&s->ui,r,0,selected?KU_PAPER:KU_SURFACE,KU_LINE,2);
+        if(selected){
+            KuRect join=edge==0?(KuRect){r.x+2,r.y,r.w-4,2}:edge==1?(KuRect){r.x+2,r.y+r.h-2,r.w-4,2}:edge==2?(KuRect){r.x+r.w-2,r.y+2,2,r.h-4}:(KuRect){r.x,r.y+2,2,r.h-4};
+            ku_surface(&s->ui,join,0,KU_PAPER,KU_PAPER,0);
+        }
+        ku_text(&s->ui,(KuRect){r.x+8,r.y+4,r.w-16,r.h-8},KU_SECONDARY,KU_INK,label,true);
+        tab_rects[tab_count]=r;tab_windows[tab_count++]=s->windows[i];offset+=extent;
+        if(offset>=length-48&&i+1<s->window_count)break;
+    }
+    if(tab_offset>0||tab_offset+tab_count<s->window_count){
+        KuRect r=vertical?(KuRect){0,length-48,thick,48}:(KuRect){length-48,0,48,thick};
+        ku_icon(&s->ui,r,vertical?KU_DOWN:KU_RIGHT,KU_INK);
+    }
+}
+static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
 static void quick_draw(Shell *s){
     if(!s->quick)return;
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
@@ -1321,23 +1385,30 @@ static void apply_theme(Shell *s){
         if(!XftColorAllocValue(c->display,c->visual,c->colormap,&color,&c->colors[i]))abort();
     }
 }
-static void struts(Shell *s){
-    Atom p=atom(s,"_NET_WM_STRUT_PARTIAL"),legacy=atom(s,"_NET_WM_STRUT");
-    unsigned long top[12]={0,0,64,0,0,0,0,0,0,(unsigned long)max(0,root_w-1),0,0};
-    unsigned long bottom[12]={0,0,0,(unsigned long)s->panel_height,0,0,0,0,0,0,0,(unsigned long)max(0,root_w-1)};
-    cardinals(s,s->top,p,top,12);cardinals(s,s->top,legacy,top,4);
-    if(s->panel_position){bottom[2]=(unsigned long)s->panel_height;bottom[3]=0;bottom[8]=0;bottom[9]=(unsigned long)max(0,root_w-1);}
-    if(s->panel_position){top[2]=0;top[3]=64;top[10]=0;top[11]=(unsigned long)max(0,root_w-1);cardinals(s,s->top,p,top,12);cardinals(s,s->top,legacy,top,4);}
-    if(!s->panel_visible||panel_mode)bottom[2]=bottom[3]=0;
-    cardinals(s,s->bottom,p,bottom,12);cardinals(s,s->bottom,legacy,bottom,4);
-}
-static void place_dock(Shell *s,Window w,int y,int h){
-    XSizeHints hints={0};
-    hints.flags=USPosition|PPosition|PSize|PWinGravity;
-    hints.x=0;hints.y=y;hints.width=root_w;hints.height=h;
-    hints.win_gravity=NorthWestGravity;
-    XSetWMNormalHints(s->d,w,&hints);
-    XMoveResizeWindow(s->d,w,0,y,(unsigned)root_w,(unsigned)h);
+/* Stacked edge reservations use the distance from the physical edge. */
+static int margins[4];
+static void dock(Shell *s,Window win,int edge,int thickness,int enabled){
+    int x=margins[2],y=margins[1],w=max(1,root_w-margins[2]-margins[3]),h=max(1,root_h-margins[0]-margins[1]);
+    if(edge==0){y=root_h-margins[0]-thickness;h=thickness;}
+    else if(edge==1){y=margins[1];h=thickness;}
+    else if(edge==2){x=margins[2];w=thickness;}
+    else{x=root_w-margins[3]-thickness;w=thickness;}
+    XSizeHints hints={0};hints.flags=USPosition|PPosition|PSize|PWinGravity;
+    hints.x=x;hints.y=y;hints.width=w;hints.height=h;hints.win_gravity=NorthWestGravity;
+    XSetWMNormalHints(s->d,win,&hints);
+    XMoveResizeWindow(s->d,win,x,y,(unsigned)max(1,w),(unsigned)max(1,h));
+    unsigned long strut[12]={0};
+    if(enabled&&!panel_mode){
+        margins[edge]+=thickness;
+        int idx=edge==0?3:edge==1?2:edge==2?0:1;
+        strut[idx]=(unsigned long)margins[edge];
+        int off=4+2*idx;
+        strut[off]=(unsigned long)(edge<2?x:y);
+        strut[off+1]=(unsigned long)(edge<2?x+w-1:y+h-1);
+        if(!fullscreen_active)XMapWindow(s->d,win);else XUnmapWindow(s->d,win);
+    }else XUnmapWindow(s->d,win);
+    cardinals(s,win,atom(s,"_NET_WM_STRUT_PARTIAL"),strut,12);
+    cardinals(s,win,atom(s,"_NET_WM_STRUT"),strut,4);
 }
 static void geometry(Shell *s){
     XWindowAttributes a;
@@ -1345,15 +1416,12 @@ static void geometry(Shell *s){
     if(modal&&(a.width!=modal_w||a.height!=modal_h))modal_close(s);
     root_w=a.width;root_h=a.height;
     if(s->blank.window)XMoveResizeWindow(s->d,s->blank.window,0,0,(unsigned)max(1,root_w),(unsigned)max(1,root_h));
-    place_dock(s,s->top,s->panel_position?root_h-64:0,64);
-    place_dock(s,s->bottom,s->panel_position?0:root_h-s->panel_height,s->panel_height);
-    struts(s);
-    if(s->panel_visible&&!panel_mode&&!fullscreen_active)XMapWindow(s->d,s->bottom);else XUnmapWindow(s->d,s->bottom);
-    if(!panel_mode&&!fullscreen_active)XMapWindow(s->d,s->top);else XUnmapWindow(s->d,s->top);
+    memset(margins,0,sizeof margins);
+    dock(s,s->top,s->panel_position==1?0:1,64,1);
+    dock(s,s->bottom,s->panel_position,s->panel_height,s->panel_visible);
+    dock(s,tabs_dock,s->tabs_position,s->tabs_height,s->tabs_visible);
     if(!has_atom(s,s->root,atom(s,"_NET_SUPPORTED"),atom(s,"_NET_WM_STATE_MAXIMIZED_VERT"))){
-        int top=panel_mode?0:s->panel_position?(s->panel_visible?s->panel_height:0):64;
-        int bottom=panel_mode?0:s->panel_position?64:(s->panel_visible?s->panel_height:0);
-        XMoveResizeWindow(s->d,s->win,0,top,(unsigned)root_w,(unsigned)max(1,root_h-top-bottom));
+        XMoveResizeWindow(s->d,s->win,margins[2],margins[1],(unsigned)max(1,root_w-margins[2]-margins[3]),(unsigned)max(1,root_h-margins[0]-margins[1]));
     }
     if(XGetWindowAttributes(s->d,s->win,&a)){s->w=a.width;s->h=a.height;s->body_h=a.height;}
     overlay_h=max(1,min(root_h-24,600));overlay_y=root_h-overlay_h-12;
@@ -1496,7 +1564,14 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         else if(arg==CFG_MEMORY)s->widget_mask^=1;
         else if(arg==CFG_DISK)s->widget_mask^=2;
         else if(arg>=164&&arg<=196){s->panel_height=arg-100;geometry(s);}
-        else if(arg==200||arg==201){s->panel_position=arg==200;geometry(s);}
+        else if(arg>=200&&arg<=203){s->panel_position=arg-200;geometry(s);}
+        else if(arg==210){s->tabs_visible=!s->tabs_visible;geometry(s);}
+        else if(arg>=220&&arg<=223){s->tabs_position=arg-220;tab_offset=0;geometry(s);}
+        else if(arg>=230&&arg<=232){s->tabs_height=64+(arg-230)*16;geometry(s);}
+        else if(arg==240||arg==241)s->tabs_hold=clamp(s->tabs_hold+(arg==240?-100:100),300,2000);
+        else if(arg==250){s->battery_label_visible=!s->battery_label_visible;draw_battery(s);}
+        else if(arg==251){s->wifi_label_visible=!s->wifi_label_visible;draw_panels(s,1,0);}
+        draw_tabs(s);
         config_save(s);break;
     case GRID:if(arg<0)dropdown=!dropdown;else{int c[]={3,4,5,4},rr[]={4,5,6,3};if(arg<4){s->columns=c[arg];s->rows=rr[arg];s->page=0;config_save(s);}dropdown=0;}break;
     case EDIT_PICK:
@@ -1624,6 +1699,16 @@ static void click(Shell *s,XButtonEvent *e,int press){
     if(e->button!=Button1&&e->button!=Button3)return;
     if(modal){if(e->window!=modal)return;which=4;}
     else if(e->window==s->top){if(!press)show_quick(s);return;}
+    if(e->window==tabs_dock){
+        if(modal||s->quick)return;
+        Window w=None;for(int i=0;i<tab_count;i++)if(ku_contains(tab_rects[i],e->x,e->y)){w=tab_windows[i];break;}
+        if(press){tab_press=w;tab_press_time=monotonic_ms();}
+        else if(w&&w==tab_press){
+            if(monotonic_ms()-tab_press_time>=(unsigned long)s->tabs_hold)close_window(s,w);else activate(s,w);
+            tab_press=None;
+        }else {if(!w&&!tab_press&&s->window_count){tab_offset=tab_offset+max(1,tab_count)>=s->window_count?0:tab_offset+max(1,tab_count);draw_tabs(s);}tab_press=None;}
+        return;
+    }
     if(e->window==s->bottom){t=panel_targets;n=npanel;which=2;}
     if(e->window==overlay){t=overlay_targets;n=noverlay;which=3;}
     if(!modal&&s->quick&&which!=3){if(!press)show_quick(s);return;}
@@ -1778,9 +1863,9 @@ static int setup(Shell *s){
     s->net_type=atom(s,"_NET_WM_WINDOW_TYPE");s->desktop_type=atom(s,"_NET_WM_WINDOW_TYPE_DESKTOP");
     s->dock_type=atom(s,"_NET_WM_WINDOW_TYPE_DOCK");s->close=atom(s,"_NET_CLOSE_WINDOW");
     s->win=create_window(s,0,root_w,max(1,root_h-64-s->panel_height));
-    s->top=create_window(s,0,root_w,64);s->bottom=create_window(s,0,root_w,s->panel_height);
+    s->top=create_window(s,0,root_w,64);s->bottom=create_window(s,0,root_w,s->panel_height);tabs_dock=create_window(s,0,root_w,s->tabs_height);
     overlay=create_window(s,1,max(1,root_w-48),600);
-    XStoreName(s->d,s->win,"Kaarne");XStoreName(s->d,s->top,"Kaarne Status");XStoreName(s->d,s->bottom,"Kaarne Navigation");XStoreName(s->d,overlay,"Kaarne Quick Settings");
+    XStoreName(s->d,s->win,"Kaarne");XStoreName(s->d,s->top,"Kaarne Status");XStoreName(s->d,s->bottom,"Kaarne Navigation");XStoreName(s->d,tabs_dock,"Kaarne Application Tabs");XStoreName(s->d,overlay,"Kaarne Quick Settings");
     unsigned long motif[5]={2,0,0,0,0};Atom mh=atom(s,"_MOTIF_WM_HINTS");XChangeProperty(s->d,s->win,mh,mh,32,PropModeReplace,(unsigned char *)motif,5);
     XClassHint hint={(char *)"kaarne",(char *)"Kaarne"};XSetClassHint(s->d,s->win,&hint);
     XSetWMProtocols(s->d,s->win,&s->wm_delete,1);
@@ -1788,8 +1873,8 @@ static int setup(Shell *s){
     set_atoms(s,s->win,s->net_state,state,3);
     Atom normal=atom(s,"_NET_WM_WINDOW_TYPE_NORMAL");
     set_atoms(s,s->win,s->net_type,&normal,1);
-    set_atoms(s,s->top,s->net_type,&s->dock_type,1);set_atoms(s,s->bottom,s->net_type,&s->dock_type,1);
-    XWMHints hints={0};hints.flags=InputHint;hints.input=True;XSetWMHints(s->d,s->win,&hints);hints.input=False;XSetWMHints(s->d,s->top,&hints);XSetWMHints(s->d,s->bottom,&hints);
+    set_atoms(s,s->top,s->net_type,&s->dock_type,1);set_atoms(s,s->bottom,s->net_type,&s->dock_type,1);set_atoms(s,tabs_dock,s->net_type,&s->dock_type,1);
+    XWMHints hints={0};hints.flags=InputHint;hints.input=True;XSetWMHints(s->d,s->win,&hints);hints.input=False;XSetWMHints(s->d,s->top,&hints);XSetWMHints(s->d,s->bottom,&hints);XSetWMHints(s->d,tabs_dock,&hints);
     XSelectInput(s->d,s->root,PropertyChangeMask|StructureNotifyMask);
     XMoveWindow(s->d,s->win,0,panel_mode?0:64);
     if(!ku_open(&s->ui,s->d,s->win,DefaultVisual(s->d,sc),DefaultColormap(s->d,sc)))return 0;
@@ -1823,7 +1908,7 @@ static void event(Shell *s,XEvent *e){
     }
     if(XFilterEvent(e,None))return;
     switch(e->type){
-    case Expose:if(e->xexpose.count==0){if(sleep_cover&&e->xexpose.window==sleep_cover){kv_sleep_symbol(s->d,sleep_cover);}else if(modal&&e->xexpose.window==modal){if(s->confirm||*s->message)modal_draw(s);}else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);}break;
+    case Expose:if(e->xexpose.count==0){if(sleep_cover&&e->xexpose.window==sleep_cover){kv_sleep_symbol(s->d,sleep_cover);}else if(modal&&e->xexpose.window==modal){if(s->confirm||*s->message)modal_draw(s);}else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);else if(e->xexpose.window==tabs_dock)draw_tabs(s);}break;
     case ConfigureNotify:
         if(e->xconfigure.window==s->root)geometry(s);
         else if(e->xconfigure.window==s->win){s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
@@ -1838,7 +1923,8 @@ static void event(Shell *s,XEvent *e){
     case KeyPress:key(s,&e->xkey);break;
     case PropertyNotify:
         if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
-        if(e->xproperty.atom==s->active){Window w=active_window(s);keyboard_focus_policy(s,w);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=overlay)last_active=w;}
+        if(e->xproperty.atom==s->active){Window w=active_window(s);keyboard_focus_policy(s,w);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=tabs_dock&&w!=overlay)last_active=w;}
+        if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||e->xproperty.atom==s->name||e->xproperty.atom==XA_WM_NAME)draw_tabs(s);
         if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||s->view==WINDOWS){if(s->view==WINDOWS){ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}break;
     case ClientMessage:if(e->xclient.message_type==physical_button&&e->xclient.format==32)physical_edge(s,&e->xclient);else if(e->xclient.message_type==lifecycle_atom&&e->xclient.format==32)lifecycle(s,&e->xclient);else if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
     }

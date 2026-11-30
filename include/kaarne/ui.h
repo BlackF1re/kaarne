@@ -52,6 +52,7 @@ void ku_clip(KuCanvas *, KuRect);
 void ku_unclip(KuCanvas *);
 void ku_clear(KuCanvas *, KuRect);
 void ku_surface(KuCanvas *, KuRect, int radius, KuColor fill, KuColor border, int stroke);
+int ku_text_width(KuCanvas *, KuFont, const char *);
 void ku_text(KuCanvas *, KuRect, KuFont, KuColor, const char *, bool center);
 void ku_icon(KuCanvas *, KuRect, KuIcon, KuColor);
 /* 74 x 62 status indicator. Label and fill are independent; unknown=-1. */
