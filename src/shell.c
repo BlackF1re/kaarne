@@ -260,6 +260,7 @@ static void sample(Shell *s){
     }closedir(rf);}
     sample_battery(s);
     sample_backlight(s);
+    int previous_dbm=s->wifi_dbm;
     char previous_iface[64];memcpy(previous_iface,s->wifi_interface,sizeof previous_iface);
     s->wifi=-1;s->wifi_dbm=0;s->wifi_monitor=0;s->wifi_interface[0]=0;
     snprintf(base,sizeof base,"%s/class/net",sysfs_root());
@@ -275,7 +276,8 @@ static void sample(Shell *s){
             FILE *f=fopen(path,"r");char state[32];
             int linked=0;if(f){if(fgets(state,sizeof state,f))linked=!strncmp(state,"up",2);fclose(f);}
             if(carrier>=0)linked=carrier==1;
-            if(s->wifi!=1)s->wifi=linked;
+            if(s->wifi==1)continue;
+            s->wifi=linked;
             if(linked){
                 if(strlen(e->d_name)<sizeof s->wifi_interface)memcpy(s->wifi_interface,e->d_name,strlen(e->d_name)+1);
                 FILE *wireless=fopen("/proc/net/wireless","r");
@@ -284,14 +286,13 @@ static void sample(Shell *s){
                         if(sscanf(line," %63[^:]: %*x %lf %lf",name,&quality,&dbm)==3&&!strcmp(name,e->d_name)&&dbm<0&&dbm>=-120){s->wifi_dbm=(int)dbm;break;}
                     fclose(wireless);
                 }
-                break;
             }
         }closedir(d);
     }
     if(s->wifi!=1||strcmp(previous_iface,s->wifi_interface)){
         s->wifi_connectivity=0;connectivity_due=0;
         if(s->job.kind==10)job_cancel(s);
-    }
+    }else if(!s->wifi_dbm)s->wifi_dbm=previous_dbm;
 }
 static void resource_text(char *mem,size_t m,char *disk,size_t d){
     memory_percent=disk_percent=-1;
@@ -1281,8 +1282,10 @@ static void modal_close(Shell *s){
     XDestroyWindow(s->d,old); /* also releases the backdrop */
     Window focus=modal_previous_focus;
     XWindowAttributes a;
-    if(focus!=None&&focus!=PointerRoot&&XGetWindowAttributes(s->d,focus,&a)&&a.map_state==IsViewable)
+    if(focus!=None&&focus!=PointerRoot&&XGetWindowAttributes(s->d,focus,&a)&&a.map_state==IsViewable){
+        if(focus==s->win)activate(s,s->win);
         XSetInputFocus(s->d,focus,RevertToPointerRoot,CurrentTime);
+    }
     s->input=(KuInput){.focus=modal_previous_target};
     s->target_count=0;s->dirty=1;s->damage=(KuRect){0};
 }
@@ -1350,6 +1353,32 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     }
     s->target_count=saved;memcpy(s->targets,old,(size_t)saved*sizeof(Target));
 }
+/* Wrap vertical labels at UTF-8 codepoint boundaries, growing the tab
+ * along the edge. No text rotation buffer or font cache is needed. */
+static int tab_wrap(KuCanvas *c,const char *label,int width,char lines[128][256]){
+    int n=0;const char *p=label;
+    while(*p&&n<128){
+        while(*p==' ')p++;
+        if(!*p)break;
+        const char *start=p,*last=p,*space=NULL;
+        char chunk[256]={0};
+        while(*p){
+            const char *next=p+1;
+            while(((unsigned char)*next&0xc0)==0x80)next++;
+            size_t bytes=(size_t)(next-start);
+            if(bytes>=sizeof chunk)break;
+            memcpy(chunk,start,bytes);chunk[bytes]=0;
+            if(last!=start&&ku_text_width(c,KU_SECONDARY,chunk)>width)break;
+            if(*p==' ')space=p;
+            last=next;p=next;
+        }
+        if(*p&&space&&space>start)last=space;
+        if(last==start)last=p+1;
+        size_t bytes=(size_t)(last-start);memcpy(lines[n],start,bytes);lines[n][bytes]=0;
+        n++;p=last;
+    }
+    return max(1,n);
+}
 static void draw_tabs(Shell *s){
     if(!s->tabs_visible||panel_mode||fullscreen_active)return;
     XWindowAttributes a;if(!XGetWindowAttributes(s->d,tabs_dock,&a))return;
@@ -1367,7 +1396,10 @@ static void draw_tabs(Shell *s){
         char title[256],app[128];title_for(s,s->windows[i],title,sizeof title,app,sizeof app);
         const char *label=*title?title:app;
         int available=length-offset;
-        int extent=vertical?max(64,thick):max(72,ku_text_width(&s->ui,KU_SECONDARY,label)+32);
+        char wrapped[128][256]={{0}};
+        int lines=vertical?tab_wrap(&s->ui,label,thick-12,wrapped):1;
+        int line_height=28*s->font_percent/100;
+        int extent=vertical?max(64,lines*line_height+16):max(72,ku_text_width(&s->ui,KU_SECONDARY,label)+32);
         if(i+1<s->window_count&&available>64)available-=48;
         extent=min(extent,available);
         if(extent<48)break;
@@ -1378,7 +1410,11 @@ static void draw_tabs(Shell *s){
             KuRect join=edge==0?(KuRect){r.x+2,r.y,r.w-4,2}:edge==1?(KuRect){r.x+2,r.y+r.h-2,r.w-4,2}:edge==2?(KuRect){r.x+r.w-2,r.y+2,2,r.h-4}:(KuRect){r.x,r.y+2,2,r.h-4};
             ku_surface(&s->ui,join,0,KU_PAPER,KU_PAPER,0);
         }
-        ku_text(&s->ui,(KuRect){r.x+8,r.y+4,r.w-16,r.h-8},KU_SECONDARY,KU_INK,label,true);
+        if(vertical){
+            int shown=min(lines,max(1,(r.h-8)/line_height));
+            int y=r.y+(r.h-shown*line_height)/2;
+            for(int line=0;line<shown;line++)ku_text(&s->ui,(KuRect){r.x+6,y+line*line_height,r.w-12,line_height},KU_SECONDARY,KU_INK,shown<lines&&line==shown-1?"…":wrapped[line],true);
+        }else ku_text(&s->ui,(KuRect){r.x+8,r.y+4,r.w-16,r.h-8},KU_SECONDARY,KU_INK,label,true);
         tab_rects[tab_count]=r;tab_windows[tab_count++]=s->windows[i];offset+=extent;
         if(offset>=length-48&&i+1<s->window_count)break;
     }

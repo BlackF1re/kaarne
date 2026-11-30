@@ -159,9 +159,10 @@ def main():
     root.option_add("*TCombobox*Listbox.font",body)
     style=ttk.Style(root);style.theme_use("clam")
     style.configure(".",font=body,background=paper,foreground=ink,fieldbackground=paper,bordercolor=line,lightcolor=paper,darkcolor=paper,focuscolor=ink)
-    style.configure("TButton",padding=(16,16),background=surface,borderwidth=2)
+    style.configure("TButton",padding=(16,max(12,(64-round(32*scale))//2)),background=surface,borderwidth=2)
     style.map("TButton",background=[("pressed",action),("active",surface)],foreground=[("disabled",disabled),("pressed",paper)])
-    style.configure("TCombobox",padding=10,arrowsize=24)
+    style.configure("TCombobox",padding=12,arrowsize=24)
+    style.configure("Vertical.TScrollbar",width=32,arrowsize=24)
     style.map("TCombobox",fieldbackground=[("readonly",paper)],foreground=[("readonly",ink)])
     style.configure("TEntry",padding=12)
     style.configure("TLabel",font=body)
@@ -178,7 +179,7 @@ def main():
         for frame in pages.values(): frame.pack_forget()
         if section.get() in pages: pages[section.get()].pack(fill="both",expand=True)
     chooser.bind("<<ComboboxSelected>>",choose)
-    tk.Label(root,textvariable=status,wraplength=540,anchor="w",justify="left").pack(fill="x",padx=16,pady=6)
+    tk.Label(root,textvariable=status,font=secondary,wraplength=max(240,min(540,root.winfo_screenwidth()-80)),anchor="w",justify="left",bg=paper,fg=muted).pack(fill="x",padx=24,pady=6)
     ttk.Button(root,text="Close",command=root.destroy).pack(fill="x",padx=12,pady=8)
     def page(title):
         outer=ttk.Frame(host);pages[title]=outer
@@ -296,8 +297,9 @@ def main():
         entries=[tk.StringVar(value=a) for a in raw[2:]]
         for k,name in enumerate(("Left","Right","Home","Menu")):
             label(p,name+" — short / hold / double")
-            line=ttk.Frame(p);line.pack(fill="x")
-            for j in range(3):
+            for j,gesture in enumerate(("Short","Hold","Double")):
+                line=ttk.Frame(p);line.pack(fill="x",pady=4)
+                ttk.Label(line,text=gesture,width=7).pack(side="left")
                 ttk.Combobox(line,textvariable=entries[k*3+j],values=BUTTON_ACTIONS,state="readonly",width=10).pack(side="left",expand=True,fill="x")
         button(p,"Apply (next session)",lambda:act(lambda:save_buttons(hold.get(),double.get(),[v.get() for v in entries]))).pack(fill="x",pady=8)
     if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
