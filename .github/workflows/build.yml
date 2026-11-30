@@ -1,0 +1,38 @@
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libx11-dev libxft-dev libfontconfig-dev fonts-dejavu-core xvfb xauth
+      - name: Build and test
+        run: make -j2 check
+      - name: Size
+        run: size build/*.o build/test-render
+  armhf:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          dpkg --add-architecture armhf
+          apt-get update
+          apt-get install -y make pkg-config gcc-arm-linux-gnueabihf binutils-arm-linux-gnueabihf libx11-dev:armhf libxft-dev:armhf libfontconfig-dev:armhf
+      - name: Cross-build
+        env:
+          PKG_CONFIG_LIBDIR: /usr/lib/arm-linux-gnueabihf/pkgconfig:/usr/share/pkgconfig
+        run: |
+          make -j2 CC=arm-linux-gnueabihf-gcc AR=arm-linux-gnueabihf-ar test-binaries
+          arm-linux-gnueabihf-readelf -h build/test-render
+          arm-linux-gnueabihf-size build/*.o build/test-render

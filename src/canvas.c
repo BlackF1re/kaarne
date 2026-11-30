@@ -1,0 +1,248 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "kaarne/ui.h"
+#include <fontconfig/fontconfig.h>
+#include <string.h>
+
+static const unsigned char shades[KU_COLOR_COUNT]={255,238,204,119,85,153,34,0};
+static const int sizes[KU_FONT_COUNT]={18,20,24,32};
+
+static XftFont *font_open(KuCanvas *c,const char *family,int size,bool bold) {
+    return XftFontOpen(c->display,DefaultScreen(c->display),
+        XFT_FAMILY,XftTypeString,family,
+        XFT_PIXEL_SIZE,XftTypeDouble,(double)size,
+        XFT_WEIGHT,XftTypeInteger,bold?FC_WEIGHT_BOLD:FC_WEIGHT_REGULAR,
+        XFT_RGBA,XftTypeInteger,FC_RGBA_NONE,
+        XFT_ANTIALIAS,XftTypeBool,True,NULL);
+}
+
+bool ku_open(KuCanvas *c,Display *d,Drawable target,Visual *v,Colormap map) {
+    if(!c||!d||!target||!v)return false;
+    *c=(KuCanvas){.display=d,.drawable=target,.visual=v,.colormap=map};
+    c->gc=XCreateGC(d,target,0,NULL);
+    c->draw=XftDrawCreate(d,target,v,map);
+    if(!c->gc||!c->draw)goto fail;
+    for(unsigned i=0;i<KU_COLOR_COUNT;i++){
+        unsigned short g=(unsigned short)(shades[i]*257u);
+        XRenderColor color={g,g,g,65535};
+        if(!XftColorAllocValue(d,v,map,&color,&c->colors[i]))goto fail;
+        c->allocated++;
+    }
+    for(unsigned i=0;i<KU_FONT_COUNT;i++){
+        c->fonts[i]=font_open(c,"Roboto",sizes[i],i==KU_TITLE);
+        c->fallback[i]=font_open(c,"DejaVu Sans",sizes[i],i==KU_TITLE);
+        if(!c->fonts[i]&&!c->fallback[i])goto fail;
+    }
+    return true;
+fail:
+    ku_close(c);return false;
+}
+void ku_close(KuCanvas *c) {
+    if(!c||!c->display)return;
+    for(unsigned i=0;i<KU_FONT_COUNT;i++){
+        if(c->fonts[i])XftFontClose(c->display,c->fonts[i]);
+        if(c->fallback[i])XftFontClose(c->display,c->fallback[i]);
+    }
+    for(unsigned i=0;i<c->allocated;i++)
+        XftColorFree(c->display,c->visual,c->colormap,&c->colors[i]);
+    if(c->draw)XftDrawDestroy(c->draw);
+    if(c->gc)XFreeGC(c->display,c->gc);
+    *c=(KuCanvas){0};
+}
+void ku_target(KuCanvas *c,Drawable target){
+    c->drawable=target;XftDrawChange(c->draw,target);ku_unclip(c);
+}
+static bool good(KuRect r){
+    return r.w>0&&r.h>0&&r.w<=KU_MAX_DIM&&r.h<=KU_MAX_DIM&&
+        r.x>=-16384&&r.y>=-16384&&r.x<=16384&&r.y<=16384;
+}
+void ku_clip(KuCanvas *c,KuRect r){
+    if(!good(r))r=(KuRect){0,0,0,0};
+    XRectangle xr={(short)r.x,(short)r.y,(unsigned short)r.w,(unsigned short)r.h};
+    XSetClipRectangles(c->display,c->gc,0,0,&xr,1,Unsorted);
+    XftDrawSetClipRectangles(c->draw,0,0,&xr,1);
+    c->clipped=true;c->clip=r;
+}
+void ku_unclip(KuCanvas *c){
+    XSetClipMask(c->display,c->gc,None);XftDrawSetClip(c->draw,NULL);
+    c->clipped=false;
+}
+static void color(KuCanvas *c,KuColor col){
+    XSetForeground(c->display,c->gc,c->colors[col].pixel);
+}
+static int min(int a,int b){return a<b?a:b;}
+static int max(int a,int b){return a>b?a:b;}
+static KuRect inset(KuRect r,int d){
+    return (KuRect){r.x+d,r.y+d,r.w-2*d,r.h-2*d};
+}
+static void fill(KuCanvas *c,KuRect r,int radius,KuColor col){
+    if(!good(r))return;
+    radius=max(0,min(radius,min(r.w,r.h)/2));
+    color(c,col);
+    if(!radius){
+        XFillRectangle(c->display,c->drawable,c->gc,r.x,r.y,(unsigned)r.w,(unsigned)r.h);
+        return;
+    }
+    int d=radius*2;
+    if(r.w>d)XFillRectangle(c->display,c->drawable,c->gc,r.x+radius,r.y,(unsigned)(r.w-d),(unsigned)r.h);
+    if(r.h>d)XFillRectangle(c->display,c->drawable,c->gc,r.x,r.y+radius,(unsigned)r.w,(unsigned)(r.h-d));
+    XArc arcs[4]={
+        {(short)r.x,(short)r.y,(unsigned short)d,(unsigned short)d,0,360*64},
+        {(short)(r.x+r.w-d),(short)r.y,(unsigned short)d,(unsigned short)d,0,360*64},
+        {(short)r.x,(short)(r.y+r.h-d),(unsigned short)d,(unsigned short)d,0,360*64},
+        {(short)(r.x+r.w-d),(short)(r.y+r.h-d),(unsigned short)d,(unsigned short)d,0,360*64}};
+    XFillArcs(c->display,c->drawable,c->gc,arcs,4);
+}
+void ku_surface(KuCanvas *c,KuRect r,int radius,KuColor f,KuColor border,int stroke){
+    if(!good(r))return;
+    stroke=max(0,min(stroke,min(r.w,r.h)/2));
+    if(stroke){fill(c,r,radius,border);fill(c,inset(r,stroke),max(0,radius-stroke),f);}
+    else fill(c,r,radius,f);
+}
+void ku_clear(KuCanvas *c,KuRect r){fill(c,r,0,KU_PAPER);}
+
+/* Decode one scalar, replacing malformed bytes without reading past the limit. */
+static size_t decode(const unsigned char *s,size_t n,FcChar32 *cp){
+    unsigned a=s[0];*cp=0xfffd;
+    if(a<128){if(a>=32&&a!=127)*cp=a;return 1;}
+    size_t k=a>=0xc2&&a<=0xdf?2:a>=0xe0&&a<=0xef?3:a>=0xf0&&a<=0xf4?4:0;
+    if(!k||k>n)return 1;
+    FcChar32 v=a&((1u<<(7-k))-1u);
+    for(size_t i=1;i<k;i++){if((s[i]&0xc0)!=0x80)return 1;v=(v<<6)|(s[i]&63u);}
+    if((k==2&&v<128)||(k==3&&v<2048)||(k==4&&v<65536)||
+       v>0x10ffff||(v>=0xd800&&v<=0xdfff))return 1;
+    *cp=v;return k;
+}
+static XftFont *pick(KuCanvas *c,KuFont f,FcChar32 cp){
+    XftFont *a=c->fonts[f],*b=c->fallback[f];
+    if(a&&XftCharExists(c->display,a,cp))return a;
+    if(b&&XftCharExists(c->display,b,cp))return b;
+    return a?a:b;
+}
+static int advance(KuCanvas *c,XftFont *f,FcChar32 cp){
+    XGlyphInfo ext;
+    XftTextExtents32(c->display,f,&cp,1,&ext);return ext.xOff;
+}
+static size_t bounded_len(const char *s){
+    size_t n=0;while(n<KU_TEXT_LIMIT&&s[n])n++;return n;
+}
+static int measure(KuCanvas *c,KuFont f,const char *s,size_t n){
+    int w=0;
+    for(size_t i=0;i<n;){FcChar32 cp;i+=decode((const unsigned char *)s+i,n-i,&cp);w+=advance(c,pick(c,f,cp),cp);}
+    return w;
+}
+/* Fixed-size batches avoid a protocol request for every character. */
+typedef struct { XftCharFontSpec spec[64]; int count; } GlyphBatch;
+static void flush(KuCanvas *c,KuColor col,GlyphBatch *b){
+    if(b->count)XftDrawCharFontSpec(c->draw,&c->colors[col],b->spec,b->count);
+    b->count=0;
+}
+static void glyph(KuCanvas *c,KuFont f,KuColor col,FcChar32 cp,int *x,int baseline,GlyphBatch *b){
+    XftFont *font=pick(c,f,cp);
+    if(b->count==64)flush(c,col,b);
+    b->spec[b->count++]=(XftCharFontSpec){.font=font,.ucs4=cp,.x=(short)*x,.y=(short)baseline};
+    *x+=advance(c,font,cp);
+}
+static int baseline(KuCanvas *c,KuFont f,KuRect r){
+    XftFont *font=c->fonts[f]?c->fonts[f]:c->fallback[f];
+    return r.y+(r.h-font->ascent-font->descent)/2+font->ascent;
+}
+static void restore_clip(KuCanvas *c,bool clipped,KuRect old){
+    if(clipped)ku_clip(c,old);else ku_unclip(c);
+}
+void ku_text(KuCanvas *c,KuRect r,KuFont f,KuColor col,const char *s,bool center){
+    if(!s||!good(r))return;
+    bool clipped=c->clipped;KuRect old=c->clip;
+    ku_clip(c,clipped?ku_intersect(r,old):r);
+    size_t n=bounded_len(s);
+    int full=measure(c,f,s,n), ell=advance(c,pick(c,f,0x2026),0x2026);
+    bool cut=full>r.w;
+    int x=r.x+(center&&!cut?(r.w-full)/2:0),y=baseline(c,f,r),used=0;
+    GlyphBatch batch={0};
+    for(size_t i=0;i<n;){
+        FcChar32 cp;i+=decode((const unsigned char *)s+i,n-i,&cp);
+        int w=advance(c,pick(c,f,cp),cp);
+        if(used+w+(cut?ell:0)>r.w)break;
+        glyph(c,f,col,cp,&x,y,&batch);used+=w;
+    }
+    if(cut&&ell<=r.w)glyph(c,f,col,0x2026,&x,y,&batch);
+    flush(c,col,&batch);
+    restore_clip(c,clipped,old);
+}
+void ku_edit_field(KuCanvas *c,KuRect r,const char *s,size_t cursor,unsigned flags){
+    if(!good(r))return;
+    ku_surface(c,r,16,KU_PAPER,flags&KU_FOCUSED?KU_INK:KU_CONTROL,flags&KU_FOCUSED?3:2);
+    if(!s)return;
+    KuRect area={r.x+16,r.y+4,r.w-32,r.h-8};
+    if(!good(area))return;
+    size_t n=bounded_len(s);if(cursor>n)cursor=n;
+    while(cursor<n&&((unsigned char)s[cursor]&0xc0)==0x80)cursor--;
+    bool clipped=c->clipped;KuRect old=c->clip;
+    ku_clip(c,clipped?ku_intersect(area,old):area);
+    int cw=measure(c,KU_BODY,s,cursor);
+    int scroll=(flags&KU_FOCUSED)?max(0,cw-area.w+4):0;
+    int x=area.x-scroll,y=baseline(c,KU_BODY,area);
+    GlyphBatch batch={0};
+    KuColor col=flags&KU_UNAVAILABLE?KU_MUTED:KU_INK;
+    for(size_t i=0;i<n;){
+        FcChar32 cp;i+=decode((const unsigned char *)s+i,n-i,&cp);
+        int w=advance(c,pick(c,KU_BODY,cp),cp);
+        if(x>=area.x+area.w)break;
+        if(x+w>area.x)glyph(c,KU_BODY,col,cp,&x,y,&batch);
+        else x+=w;
+    }
+    flush(c,col,&batch);
+    if((flags&KU_FOCUSED)&&!(flags&KU_UNAVAILABLE))
+        fill(c,(KuRect){area.x+cw-scroll,area.y+8,2,max(1,area.h-16)},0,KU_INK);
+    restore_clip(c,clipped,old);
+    if(flags&KU_ERROR)fill(c,(KuRect){r.x+16,r.y+r.h-7,r.w-32,3},0,KU_INK);
+}
+
+/* Small normalized line icons: no SVG parser, raster cache or extra library. */
+typedef struct { int x,y; } Point;
+static void path(KuCanvas *c,KuRect r,const Point *p,size_t n,KuColor col){
+    if(n>16||!n)return;
+    XPoint points[16];
+    int side=min(r.w,r.h),ox=r.x+(r.w-side)/2,oy=r.y+(r.h-side)/2;
+    for(size_t i=0;i<n;i++)points[i]=(XPoint){(short)(ox+p[i].x*side/24),(short)(oy+p[i].y*side/24)};
+    color(c,col);
+    XSetLineAttributes(c->display,c->gc,2,LineSolid,CapRound,JoinRound);
+    XDrawLines(c->display,c->drawable,c->gc,points,(int)n,CoordModeOrigin);
+}
+#define P(...) path(c,r,(Point[]){__VA_ARGS__},sizeof((Point[]){__VA_ARGS__})/sizeof(Point),col)
+void ku_icon(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
+    if(!good(r))return;
+    int side=min(r.w,r.h);
+    r=(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side};
+    bool clipped=c->clipped;KuRect old=c->clip;
+    ku_clip(c,clipped?ku_intersect(r,old):r);
+    switch(icon){
+    case KU_HOME:P({3,11},{12,3},{21,11},{19,11},{19,21},{14,21},{14,15},{10,15},{10,21},{5,21},{5,11});break;
+    case KU_GRID:
+        for(int y=3;y<=15;y+=12) {
+            for(int x=3;x<=15;x+=12) {
+                P({x,y},{x+6,y},{x+6,y+6},{x,y+6},{x,y});
+            }
+        }
+        break;
+    case KU_WINDOWS:P({3,8},{3,21},{16,21},{16,8},{3,8});P({8,5},{21,5},{21,17});break;
+    case KU_SETTINGS:P({9,3},{15,3},{16,6},{20,7},{21,12},{19,15},{19,19},{15,21},{12,19},{8,21},{4,18},{5,14},{3,10},{6,6},{9,6},{9,3});P({9,10},{15,10},{15,15},{9,15},{9,10});break;
+    case KU_WIFI:P({2,8},{7,5},{12,4},{17,5},{22,8});P({5,12},{9,10},{15,10},{19,12});P({9,16},{12,14},{15,16});P({12,19},{12,20});break;
+    case KU_BATTERY:P({2,7},{19,7},{19,17},{2,17},{2,7});P({21,10},{22,10},{22,14},{21,14});P({5,10},{15,10});P({5,14},{15,14});break;
+    case KU_SUN:P({8,8},{12,6},{16,8},{18,12},{16,16},{12,18},{8,16},{6,12},{8,8});P({12,1},{12,3});P({12,21},{12,23});P({1,12},{3,12});P({21,12},{23,12});break;
+    case KU_KEYBOARD:P({2,6},{22,6},{22,18},{2,18},{2,6});for(int x=6;x<=18;x+=4)P({x,10},{x+1,10});P({7,14},{17,14});break;
+    case KU_REFRESH:P({20,9},{18,5},{12,3},{6,5},{3,10},{4,16},{9,20},{15,20},{20,16});P({20,3},{20,9},{14,9});break;
+    case KU_POWER:P({12,2},{12,11});P({7,5},{4,9},{3,14},{6,19},{12,21},{18,19},{21,14},{20,9},{17,5});break;
+    case KU_FOLDER:P({2,6},{9,6},{11,9},{22,9},{22,20},{2,20},{2,6});break;
+    case KU_TERMINAL:P({3,5},{21,5},{21,20},{3,20},{3,5});P({6,9},{10,12},{6,15});P({12,15},{18,15});break;
+    case KU_LEFT:P({15,5},{8,12},{15,19});break;
+    case KU_RIGHT:P({9,5},{16,12},{9,19});break;
+    case KU_DOWN:P({5,9},{12,16},{19,9});break;
+    case KU_CLOSE:P({6,6},{18,18});P({18,6},{6,18});break;
+    case KU_CHECK:P({4,12},{9,17},{20,6});break;
+    case KU_PLUS:P({12,4},{12,20});P({4,12},{20,12});break;
+    case KU_MINUS:P({4,12},{20,12});break;
+    case KU_SEARCH:P({5,5},{10,3},{15,5},{17,10},{15,15},{10,17},{5,15},{3,10},{5,5});P({15,15},{21,21});break;
+    }
+    restore_clip(c,clipped,old);
+}
+#undef P
