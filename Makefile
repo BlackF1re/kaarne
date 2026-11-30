@@ -55,8 +55,8 @@ check: all test-binaries
 	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
 	python3 tests/catalog.py $(BUILD)/desktop
-	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 --omit-header -o $(BUILD)/messages.pot src/shell.c src/catalog.c src/controls.c
-	msgcmp --use-untranslated po/ru.po $(BUILD)/messages.pot
+	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/catalog.c src/controls.c
+	msgcmp --no-fuzzy-matching po/ru.po $(BUILD)/messages.pot
 
 install: all
 	install -Dm755 $(BUILD)/kaarne $(DESTDIR)$(PREFIX)/bin/kaarne
