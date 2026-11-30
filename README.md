@@ -19,7 +19,7 @@ An ultra-lightweight, full-featured Linux desktop environment bringing a modern 
 - Configurable pages, folders, custom shortcuts, navigation panel, widgets and themes.
 - GNU gettext localization, XIM input and an on-screen keyboard.
 - XDG autostart, EWMH window navigation and fullscreen panels.
-- Configurable touch PIN and pattern authentication through XSecureLock.
+- Experimental touch PIN and pattern authentication through XSecureLock. The default locker remains system authentication until the touch integration is qualified. For isolated testing, set `KAARNE_TOUCH_LOCK=1` after enrollment; do not use it on a production session.
 - Event-driven catalog updates and bounded icon cache.
 
 ## Install

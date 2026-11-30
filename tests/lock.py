@@ -8,7 +8,7 @@ import signal
 
 with tempfile.TemporaryDirectory() as tmp:
     root = pathlib.Path(tmp)
-    env = dict(os.environ, DISPLAY=":95", XDG_CONFIG_HOME=str(root), LC_ALL="C.UTF-8")
+    env = dict(os.environ, DISPLAY=":95", XDG_CONFIG_HOME=str(root), LC_ALL="C.UTF-8", KAARNE_TOUCH_LOCK="1")
     children = []
     def start(*cmd):
         p = subprocess.Popen(cmd, env=env)
@@ -36,7 +36,12 @@ with tempfile.TemporaryDirectory() as tmp:
         lock=start("kaarne-lock","--","/usr/bin/touch",str(ready))
         wait(ready.exists,"XSecureLock acquired input grabs")
         lock.send_signal(signal.SIGUSR2)
-        wait(lambda: run("xdotool","search","--onlyvisible","--name","^Kaarne Unlock$"),"Authentication surface")
+        try:
+            wait(lambda: run("xdotool","search","--onlyvisible","--name","^Kaarne Unlock$"),"Authentication surface")
+        except AssertionError:
+            print(run("xwininfo", "-root", "-tree"), flush=True)
+            print(run("ps", "-eo", "pid,ppid,comm"), flush=True)
+            raise
         return lock
     try:
         start("Xvfb", ":95", "-screen", "0", "758x1024x16", "-nolisten", "tcp")

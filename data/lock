@@ -5,7 +5,7 @@ if [ -n "${XDG_CONFIG_HOME:-}" ] && [ "${XDG_CONFIG_HOME#/}" != "$XDG_CONFIG_HOM
 else
     config=${HOME:?}/.config/kaarne/lock.conf
 fi
-if [ -e "$config" ] || [ -L "$config" ]; then
+if [ "${KAARNE_TOUCH_LOCK:-0}" = 1 ] && { [ -e "$config" ] || [ -L "$config" ]; }; then
     export XSECURELOCK_AUTH=/usr/libexec/kaarne/auth_kaarne
     test -x "$XSECURELOCK_AUTH" || exit 1
     export XSECURELOCK_SAVER=saver_blank

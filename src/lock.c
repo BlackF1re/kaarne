@@ -114,7 +114,7 @@ static void reset(Lock *l){
     l->count=0;l->dirty=1;l->down=0;l->painted=-1;
 }
 static int shuffle(Lock *l){
-    for(int i=0;i<10;i++)l->order[i]=i;
+    for(int i=0;i<10;i++)l->order[i]=(i+1)%10;
     if(l->cfg.shuffle)for(int i=9;i>0;i--){
         unsigned v,limit=256u-(256u%(unsigned)(i+1));unsigned char b;
         do{if(!random_bytes(&b,1))return 0;v=b;}while(v>=limit);
@@ -323,7 +323,7 @@ int main(int argc,char **argv){
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     Lock l={0};const char *parent=getenv("XSCREENSAVER_WINDOW");
     l.setup=strstr(argv[0],"lock-settings")!=NULL;
-    if(!l.setup&&!parent)return 1;
+    if(!l.setup&&!parent){fprintf(stderr,"Kaarne: missing XSCREENSAVER_WINDOW\n");return 1;}
     if(!config_path(l.path,sizeof l.path))return 1;
     int loaded=load(&l);
     if(loaded<0||(!l.setup&&!loaded)){fprintf(stderr,"Kaarne: invalid lock configuration\n");return 1;}
