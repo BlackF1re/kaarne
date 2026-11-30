@@ -31,7 +31,7 @@ typedef struct {
     int battery,light,wifi,wifi_enabled;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;
     uint64_t catalog_epoch;
-    App apps[APP_LIMIT];int app_index[INDEX_LIMIT];Slot slots[SLOT_LIMIT];Icon icons[ICON_CACHE];
+    App *apps;uint16_t *app_index;unsigned index_size;char *catalog_data;Slot slots[SLOT_LIMIT];Icon icons[ICON_CACHE];
     char *page_names[PAGE_LIMIT],*folder_names[FOLDER_LIMIT];
     char form_name[160],form_exec[768],form_path[512],form_icon[512];
     int form_terminal,form_field,form_ready;KuEdit form_edit;

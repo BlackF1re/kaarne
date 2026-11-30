@@ -19,7 +19,8 @@ Use `kaarne --external-panels` with an existing panel.
 
 | Environment variable | Purpose |
 |---|---|
-| KAARNE_PLATFORM | Device adapter executable |
+| KAARNE_PLATFORM | Distribution adapter executable |
+| KAARNE_WM | Window manager executable for the standalone session |
 | KAARNE_SETTINGS_COMMAND | System settings executable |
 | KAARNE_KEYBOARD_COMMAND | On-screen keyboard executable |
 | KAARNE_REFRESH_COMMAND | Full display refresh executable |

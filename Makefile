@@ -65,7 +65,6 @@ install: all
 	install -Dm644 data/kaarne.desktop $(DESTDIR)$(PREFIX)/share/xsessions/kaarne.desktop
 	install -Dm755 data/kaarne-session $(DESTDIR)$(PREFIX)/bin/kaarne-session
 	install -Dm755 data/platform $(DESTDIR)$(LIBEXECDIR)/platform
-	install -Dm755 data/keyboard $(DESTDIR)$(LIBEXECDIR)/keyboard
 	for lang in $(LANGS); do install -Dm644 $(BUILD)/locale/$$lang/LC_MESSAGES/kaarne.mo $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/kaarne.mo; done
 
 pot:

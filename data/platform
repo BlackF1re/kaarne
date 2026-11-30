@@ -1,11 +1,9 @@
 #!/bin/sh
 set -eu
-if [ -x /usr/sbin/pb626-admin ] && [ -x /usr/bin/doas ]; then
-    case "$1" in frontlight|wifi-on|wifi-off|reboot|poweroff) exec /usr/bin/doas /usr/sbin/pb626-admin "$@" ;; esac
-fi
 case "$1" in
-    lock) exec loginctl lock-session ;;
     reboot|poweroff) exec systemctl "$1" ;;
     frontlight) exec brightnessctl set "$2%" ;;
+    wifi-on) exec rfkill unblock wifi ;;
+    wifi-off) exec rfkill block wifi ;;
     *) exit 2 ;;
 esac

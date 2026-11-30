@@ -21,46 +21,51 @@
 #define JOB_LIMIT (8u*1024u*1024u)
 
 static unsigned hash_id(const char *id){
-    unsigned h=2166136261u;for(;*id;id++)h=(h^(unsigned char)*id)*16777619u;return h&(INDEX_LIMIT-1);
+    unsigned h=2166136261u;for(;*id;id++)h=(h^(unsigned char)*id)*16777619u;return h;
 }
 int app_find(Shell *s,const char *id){
-    if(!id)return -1;
-    unsigned n=hash_id(id);
-    for(unsigned k=0;k<INDEX_LIMIT;k++,n=(n+1)&(INDEX_LIMIT-1)){
-        int i=s->app_index[n]-1;
+    if(!id||!s->index_size)return -1;
+    unsigned mask=s->index_size-1,n=hash_id(id)&mask;
+    for(unsigned k=0;k<s->index_size;k++,n=(n+1)&mask){
+        int i=(int)s->app_index[n]-1;
         if(i<0)return -1;
         if(!strcmp(s->apps[i].id,id))return i;
     }
     return -1;
 }
 static void index_add(Shell *s,int i){
-    unsigned n=hash_id(s->apps[i].id);
-    while(s->app_index[n])n=(n+1)&(INDEX_LIMIT-1);
-    s->app_index[n]=i+1;
+    unsigned mask=s->index_size-1,n=hash_id(s->apps[i].id)&mask;
+    while(s->app_index[n])n=(n+1)&mask;
+    s->app_index[n]=(uint16_t)(i+1);
 }
 void catalog_free(Shell *s){
-    for(int i=0;i<s->app_count;i++){
-        free(s->apps[i].id);free(s->apps[i].name);free(s->apps[i].categories);free(s->apps[i].detail);
-    }
-    s->app_count=0;memset(s->app_index,0,sizeof s->app_index);
+    free(s->apps);free(s->app_index);free(s->catalog_data);
+    s->apps=NULL;s->app_index=NULL;s->catalog_data=NULL;s->app_count=0;s->index_size=0;
 }
 static int cmp(const void *a,const void *b){
     const App *x=a,*y=b;int n=strcoll(x->name,y->name);return n?n:strcmp(x->id,y->id);
 }
-static void parse_catalog(Shell *s,char *data){
-    catalog_free(s);
+/* Own the helper buffer rather than copying every field into separate allocations. */
+static int parse_catalog(Shell *s,char *data){
+    unsigned limit=0,capacity=1;
+    if(data&&*data){limit=1;for(char *p=data;*p&&limit<APP_LIMIT;p++)if(*p=='\n'&&p[1])limit++;}
+    while(capacity<2*limit)capacity*=2;
+    App *apps=limit?calloc(limit,sizeof *apps):NULL;
+    uint16_t *index=calloc(capacity,sizeof *index);
+    if((limit&&!apps)||!index){free(apps);free(index);return 0;}
+    catalog_free(s);s->apps=apps;s->app_index=index;s->index_size=capacity;s->catalog_data=data;
     char *save=NULL;
-    for(char *line=strtok_r(data,"\n",&save);line&&s->app_count<APP_LIMIT;line=strtok_r(NULL,"\n",&save)){
+    for(char *line=data?strtok_r(data,"\n",&save):NULL;line&&(unsigned)s->app_count<limit;line=strtok_r(NULL,"\n",&save)){
         char *f[4]={line};int n=1;
         for(char *p=line;*p&&n<4;p++)if(*p=='\t'){*p=0;f[n++]=p+1;}
         if(n!=4||!*f[0]||!*f[1]||app_find(s,f[0])>=0)continue;
-        App a={.id=strdup(f[0]),.name=strdup(f[1]),.categories=strdup(f[2]),.detail=strdup(f[3]),.slot=-1};
-        if(!a.id||!a.name||!a.categories||!a.detail){free(a.id);free(a.name);free(a.categories);free(a.detail);break;}
-        s->apps[s->app_count]=a;index_add(s,s->app_count++);
+        s->apps[s->app_count]=(App){.id=f[0],.name=f[1],.categories=f[2],.detail=f[3],.slot=-1};
+        index_add(s,s->app_count++);
     }
-    qsort(s->apps,(size_t)s->app_count,sizeof(App),cmp);
-    memset(s->app_index,0,sizeof s->app_index);for(int i=0;i<s->app_count;i++)index_add(s,i);
-    slots_reconcile(s);
+    if(s->app_count>1)qsort(s->apps,(size_t)s->app_count,sizeof(App),cmp);
+    memset(s->app_index,0,capacity*sizeof *index);
+    for(int i=0;i<s->app_count;i++)index_add(s,i);
+    slots_reconcile(s);return 1;
 }
 static uint64_t now_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+(uint64_t)t.tv_nsec/1000000;}
 static int start(Shell *s,int kind,char **args){
@@ -182,7 +187,12 @@ void job_read(Shell *s){
     if(!j->reaped)return;
     int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
     j->pid=0;
-    if(ok&&j->kind==1){char empty[1]={0};ku_cancel(&s->input);parse_catalog(s,j->data?j->data:empty);}
+    if(ok&&j->kind==1){
+        ku_cancel(&s->input);
+        if(j->data){char *compact=realloc(j->data,j->len+1);if(compact)j->data=compact;}
+        if(parse_catalog(s,j->data))j->data=NULL;
+        else snprintf(s->message,sizeof s->message,"%s",_("Not enough memory"));
+    }
     else if(ok&&j->kind==2&&j->len==(size_t)j->count*(1+ICON_SIZE*ICON_SIZE)){
         for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],(unsigned char *)j->data+i*(1+ICON_SIZE*ICON_SIZE));
     }else if(ok&&j->kind==5&&j->data){

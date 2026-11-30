@@ -45,7 +45,8 @@ static int active_surface, pending_power;
 static int history[16],history_count;
 static int view_pages[FOLDER_CHOOSE+1];
 static uint32_t view_focus[FOLDER_CHOOSE+1];
-static int filtered[APP_LIMIT],filtered_count,filtered_category=-1;
+static uint16_t filtered[APP_LIMIT];
+static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
 static char filtered_query[256];
 static int dropdown, menu_app=-1, editing, config_changed, snapshot_count;
@@ -56,9 +57,9 @@ static int memory_percent=-1,disk_percent=-1;
 static KuRect clock_widget;
 static Window last_active, watched_active;
 static int fullscreen_active;
-static int platform_pb626;
+static int custom_platform;
 static char menu_id[4097],shortcut_id[128];
-static Slot snapshot[SLOT_LIMIT];
+static Slot *snapshot;
 static int visible_apps[ICON_CACHE],visible_count;
 static int panel_mode, clock_minute=-1;
 static int signal_fd=-1;
@@ -801,10 +802,10 @@ static void quick_draw(Shell *s){
     text(s,(KuRect){24,12,w-112,64},KU_TITLE,KU_INK,_("Quick settings"));
     icon_button(s,(KuRect){w-88,12,64,64},KU_CLOSE,QUICK_OPEN,0);
     int y=88;
-    if(s->wifi_enabled>=0&&platform_pb626){
+    if(s->wifi_enabled>=0&&(custom_platform||access("/usr/sbin/rfkill",X_OK)==0||access("/usr/bin/rfkill",X_OK)==0)){
         check(s,(KuRect){24,y,w-48,72},s->wifi==1?_("Wi-Fi connected"):_("Wi-Fi"),s->wifi_enabled,WIFI,0);y+=80;
     }else if(s->wifi>=0){row(s,(KuRect){24,y,w-48,72},_("Wi-Fi"),s->wifi?_("Connected"):_("Disconnected"),SYSTEM_SETTINGS,0);y+=80;}
-    if(s->light>=0&&(platform_pb626||access("/usr/bin/brightnessctl",X_OK)==0)){
+    if(s->light>=0&&(custom_platform||access("/usr/bin/brightnessctl",X_OK)==0)){
         char value[32];snprintf(value,sizeof value,"%d%%",s->light);
         text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Frontlight"));
         ku_text(&s->ui,(KuRect){w-120,y,96,40},KU_BODY,KU_INK,value,true);y+=44;
@@ -887,22 +888,34 @@ static void show_quick(Shell *s){
     }else {XUnmapWindow(s->d,overlay);s->message[0]=0;s->input.focus=0;Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
     ku_cancel(&s->input);
 }
-static void snapshot_clear(void){for(int i=0;i<snapshot_count;i++){free(snapshot[i].id);snapshot[i]=(Slot){0};}snapshot_count=0;}
-static void begin_edit(Shell *s){
-    snapshot_clear();snapshot_count=s->slot_count;
-    for(int i=0;i<snapshot_count;i++){snapshot[i]=s->slots[i];if(snapshot[i].id)snapshot[i].id=strdup(snapshot[i].id);}
-    editing=1;s->edit_slot=-1;
+static void snapshot_clear(void){
+    for(int i=0;i<snapshot_count;i++)free(snapshot[i].id);
+    free(snapshot);snapshot=NULL;snapshot_count=0;
+}
+static int begin_edit(Shell *s){
+    snapshot_clear();
+    if(s->slot_count){
+        snapshot=calloc((size_t)s->slot_count,sizeof *snapshot);
+        if(!snapshot)return 0;
+        for(int i=0;i<s->slot_count;i++){
+            snapshot[i]=s->slots[i];
+            if(snapshot[i].id&&!(snapshot[i].id=strdup(snapshot[i].id))){snapshot_clear();return 0;}
+            snapshot_count++;
+        }
+    }
+    editing=1;s->edit_slot=-1;return 1;
 }
 static void cancel_edit(Shell *s){
     for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);
-    memset(s->slots,0,sizeof s->slots);
-    memcpy(s->slots,snapshot,(size_t)snapshot_count*sizeof(Slot));s->slot_count=snapshot_count;
-    memset(snapshot,0,sizeof snapshot);snapshot_count=0;editing=0;s->edit_slot=-1;slots_index(s);
+    memset(s->slots,0,(size_t)s->slot_count*sizeof(Slot));
+    if(snapshot_count)memcpy(s->slots,snapshot,(size_t)snapshot_count*sizeof(Slot));
+    s->slot_count=snapshot_count;
+    free(snapshot);snapshot=NULL;snapshot_count=0;editing=0;s->edit_slot=-1;slots_index(s);
 }
 static void go(Shell *s,int view){
     if(s->quick)show_quick(s);
     if(editing&&view!=EDIT){cancel_edit(s);}
-    if(view==EDIT&&!editing)begin_edit(s);
+    if(view==EDIT&&!editing&&!begin_edit(s)){snprintf(s->message,sizeof s->message,"%s",_("Not enough memory"));s->dirty=1;s->damage=(KuRect){0};return;}
     if(view!=s->view){
         view_pages[s->view]=s->app_page;view_focus[s->view]=s->input.focus;
         if(view<=WINDOWS)history_count=0;else if(history_count<16)history[history_count++]=s->view;
@@ -1077,7 +1090,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case LIGHT:{
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
         int value=arg?clamp(s->light+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);char b[16];snprintf(b,sizeof b,"%d",value);platform(s,"frontlight",b);break;}
-    case SYSTEM_SETTINGS:spawn_command(s,getenv("KAARNE_SETTINGS_COMMAND")?getenv("KAARNE_SETTINGS_COMMAND"):"pb626-control-center",NULL);break;
+    case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
     case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
     case RESCAN:sample(s);sample_resources();s->need_catalog=1;break;
@@ -1235,9 +1248,8 @@ int main(int argc,char **argv){
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
-    platform_pb626=access("/usr/sbin/pb626-admin",X_OK)==0&&access("/usr/bin/doas",X_OK)==0;
+    custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
     setenv("KAARNE_PLATFORM","/usr/libexec/kaarne/platform",0);
-    if(platform_pb626){setenv("KAARNE_KEYBOARD_COMMAND","/usr/libexec/kaarne/keyboard",0);}
     Shell *s=calloc(1,sizeof *s);if(!s)return 1;
     s->job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
     config_load(s);s->page=s->start_page;keyboard_ru=strstr(setlocale(LC_CTYPE,NULL),"ru")!=NULL;ku_edit_init(&s->edit,s->query,sizeof s->query);

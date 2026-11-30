@@ -4,11 +4,14 @@ export XDG_CURRENT_DESKTOP=Kaarne
 export XDG_SESSION_DESKTOP=kaarne
 export DESKTOP_SESSION=kaarne
 wm=
-if command -v matchbox-window-manager >/dev/null 2>&1; then
-    matchbox-window-manager -use_titlebar no &
+if [ -n "${KAARNE_WM:-}" ]; then
+    "$KAARNE_WM" &
     wm=$!
 elif command -v openbox >/dev/null 2>&1; then
     openbox &
+    wm=$!
+elif command -v matchbox-window-manager >/dev/null 2>&1; then
+    matchbox-window-manager &
     wm=$!
 else
     printf '%s\n' 'Kaarne requires an X11 window manager.' >&2

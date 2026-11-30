@@ -491,3 +491,6 @@ msgstr "Очистить поиск"
 
 msgid "Settings could not be saved. Check the configuration directory permissions and available storage."
 msgstr "Не удалось сохранить настройки. Проверьте права доступа к каталогу конфигурации и свободное место."
+
+msgid "Not enough memory"
+msgstr "Недостаточно памяти"
