@@ -24,3 +24,7 @@ The catalog updates on filesystem events. Configuration uses atomic replacement 
 | Idle CPU | Event-driven, near zero |
 
 Measure PSS, helper peak PSS, X11 resources, CPU and physical update latency independently. CI enforces a 6 MiB resident shell PSS budget and a 1% CPU limit over 65 seconds with 1000 catalog entries. ARM builds execute input and render tests under QEMU.
+
+## Ownership
+
+The desktop owns generic UI and user-session policy; the OS owns authorization, kernel interfaces, hardware adaptation and system-wide safeguards. Use standard Linux APIs first and optional narrowly scoped adapters where no portable interface exists. The renderer is not a desktop component. Board-specific display and maintenance tools run on demand as normal applications. The migration is staged: system clock, storage, full idle policy, network selection UI and battery-protection configuration still need further work; a fallback settings application must remain available until replacement coverage is complete.

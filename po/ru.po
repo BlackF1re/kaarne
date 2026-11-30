@@ -587,3 +587,21 @@ msgstr "%d мин"
 
 msgid "Sleep"
 msgstr "Сон"
+
+msgid "Display"
+msgstr "Экран"
+
+msgid "Brightness and backlight power"
+msgstr "Яркость и питание подсветки"
+
+msgid "Wi-Fi and sharing"
+msgstr "Wi-Fi и общий доступ"
+
+msgid "Choose Wi-Fi network"
+msgstr "Выбрать сеть Wi-Fi"
+
+msgid "USB tethering"
+msgstr "USB-модем"
+
+msgid "Share network over USB"
+msgstr "Раздавать сеть по USB"

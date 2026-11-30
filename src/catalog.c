@@ -115,12 +115,16 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
     return start(s,4,args);
 }
+int tether_command(Shell *s,const char *file,const char *op){
+    if(!file||!*file)return 0;
+    char *args[]={(char *)file,(char *)op,NULL};return start(s,7,args);
+}
 int job_wait_ms(Shell *s){
     if(s->job.fd<0)return -1;
     uint64_t now=now_ms();return now>=s->job.deadline?0:(int)(s->job.deadline-now);
 }
 void job_timeout(Shell *s){
-    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==5||kind==6)s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
+    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==5||kind==6)s->form_ready=1;if(kind==7)s->tether_state=-1;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
 }
 int request_details(Shell *s,int i){
     if(i<0||i>=s->app_count)return 0;
@@ -200,6 +204,15 @@ void job_read(Shell *s){
         if(n==5){snprintf(s->form_name,sizeof s->form_name,"%s",fields[0]);snprintf(s->form_exec,sizeof s->form_exec,"%s",fields[1]);snprintf(s->form_path,sizeof s->form_path,"%s",fields[2]);snprintf(s->form_icon,sizeof s->form_icon,"%s",fields[3]);s->form_terminal=atoi(fields[4])!=0;s->form_ready=1;}
     }else if(ok&&j->kind==6){s->need_catalog=1;s->form_ready=2;}
     else if(!ok&&(j->kind==5||j->kind==6)){s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Shortcut operation failed"));}
+    else if(j->kind==7){
+        s->tether_state=-1;
+        if(ok&&j->data){
+            if(!strcmp(j->data,"on\n"))s->tether_state=1;
+            else if(!strcmp(j->data,"off\n"))s->tether_state=0;
+            else if(!strcmp(j->data,"pending\n"))s->tether_state=2;
+        }
+        if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
+    }
     else if(j->kind==4&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     else if(j->kind==3&&!ok)snprintf(s->message,sizeof s->message,"%s",_("Application launch failed"));
     else if(!ok&&j->kind==1)snprintf(s->message,sizeof s->message,"%s",_("Application catalog unavailable"));

@@ -20,7 +20,7 @@ typedef struct {char *id;int state,folder;} Slot;
 typedef struct {char *id;unsigned char *data;int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
-    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS } View;
+    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;bool enabled;} Target;
 typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
 typedef struct {
@@ -34,6 +34,7 @@ typedef struct {
     XSyncAlarm idle_alarm;
     bool idle_wait_activity,idle_pending;
     int battery,light,light_enabled,light_level,wifi,wifi_enabled;
+    int tether_state; /* -1 unknown, 0 off, 1 on, 2 pending */
     bool light_can_toggle,light_can_set;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;
     uint64_t catalog_epoch;
@@ -59,6 +60,7 @@ void icon_cache_clear(Shell *);
 void slots_reconcile(Shell *);
 int launch_app(Shell *,int);
 int run_command(Shell *,const char *,const char *,const char *);
+int tether_command(Shell *,const char *,const char *);
 int request_details(Shell *,int);
 int save_shortcut(Shell *,const char *);
 int slot_empty(const Slot *);
