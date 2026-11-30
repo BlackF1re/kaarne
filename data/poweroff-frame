@@ -1,0 +1,18 @@
+#!/usr/bin/python3
+"""Write a bounded, user-owned final frame (PGM) to stdout. No device access."""
+import os, sys
+from pathlib import Path
+from PIL import Image, ImageOps
+w,h=map(int,sys.argv[1:])
+if not (0<w<=4096 and 0<h<=4096 and w*h<=16000000):
+    raise SystemExit("Invalid frame dimensions")
+p=Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"kaarne"/"poweroff.png"
+Image.MAX_IMAGE_PIXELS=16000000
+if p.is_file():
+    with Image.open(p) as src:
+        if src.width*src.height>Image.MAX_IMAGE_PIXELS:
+            raise SystemExit("Image too large")
+        img=ImageOps.fit(src.convert("L"),(w,h),method=Image.Resampling.LANCZOS)
+else:
+    img=Image.new("L",(w,h),255)
+sys.stdout.buffer.write(f"P5\n{w} {h}\n255\n".encode()+img.tobytes())

@@ -1,0 +1,109 @@
+/* Fixture uses the production shell layout and all its actual controls. */
+#define main kaarne_program_main
+#include "../src/shell.c"
+#undef main
+#include "export-trace.h"
+#include "../src/visual.h"
+#include <assert.h>
+static unsigned fixture_hash(const char *id){
+    unsigned h=2166136261u;for(;*id;id++)h=(h^(unsigned char)*id)*16777619u;return h;
+}
+static void fixture(Shell *s){
+    const char *names[]={"Калькулятор","Файлы","Заметки","Читалка","Настройки","Терминал"};
+    const char *ids[]={"calc.desktop","files.desktop","notes.desktop","reader.desktop","settings.desktop","terminal.desktop"};
+    const char *cats[]={"Utility;","System;","Office;","Office;","Settings;","System;"};
+    s->app_count=6;s->apps=calloc(6,sizeof *s->apps);s->index_size=16;s->app_index=calloc(16,sizeof *s->app_index);
+    assert(s->apps&&s->app_index&&slots_reserve(s,24)&&pages_reserve(s,2));
+    for(int i=0;i<6;i++){
+        s->apps[i]=(App){strdup(ids[i]),strdup(names[i]),strdup(cats[i]),strdup("Демонстрационное приложение"),i};
+        unsigned n=fixture_hash(ids[i])&15;
+        while(s->app_index[n])n=(n+1)&15;
+        s->app_index[n]=(uint16_t)(i+1);
+        s->slots[i].id=strdup(ids[i]);
+    }
+    s->slot_count=6;s->catalog_epoch=1;
+    s->battery=82;s->light=s->light_level=45;s->light_enabled=1;s->light_can_set=s->light_can_toggle=true;s->wifi=s->wifi_enabled=1;
+    strcpy(memory_text,"128 / 256 MiB");strcpy(storage_text,"1.8 / 6.8 GiB");memory_percent=50;disk_percent=26;
+    custom_platform=1;
+    setenv("KAARNE_REFRESH_COMMAND","/bin/true",1);
+    setenv("KAARNE_LOCK_COMMAND","/usr/bin/kaarne-lock",1);
+}
+static void render(Shell *s,const char *name,int view,int quick){
+    s->view=view;s->visible=1;s->quick=quick;s->app_page=0;s->damage=(KuRect){0};s->dirty=1;
+    filtered_epoch=UINT64_MAX;
+    XUnmapWindow(s->d,overlay);
+    trace_begin(s->d,s->root,root_w,root_h,name);
+    body(s);panels(s);
+    if(quick){XMapRaised(s->d,overlay);quick_draw(s);}
+    trace_end();
+}
+static void client_list(Shell *s,int count){
+    static Window w[2];
+    if(!w[0])for(int i=0;i<2;i++){
+        w[i]=XCreateSimpleWindow(s->d,s->root,0,0,240,180,0,0,0);
+        XStoreName(s->d,w[i],i?"Терминал":"Документ — Читалка");
+        XClassHint h={(char *)"demo",(char *)(i?"Terminal":"Reader")};XSetClassHint(s->d,w[i],&h);
+    }
+    XChangeProperty(s->d,s->root,s->clients,XA_WINDOW,32,PropModeReplace,(unsigned char *)w,count);
+    last_active=count?w[0]:None;
+}
+int main(int argc,char **argv){
+    if(argc!=3)return 2;
+    setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
+    Shell *s=calloc(1,sizeof *s);assert(s);
+    s->job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;
+    config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
+    assert(setup(s));XSync(s->d,False);
+    trace_open(argv[1],argv[2]);
+    render(s,"Рабочий стол",HOME,0);
+    char bg[4096];snprintf(bg,sizeof bg,"%s/%s-backdrop.pgm",argv[1],argv[2]);assert(kv_capture(bg)==0);
+    render(s,"Редактор раскладки",EDIT,0);
+    s->edit_slot=1;render(s,"Редактор: выбран ярлык",EDIT,0);s->edit_slot=-1;
+    render(s,"Каталог — сетка",APPS,0);s->list=1;render(s,"Каталог — список",APPS,0);s->list=0;
+    strcpy(s->query,"Чит");ku_edit_init(&s->edit,s->query,sizeof s->query);render(s,"Поиск — результат",APPS,0);
+    keyboard=1;keyboard_ru=1;render(s,"Поиск — клавиатура RU",APPS,0);keyboard_ru=0;render(s,"Поиск — клавиатура EN",APPS,0);
+    keyboard_num=1;render(s,"Поиск — символы",APPS,0);keyboard_num=keyboard=0;
+    strcpy(s->query,"несуществующее");ku_edit_init(&s->edit,s->query,sizeof s->query);render(s,"Поиск — пустой результат",APPS,0);
+    s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);
+    client_list(s,0);render(s,"Открытые окна — пусто",WINDOWS,0);
+    client_list(s,2);render(s,"Открытые окна",WINDOWS,0);
+    render(s,"Настройки",SETTINGS,0);
+    render(s,"Параметры рабочего стола",DESKTOP,0);
+    dropdown=1;render(s,"Выбор сетки",DESKTOP,0);dropdown=0;
+    s->slot_count=24;s->page_names[0]=strdup("Главная");s->page_names[1]=strdup("Чтение");
+    render(s,"Страницы рабочего стола",PAGES,0);
+    s->confirm=3;render(s,"Удаление страницы — подтверждение",PAGES,0);s->confirm=0;
+    render(s,"Категории приложений",CATEGORIES,0);
+    render(s,"Скрытые приложения — пусто",HIDDEN,0);s->slots[0].state=2;slots_index(s);render(s,"Скрытые приложения",HIDDEN,0);
+    s->slots[0].state=0;slots_index(s);
+    render(s,"Оформление",APPEARANCE,0);
+    render(s,"Панели",PANELS,0);
+    render(s,"Ввод и язык",INPUT,0);
+    render(s,"Виджеты",WIDGETS,0);
+    const char *widget_names[]={"Память","Хранилище","Батарея","Часы","Подсветка","Окна"};
+    for(widget_index=0;widget_index<6;widget_index++){
+        char name[128];snprintf(name,sizeof name,"Виджет — %s",widget_names[widget_index]);render(s,name,WIDGET_SETTINGS,0);
+    }
+    render(s,"Системное состояние",STATUS,0);
+    strcpy(menu_id,s->apps[3].id);render(s,"Действия приложения",PROPERTIES,0);
+    s->folder_names[0]=strdup("Чтение");current_folder=1;
+    s->slots[3].state=3;s->slots[3].folder=1;s->slots[6]=(Slot){.state=4,.folder=1};slots_index(s);
+    render(s,"Рабочий стол — папка",HOME,0);
+    render(s,"Папка",FOLDER,0);s->confirm=4;render(s,"Роспуск папки — подтверждение",FOLDER,0);s->confirm=0;
+    s->slots[3].state=0;s->slots[3].folder=0;slots_index(s);render(s,"Папка — пусто",FOLDER,0);
+    render(s,"Выбор папки",FOLDER_CHOOSE,0);render(s,"Добавление приложения в папку",FOLDER_PICK,0);
+    s->form_ready=0;render(s,"Свойства ярлыка — загрузка",SHORTCUT,0);
+    s->form_ready=1;strcpy(s->form_name,"Читалка");strcpy(s->form_exec,"reader %f");strcpy(s->form_path,"/home/user");strcpy(s->form_icon,"reader");
+    render(s,"Свойства ярлыка",SHORTCUT,0);
+    select_field(s,1);keyboard_ru=1;render(s,"Свойства ярлыка — клавиатура",SHORTCUT,0);keyboard=0;
+    render(s,"Переименование",RENAME,0);
+    render(s,"Питание",POWER,0);
+    s->confirm=1;render(s,"Перезапуск — подтверждение",POWER,0);
+    s->confirm=2;render(s,"Выключение — подтверждение",POWER,0);
+    s->confirm=5;render(s,"Выход — подтверждение",POWER,0);s->confirm=0;
+    strcpy(s->message,"Не удалось сохранить настройки");render(s,"Сообщение об ошибке",SETTINGS,0);s->message[0]=0;
+    render(s,"Быстрые настройки",HOME,1);
+    s->wifi=s->wifi_enabled=s->light=s->light_level=s->light_enabled=-1;unsetenv("KAARNE_REFRESH_COMMAND");render(s,"Быстрые настройки — без аппаратных функций",HOME,1);
+    s->theme=1;apply_theme(s);render(s,"Тёмная тема",HOME,0);s->theme=2;apply_theme(s);render(s,"Монохромная тема",HOME,0);
+    XCloseDisplay(s->d);return 0;
+}

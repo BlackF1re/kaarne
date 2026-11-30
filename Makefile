@@ -18,7 +18,7 @@ LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
 .PHONY: all clean check test-binaries install pot
-all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/desktop $(BUILD)/auth_kaarne $(MO)
+all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/desktop $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
 
 $(BUILD):
 	mkdir -p $@
@@ -38,8 +38,15 @@ $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
 $(BUILD)/desktop: src/desktop.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
 
-$(BUILD)/auth_kaarne: src/lock.c $(BUILD)/libkaarne-ui.a
+$(BUILD)/auth_kaarne: src/lock.c $(BUILD)/visual.o $(BUILD)/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DLOCALEDIR=\"$(LOCALEDIR)\" $(LDFLAGS) $^ $(UI_LIBS) -lcrypt -o $@
+
+$(BUILD)/visual.o: src/visual.h
+$(BUILD)/saver_kaarne: src/saver.c $(BUILD)/visual.o
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
+
+$(BUILD)/test-visual: tests/visual.c src/visual.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/visual.c -o $@
 
 $(BUILD)/locale/%/LC_MESSAGES/kaarne.mo: po/%.po
 	mkdir -p $(dir $@)
@@ -51,10 +58,11 @@ $(BUILD)/test-input: tests/input.c $(BUILD)/libkaarne-ui.a
 $(BUILD)/test-render: tests/render.c $(BUILD)/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
-test-binaries: $(BUILD)/test-input $(BUILD)/test-render
+test-binaries: $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-visual
 
 check: all test-binaries
 	$(BUILD)/test-input
+	$(BUILD)/test-visual
 	$(BUILD)/auth_kaarne --self-test
 	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
@@ -66,9 +74,14 @@ install: all
 	install -Dm755 $(BUILD)/kaarne $(DESTDIR)$(PREFIX)/bin/kaarne
 	install -Dm755 $(BUILD)/desktop $(DESTDIR)$(LIBEXECDIR)/desktop
 	install -Dm755 $(BUILD)/auth_kaarne $(DESTDIR)$(LIBEXECDIR)/auth_kaarne
+	install -Dm755 $(BUILD)/saver_kaarne $(DESTDIR)$(LIBEXECDIR)/saver_kaarne
+	install -Dm755 data/lock-wake-parent $(DESTDIR)$(LIBEXECDIR)/lock-wake-parent
+	install -Dm755 data/poweroff-picker $(DESTDIR)$(PREFIX)/bin/kaarne-poweroff-picker
+	install -Dm755 data/poweroff-frame $(DESTDIR)$(PREFIX)/bin/kaarne-poweroff-frame
 	install -d $(DESTDIR)$(PREFIX)/bin
 	ln -sf ../libexec/kaarne/auth_kaarne $(DESTDIR)$(PREFIX)/bin/kaarne-lock-settings
 	install -Dm755 data/lock $(DESTDIR)$(PREFIX)/bin/kaarne-lock
+	install -Dm755 data/session-event $(DESTDIR)$(PREFIX)/bin/kaarne-session-event
 	install -Dm644 assets/kaarne.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/kaarne.png
 	install -Dm644 data/kaarne.desktop $(DESTDIR)$(PREFIX)/share/xsessions/kaarne.desktop
 	install -Dm755 data/kaarne-session $(DESTDIR)$(PREFIX)/bin/kaarne-session

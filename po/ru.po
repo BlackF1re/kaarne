@@ -611,3 +611,9 @@ msgstr "Беспроводное соединение активно"
 
 msgid "Wireless link down"
 msgstr "Беспроводное соединение неактивно"
+
+msgid "Power-off image"
+msgstr "Изображение при выключении"
+
+msgid "Choose, rotate and crop"
+msgstr "Выбор, поворот и обрезка"
