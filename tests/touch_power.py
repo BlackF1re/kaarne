@@ -64,7 +64,14 @@ with tempfile.TemporaryDirectory() as tmp:
         for state,total in (("0",3),("1",4)):
             subprocess.run(["kaarne","--session-transition","power-tap","1"],env=env,check=True,timeout=12)
             wait(lambda:touch.read_text().strip()==state and count()==total,"Power-button gesture")
-        print("Touch power: physical key, autorepeat, foreign grab and power key OK")
+        # Change physical binding during the current session, without restart.
+        (cfg/"buttons.conf").write_text("500 350 Left none none Right none none none touch-toggle none Menu refresh none\n")
+        edge(1);edge(0);time.sleep(.25);assert count()==4,"Old short-press action survived"
+        edge(1);time.sleep(.65);edge(0)
+        wait(lambda:count()==5 and touch.read_text().strip()=="0","New hold assignment")
+        edge(1);time.sleep(.65);edge(0)
+        wait(lambda:count()==6 and touch.read_text().strip()=="1","New hold assignment restores touch")
+        print("Touch power: physical key, autorepeat, foreign grab, power key and live assignment OK")
     finally:
         if probe:lib.XCloseDisplay(probe)
         if display:lib.XCloseDisplay(display)

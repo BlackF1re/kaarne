@@ -271,6 +271,7 @@ def main():
                 zones[:]=values;combo.configure(values=zones);refresh_time()
             work(fetch,loaded)
         refreshers["Date & time"]=load_time
+        button(p,"Refresh",load_time).pack(fill="x",pady=4)
         def filter_zones(_):
             combo["values"]=[x for x in zones if zone.get().casefold() in x.casefold()]
         combo.bind("<KeyRelease>",filter_zones)
@@ -377,6 +378,7 @@ def main():
         def refresh_battery():
             work(lambda:platform("battery-status"),show_battery)
         refreshers["Battery"]=refresh_battery
+        button(p,"Refresh",refresh_battery).pack(fill="x",pady=4)
         label(p,"Warning (%)")
         ttk.Combobox(p,textvariable=w,values=tuple(range(5,31)),state="readonly").pack(fill="x")
         label(p,"Shutdown (%)")

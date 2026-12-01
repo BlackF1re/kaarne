@@ -204,16 +204,19 @@ static int touch_state(void){
     if(!path||!*path||!provider||!*provider)return -1;
     int state=read_number(path,-1);return state==0||state==1?state:-1;
 }
-static void request_touch(Shell *s){
+static bool touch_allowed(Shell *s){
     int state=touch_state();
-    if(state<0||session_suspending)return;
+    if(state<0||session_suspending)return false;
     /* A locked session may restore its disabled touchscreen, but may not
        use this gesture to disable authentication or send synthetic input. */
     if(state==1){
-        if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
+        if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return false;
         XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
     }
-    touch_pending=!touch_pending;
+    return true;
+}
+static void request_touch(Shell *s){
+    if(touch_allowed(s))touch_pending=!touch_pending;
 }
 /* The override is read-only and supports isolated integration tests. */
 static const char *sysfs_root(void){
@@ -1709,7 +1712,8 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
 static void platform(Shell *s,const char *op,const char *value){
     const char *helper=getenv("KAARNE_PLATFORM");
     if(!helper||!*helper){snprintf(s->message,sizeof s->message,"%s",_("System action unavailable"));return;}
-    if(s->job.kind==2||s->job.kind==10)job_cancel(s);
+    if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
+    else if(s->job.kind==2||s->job.kind==10)job_cancel(s);
     if(!run_command(s,helper,op,value))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 }
 static void request_sleep(Shell *s,bool idle){
@@ -2012,7 +2016,8 @@ static void click(Shell *s,XButtonEvent *e,int press){
             t[i].rect.x==pressed_target.rect.x&&t[i].rect.y==pressed_target.rect.y&&t[i].rect.w==pressed_target.rect.w&&t[i].rect.h==pressed_target.rect.h){
             int a=t[i].action,arg=t[i].arg;KuRect r=t[i].rect;
             if(ku_action(&s->input,t[i].id,r,t[i].enabled,(KuEvent){KU_RELEASE,e->x,e->y})){
-                if(e->button==Button3&&a==APP)action(s,APP_MENU,arg,r,e->x);else action(s,a,arg,r,e->x);
+                if(e->button==Button3){if(a==APP)action(s,APP_MENU,arg,r,e->x);}
+                else action(s,a,arg,r,e->x);
             }break;
         }
         ku_cancel(&s->input);
@@ -2092,7 +2097,7 @@ static void physical_action(void *ctx,const char *a){
     Shell *s=ctx;
     if(session_suspending||s->blank.window||!strcmp(a,"none"))return;
     if(!strcmp(a,"touch-toggle")){request_touch(s);return;}
-    if(modal&&(!strcmp(a,"recent-apps")||!strcmp(a,"desktop-home")||!strcmp(a,"applications")))return;
+    if((modal||s->confirm||*s->message)&&(!strcmp(a,"recent-apps")||!strcmp(a,"desktop-home")||!strcmp(a,"applications")))return;
     if(s->job.kind==10)job_cancel(s);
     /* A foreign keyboard grab (including a locker) must not be bypassed. */
     if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
@@ -2305,9 +2310,12 @@ int main(int argc,char **argv){
         }
         if(*power_key_pending){
             if(!strcmp(power_key_pending,"touch-toggle"))request_touch(s);
-            if(s->job.kind==10)job_cancel(s);
-            /* Do not defer a power gesture until a long-running action ends. */
-            if(!session_suspending&&s->job.fd<0){
+            if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
+            else if(s->job.kind==2||s->job.kind==10)job_cancel(s);
+            /* Locking is independent of the application helper. Other
+               power actions are attempted now, not delayed unexpectedly
+               until an unrelated privileged operation completes. */
+            if(!session_suspending){
                 if(!strcmp(power_key_pending,"lock"))spawn_command(s,"kaarne-session-event","toggle");
                 else if(!strcmp(power_key_pending,"sleep"))request_sleep(s,false);
                 else if(!strcmp(power_key_pending,"poweroff"))platform(s,"poweroff",NULL);
@@ -2319,7 +2327,7 @@ int main(int argc,char **argv){
         }
         if(touch_pending&&!session_suspending){
             if(s->job.kind==2||s->job.kind==10)job_cancel(s);
-            if(s->job.fd<0){touch_pending=false;if(touch_state()>=0)platform(s,"touch-toggle",NULL);}
+            if(s->job.fd<0){touch_pending=false;if(touch_allowed(s))platform(s,"touch-toggle",NULL);}
         }
         if(!session_suspending&&!slider.drag.active&&s->job.fd<0){
             const char *helper=getenv("KAARNE_PLATFORM");

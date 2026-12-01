@@ -65,3 +65,5 @@ System settings enumerate sections immediately and load slow providers only on d
 Short work areas use compact columns on the fixed settings screens; the shortcut editor suppresses its duplicate footer when the keyboard needs the space. Error dialogs wrap messages and expose a single Close action. Hardware button assignments are read at the next idle gesture, with no extra polling service or session restart.
 
 Layout export additionally audits real target geometry at 120% text scale in conservatively reduced work areas, including all settings pages, keyboard forms, hidden navigation and full hardware network settings. Targets must be inside the active work area and must not overlap.
+
+Physical power actions preempt disposable catalog/icon/connectivity jobs, with catalog reload preserved. Lock requests do not depend on the application helper. Queued touchscreen power operations re-check the foreign keyboard grab before cutting power. Right-click is reserved for application context actions, not destructive primary actions.
