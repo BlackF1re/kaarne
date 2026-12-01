@@ -75,7 +75,7 @@ with tempfile.TemporaryDirectory() as directory:
             button("Apply").invoke()
             wait(lambda: ("kaarne-keyboard","--reload") in requests)
             wait(lambda: not button("Apply").instate(["disabled"]))
-            assert (config/"keyboard.conf").read_text().strip()=="450 320 32 1 11"
+            assert (config/"keyboard.conf").read_text().strip()=="450 320 32 1 11 100"
             choose("Buttons");button("Apply").invoke()
             wait(lambda:not button("Apply").instate(["disabled"]))
             assert (config/"buttons.conf").read_text().split()[:2]==["500","350"]

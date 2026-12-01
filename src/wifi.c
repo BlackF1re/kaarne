@@ -15,7 +15,16 @@ static int status=1;
 static GVariant *call(const char *dest,const char *path,const char *iface,const char *method,GVariant *args,int ms){
     GError *err=NULL;
     GVariant *r=g_dbus_connection_call_sync(bus,dest,path,iface,method,args,NULL,G_DBUS_CALL_FLAGS_NONE,ms,NULL,&err);
-    if(err){fprintf(stderr,"%s\n",err->message);g_error_free(err);}
+    if(err){
+        char *name=g_dbus_error_get_remote_error(err);
+        if (!strcmp(method,"Scan") && !g_strcmp0(name,IWD ".Busy"))
+            r=g_variant_ref_sink(g_variant_new("()"));
+        else {
+            g_dbus_error_strip_remote_error(err);
+            fprintf(stderr,"%s: %s\n",method,err->message);
+        }
+        g_free(name);g_error_free(err);
+    }
     return r;
 }
 static int list(void){
@@ -76,7 +85,7 @@ static void connected(GObject *source,GAsyncResult *res,gpointer data){
     GError *err=NULL;
     GVariant *r=g_dbus_connection_call_finish(G_DBUS_CONNECTION(source),res,&err);
     if(r){status=0;g_variant_unref(r);}
-    if(err){fprintf(stderr,"%s\n",err->message);g_error_free(err);}
+    if(err){g_dbus_error_strip_remote_error(err);fprintf(stderr,"Connect: %s\n",err->message);g_error_free(err);}
     g_main_loop_quit(loop);
 }
 static int connect_network(const char *path){
@@ -113,6 +122,14 @@ int main(int argc,char **argv){
     if(argc==3&&(!g_variant_is_object_path(argv[2])||!g_str_has_prefix(argv[2],"/net/connman/iwd/")))return 2;
     GError *err=NULL;bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,&err);
     if(!bus){if(err){fprintf(stderr,"%s\n",err->message);g_error_free(err);}return 1;}
+    /* A call to the well-known name allows the system bus to activate iwd.
+       The credential exchange still uses the pinned unique owner. */
+    if (argc == 2 && !strcmp(argv[1], "list")) {
+        GVariant *activation = call(IWD, "/", "org.freedesktop.DBus.ObjectManager",
+                                    "GetManagedObjects", NULL, 10000);
+        if (!activation) { g_object_unref(bus); return 1; }
+        g_variant_unref(activation);
+    }
     GVariant *r=call("org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)",IWD),5000);
     if(!r){g_object_unref(bus);return 1;}
     g_variant_get(r,"(&s)",&owner);

@@ -67,7 +67,7 @@ static uint32_t modal_previous_target;
 static int modal_w,modal_h;
 static int battery_fd=-1;
 static Window create_window(Shell *,int,int,int);
-static int overlay_h, overlay_y, root_w, root_h;
+static int overlay_h, overlay_y, overlay_w, root_w, root_h;
 static int active_surface, pending_power;
 static Target pressed_target;
 static Window pressed_window;
@@ -1111,9 +1111,9 @@ static void appearance(Shell *s){
 static void status_label_settings(Shell *s){
     int y=heading(s,_("Status bar"),1);
     int position_width=(s->w-64)/3;
-    const char *positions[]={_("Automatic"),_("Bottom"),_("Top")};
-    for(int i=0;i<3;i++)button(s,(KuRect){24+i*(position_width+8),y,position_width,64},positions[i],s->status_position==i-1?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,270+i);
-    y+=72;
+    const char *positions[]={_("Automatic"),_("Bottom"),_("Top"),_("Left"),_("Right")};
+    for(int i=0;i<5;i++)button(s,(KuRect){24+(i%3)*(position_width+8),y+(i/3)*72,position_width,64},positions[i],s->status_position==i-1?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,i<3?270+i:274+i-3);
+    y+=144;
     const char *labels[]={_("Clock"),_("Date"),_("Frontlight"),_("Wi-Fi"),_("Battery"),_("Show battery label"),_("Show Wi-Fi signal label")};
     int on[]={s->status_mask&STATUS_CLOCK,s->status_mask&STATUS_DATE,s->status_mask&STATUS_LIGHT,s->status_mask&STATUS_WIFI,s->status_mask&STATUS_BATTERY,s->battery_label_visible,s->wifi_label_visible};
     int actions[]={260,261,262,263,264,250,251};
@@ -1192,7 +1192,7 @@ static void navigation_settings(Shell *s){
 static void input_settings(Shell *s){
     int y=heading(s,_("Input and language"),1);
     int compact=s->body_h-y<416&&s->w>=440,half=(s->w-56)/2;
-    row(s,(KuRect){24,y,compact?half:s->w-48,80},_("System locale"),setlocale(LC_MESSAGES,NULL),GO,STATUS);
+    row(s,(KuRect){24,y,compact?half:s->w-48,80},_("System locale"),setlocale(LC_MESSAGES,NULL),getenv("KAARNE_SYSTEM_LOCALE_CONTROL")?GENERIC_SYSTEM_SETTINGS:GO,getenv("KAARNE_SYSTEM_LOCALE_CONTROL")?1:STATUS);
     row(s,compact?(KuRect){32+half,y,half,80}:(KuRect){24,y+88,s->w-48,80},_("On-screen keyboard"),_("Open system keyboard"),KEYBOARD,0);
     y+=compact?96:184;
     text(s,(KuRect){24,y,s->w-48,48},KU_BODY,KU_INK,_("Keyboard shortcuts"));
@@ -1418,14 +1418,16 @@ static void modal_close(Shell *s){
 }
 static Target panel_targets[16],overlay_targets[32];
 static int npanel,noverlay;
+static int status_thickness(Shell *s){return s->status_position>=2?80:64;}
 static bool status_battery(Shell *s){return (s->status_mask&STATUS_BATTERY)&&s->battery>=0;}
 static void draw_battery(Shell *s){
     if(panel_mode||fullscreen_active||!s->status_visible||!status_battery(s))return;
     ku_target(&s->ui,s->top);
+    if(s->status_position>=2)return;
     int x=max(0,root_w-98);
     ku_clear(&s->ui,(KuRect){x,0,74,62});
     char label[16];battery_label(s->battery_state,label);
-    ku_battery(&s->ui,x,s->battery_label_visible?0:12,s->battery,s->battery_state.status==BAT_CHARGING,
+    ku_battery(&s->ui,x,s->battery_label_visible?0:8,s->battery,s->battery_state.status==BAT_CHARGING,
                s->battery_state.status==BAT_FULL,s->battery_label_visible?label:"");
 }
 static void battery_changed(Shell *s){
@@ -1433,7 +1435,7 @@ static void battery_changed(Shell *s){
     bool changed=sample_battery(s);sample_backlight(s);
     bool light_changed=old_light!=s->light||old_enabled!=s->light_enabled;
     if(!changed&&!light_changed)return;
-    if(had!=status_battery(s)||light_changed)draw_panels(s,1,0);else draw_battery(s);
+    if(had!=status_battery(s)||light_changed)draw_panels(s,1,0);else if(s->status_position>=2)draw_panels(s,1,0);else draw_battery(s);
     if(light_changed&&(s->view==DISPLAY_SETTINGS||s->quick)){s->dirty=1;s->damage=(KuRect){0};}
     XFlush(s->d);
     if(!modal&&s->visible&&(s->view==STATUS||(s->view==HOME&&(s->widget_mask&4)))){
@@ -1445,6 +1447,36 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
     int ph=s->panel_height;
     if(redraw_top&&s->status_visible){
+    if(s->status_position>=2){
+        XWindowAttributes a;
+        if(XGetWindowAttributes(s->d,s->top,&a)){
+            ku_target(&s->ui,s->top);
+            ku_clear(&s->ui,(KuRect){0,0,a.width,a.height});
+            int y=0;
+            time_t now=time(NULL);struct tm tm;char clock[32];
+            localtime_r(&now,&tm);
+            if(s->status_mask&STATUS_CLOCK){
+                strftime(clock,sizeof clock,"%H:%M",&tm);
+                ku_text(&s->ui,(KuRect){0,y,a.width,44},KU_META,KU_INK,clock,true);y+=44;
+            }
+            if(s->status_mask&STATUS_DATE){
+                strftime(clock,sizeof clock,"%d/%m",&tm);
+                ku_text(&s->ui,(KuRect){0,y,a.width,44},KU_META,KU_INK,clock,true);y+=44;
+            }
+            if((s->status_mask&STATUS_LIGHT)&&s->light>=0){
+                ku_light_status(&s->ui,(KuRect){0,y,a.width,56},s->light>0,KU_ACTION);y+=56;
+            }
+            if((s->status_mask&STATUS_WIFI)&&s->wifi_enabled!=0&&(s->wifi>=0||s->wifi_enabled>0||s->wifi_monitor)){
+                int bars=!s->wifi_dbm?0:s->wifi_dbm>=-55?4:s->wifi_dbm>=-67?3:s->wifi_dbm>=-80?2:1;
+                int state=s->wifi_monitor?3:s->wifi==1?(s->wifi_connectivity==2?2:0):1;
+                ku_wifi_status(&s->ui,(KuRect){0,y+8,a.width,40},bars,state);y+=56;
+            }
+            if(status_battery(s))
+                ku_battery(&s->ui,(a.width-74)/2,y+4,s->battery,s->battery_state.status==BAT_CHARGING,
+                           s->battery_state.status==BAT_FULL,"");
+            ku_surface(&s->ui,(KuRect){s->status_position==2?a.width-2:0,0,2,a.height},0,KU_LINE,KU_LINE,0);
+        }
+    }else{
     ku_target(&s->ui,s->top);ku_clear(&s->ui,(KuRect){0,0,root_w,64});
     time_t now=time(NULL);struct tm tm;char clock[64],date[128];
     localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);strftime(date,sizeof date,"%a, %e %b",&tm);
@@ -1456,16 +1488,16 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
         if(!s->wifi_dbm)bars=0;
         int state=s->wifi_monitor?3:s->wifi==1?(s->wifi_connectivity==2?2:0):1;
         bool label=s->wifi_label_visible&&s->wifi==1&&s->wifi_dbm&&!s->wifi_monitor;
-        int width=label?max(64,ku_text_width(&s->ui,KU_META,"-100 dBm")+8):64;
+        int width=max(64,ku_text_width(&s->ui,KU_META,"-100 dBm")+8);
         right-=width;
-        ku_wifi_status(&s->ui,(KuRect){right,label?0:11,width,40},bars,state);
+        ku_wifi_status(&s->ui,(KuRect){right,label?0:12,width,40},bars,state);
         if(label){char signal[24];snprintf(signal,sizeof signal,"%d dBm",s->wifi_dbm);
             ku_text(&s->ui,(KuRect){right,38,width,24},KU_META,KU_ACTION,signal,true);}
         right-=8;
     }
     if((s->status_mask&STATUS_LIGHT)&&s->light>=0){
         right-=56;
-        ku_light_status(&s->ui,(KuRect){right,0,56,62},s->light>0,KU_ACTION);
+        ku_light_status(&s->ui,(KuRect){right,0,56,64},s->light>0,KU_ACTION);
         right-=8;
     }
     if(s->status_mask&STATUS_CLOCK){
@@ -1476,6 +1508,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     if(!(s->status_mask&(STATUS_CLOCK|STATUS_DATE))&&right==root_w-24)
         text(s,(KuRect){24,0,root_w-48,62},KU_SECONDARY,KU_MUTED,_("Quick settings"));
     ku_surface(&s->ui,(KuRect){0,(s->status_position<0?(s->panel_position==1?0:1):s->status_position)==0?0:62,root_w,2},0,KU_LINE,KU_LINE,0);
+    }
     }
     if(redraw_bottom&&s->panel_visible){
     ku_target(&s->ui,s->bottom);ku_clear(&s->ui,(KuRect){0,0,root_w,ph});
@@ -1577,7 +1610,7 @@ static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
 static void quick_draw(Shell *s){
     if(!s->quick)return;
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
-    int w=root_w-48;ku_target(&s->ui,overlay);ku_clear(&s->ui,(KuRect){0,0,w,overlay_h});
+    int w=overlay_w;ku_target(&s->ui,overlay);ku_clear(&s->ui,(KuRect){0,0,w,overlay_h});
     ku_surface(&s->ui,(KuRect){0,0,w,overlay_h},24,KU_PAPER,KU_INK,2);
     text(s,(KuRect){24,12,w-112,64},KU_TITLE,KU_INK,_("Quick settings"));
     icon_button(s,(KuRect){w-88,12,64,64},KU_CLOSE,QUICK_OPEN,0);
@@ -1657,7 +1690,7 @@ static void geometry(Shell *s){
        On the same edge status is outermost, then navigation, then tabs. */
     Window windows[]={s->top,s->bottom,tabs_dock};
     int edges[]={s->status_position<0?(s->panel_position==1?0:1):s->status_position,s->panel_position,s->tabs_position};
-    int thick[]={64,s->panel_height,s->tabs_height};
+    int thick[]={status_thickness(s),s->panel_height,s->tabs_height};
     int enabled[]={s->status_visible,s->panel_visible,s->tabs_visible};
     for(int pass=0;pass<2;pass++)for(int i=0;i<3;i++)if((edges[i]>=2)==pass)
         dock(s,windows[i],edges[i],thick[i],enabled[i]);
@@ -1665,8 +1698,15 @@ static void geometry(Shell *s){
         XMoveResizeWindow(s->d,s->win,margins[2],margins[1],(unsigned)max(1,root_w-margins[2]-margins[3]),(unsigned)max(1,root_h-margins[0]-margins[1]));
     }
     if(XGetWindowAttributes(s->d,s->win,&a)){s->w=a.width;s->h=a.height;s->body_h=a.height;}
-    overlay_h=max(1,min(root_h-24,600));overlay_y=root_h-overlay_h-12;
-    XMoveResizeWindow(s->d,overlay,24,overlay_y,(unsigned)max(1,root_w-48),(unsigned)max(1,overlay_h));
+    int status_edge=edges[0], overlay_x=margins[2];
+    overlay_w=max(1,root_w-margins[2]-margins[3]);
+    overlay_h=max(1,min(root_h-margins[0]-margins[1],600));
+    overlay_y=margins[1];
+    if(status_edge==0)overlay_y=root_h-(enabled[0]?thick[0]:0)-overlay_h;
+    if(status_edge==1)overlay_y=enabled[0]?thick[0]:0;
+    if(status_edge==2&&enabled[0])overlay_x=thick[0];
+    if(status_edge==3&&enabled[0])overlay_x=root_w-thick[0]-overlay_w;
+    XMoveResizeWindow(s->d,overlay,overlay_x,overlay_y,(unsigned)overlay_w,(unsigned)overlay_h);
     s->dirty=1;s->damage=(KuRect){0};
 }
 static void show_quick(Shell *s){
@@ -1738,7 +1778,7 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
         if(arg)execlp(file,file,arg,(char *)NULL);else execlp(file,file,(char *)NULL);_exit(127);}
     if(p<0)snprintf(s->message,sizeof s->message,"%s",_("Unable to start command"));
 }
-static void spawn_settings(Shell *s,bool bindings){
+static void spawn_settings(Shell *s,bool bindings,bool locale){
     const char *file="/usr/bin/kaarne-system-settings";
     int index=bindings?1:0;
     /* Tk's managed wrapper, not its inner drawing window, owns WM_CLASS.
@@ -1759,7 +1799,7 @@ static void spawn_settings(Shell *s,bool bindings){
     pid_t child=fork();
     if(child==0){
         sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
-        if(bindings)execl(file,file,"--bindings",(char *)NULL);else execl(file,file,(char *)NULL);
+        if(bindings)execl(file,file,"--bindings",(char *)NULL);else if(locale)execl(file,file,"--locale",(char *)NULL);else execl(file,file,(char *)NULL);
         _exit(127);
     }
     if(child<0)snprintf(s->message,sizeof s->message,"%s",_("Unable to start command"));
@@ -1861,6 +1901,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         else if(arg==251){s->wifi_label_visible=!s->wifi_label_visible;draw_panels(s,1,0);}
         else if(arg>=260&&arg<=264){s->status_mask^=1<<(arg-260);draw_panels(s,1,0);}
         else if(arg>=270&&arg<=272){s->status_position=arg-271;geometry(s);panels(s);}
+        else if(arg>=274&&arg<=275){s->status_position=arg-272;geometry(s);panels(s);}
         else if(arg==273){s->status_visible=!s->status_visible;geometry(s);panels(s);}
         draw_tabs(s);
         config_save(s);break;
@@ -1968,7 +2009,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         int level=s->light_enabled>=0?s->light_level:s->light;
         int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
         commit_slider(s,LIGHT,value);break;}
-    case GENERIC_SYSTEM_SETTINGS:case KEY_BINDINGS:spawn_settings(s,a==KEY_BINDINGS);break;
+    case GENERIC_SYSTEM_SETTINGS:case KEY_BINDINGS:spawn_settings(s,a==KEY_BINDINGS,a==GENERIC_SYSTEM_SETTINGS&&arg==1);break;
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
     case KEYBOARD:keyboard_message(s,1);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
@@ -1987,7 +2028,7 @@ static void slider_paint(Shell *s){
     ku_slider(&s->ui,r,slider.value,slider.maximum,KU_FOCUSED);
     char label[64];
     if(slider.target.action==LIGHT){
-        int w=slider.window==overlay?root_w-48:s->w;
+        int w=slider.window==overlay?overlay_w:s->w;
         KuRect number={w-120,r.y-44,96,40};ku_clear(&s->ui,number);
         snprintf(label,sizeof label,"%d%%",max(s->light_enabled>=0?1:0,slider.value));
         ku_text(&s->ui,number,KU_BODY,KU_INK,label,true);

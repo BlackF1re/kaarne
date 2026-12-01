@@ -62,7 +62,7 @@ void config_load(Shell *s){
             else if(sscanf(line,"visible=%d",&v)==1)s->panel_visible=!!v;
             else if(sscanf(line,"position=%d",&v)==1)s->panel_position=bounded(v,0,3,0);
             else if(sscanf(line,"status_visible=%d",&v)==1)s->status_visible=!!v;
-            else if(sscanf(line,"status_position=%d",&v)==1)s->status_position=bounded(v,-1,1,-1);
+            else if(sscanf(line,"status_position=%d",&v)==1)s->status_position=bounded(v,-1,3,-1);
             else if(sscanf(line,"status_mask=%d",&v)==1)s->status_mask=bounded(v,0,STATUS_ALL,STATUS_ALL);
             else if(sscanf(line,"battery_label=%d",&v)==1)s->battery_label_visible=!!v;
             else if(sscanf(line,"wifi_label=%d",&v)==1)s->wifi_label_visible=!!v;

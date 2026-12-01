@@ -45,6 +45,7 @@ typedef struct {
     unsigned level3_mask;
     int xkb_event, xi_opcode;
     bool visible, preview, numbers, symbols, held;
+    int repeat_ms;
     int shift, popup, hold_ms, double_ms, height, preview_height;
     bool preview_numbers;
     int key_gap, preview_key_gap;
@@ -59,6 +60,7 @@ enum { MIN_KEY_GAP = 2, MAX_KEY_GAP = 14, DEFAULT_KEY_GAP = 6 };
 
 static void preferences(Keyboard *k) {
     k->hold_ms = 450;
+    k->repeat_ms = 100;
     k->double_ms = 320;
     k->height = 32;
     k->numbers = true;
@@ -67,13 +69,14 @@ static void preferences(Keyboard *k) {
     FILE *file = fopen(path, "r");
     g_free(path);
     if (!file) return;
-    int hold, twice, height, numbers, gap = DEFAULT_KEY_GAP;
-    if (fscanf(file, "%d %d %d %d %d", &hold, &twice, &height, &numbers, &gap) >= 4) {
+    int hold, twice, height, numbers, gap = DEFAULT_KEY_GAP, repeat = 100;
+    if (fscanf(file, "%d %d %d %d %d %d", &hold, &twice, &height, &numbers, &gap, &repeat) >= 4) {
         k->hold_ms = CLAMP(hold, 200, 1200);
         k->double_ms = CLAMP(twice, 150, 700);
         k->height = CLAMP(height, 22, 42);
         k->numbers = numbers != 0;
         k->key_gap = CLAMP(gap, MIN_KEY_GAP, MAX_KEY_GAP);
+        k->repeat_ms = CLAMP(repeat, 50, 500);
     }
     fclose(file);
 }
@@ -107,7 +110,7 @@ static void place(Keyboard *k) {
     XWindowAttributes screen;
     if (!XGetWindowAttributes(k->display, k->root, &screen)) return;
     unsigned long count;
-    int bottom = 0;
+    int left = 0, right = 0, top = 0, bottom = 0;
     unsigned long *clients = property(k, k->root, atom(k, "_NET_CLIENT_LIST"),
                                       XA_WINDOW, 4096, &count);
     for (unsigned long i = 0; i < count; i++) {
@@ -116,26 +119,32 @@ static void place(Keyboard *k) {
             attrs.map_state != IsViewable) continue;
         unsigned long n;
         unsigned long *reserved = property(k, clients[i], k->strut, XA_CARDINAL, 4, &n);
-        if (n == 4 && reserved[3] < (unsigned long)(screen.height / 3) &&
-            reserved[3] > (unsigned long)bottom) bottom = (int)reserved[3];
+        if (n == 4) {
+            if (reserved[0] < (unsigned long)(screen.width / 2)) left = MAX(left, (int)reserved[0]);
+            if (reserved[1] < (unsigned long)(screen.width / 2)) right = MAX(right, (int)reserved[1]);
+            if (reserved[2] < (unsigned long)(screen.height / 2)) top = MAX(top, (int)reserved[2]);
+            if (reserved[3] < (unsigned long)(screen.height / 2)) bottom = MAX(bottom, (int)reserved[3]);
+        }
         if (reserved) XFree(reserved);
     }
     if (clients) XFree(clients);
     int height = screen.height * (k->preview ? k->preview_height : k->height) / 100;
-    k->bounds = (KuRect){0, screen.height - bottom - height, screen.width, height};
+    height = MIN(height, MAX(1, screen.height - top - bottom));
+    k->bounds = (KuRect){left, screen.height - bottom - height, MAX(1, screen.width-left-right), height};
     XSizeHints hints = {.flags = USPosition | PPosition | PSize | PWinGravity,
-        .x = 0, .y = k->bounds.y, .width = screen.width, .height = height,
+        .x = left, .y = k->bounds.y, .width = k->bounds.w, .height = height,
         .win_gravity = NorthWestGravity};
     XSetWMNormalHints(k->display, k->window, &hints);
     unsigned long space[12] = {0};
     space[3] = (unsigned long)(bottom + height);
-    space[11] = (unsigned long)(screen.width - 1);
+    space[10] = (unsigned long)left;
+    space[11] = (unsigned long)(left + k->bounds.w - 1);
     XChangeProperty(k->display, k->window, k->strut, XA_CARDINAL, 32,
                     PropModeReplace, (unsigned char *)space, 4);
     XChangeProperty(k->display, k->window, k->partial, XA_CARDINAL, 32,
                     PropModeReplace, (unsigned char *)space, 12);
-    XMoveResizeWindow(k->display, k->window, 0, k->bounds.y,
-                      (unsigned)screen.width, (unsigned)height);
+    XMoveResizeWindow(k->display, k->window, left, k->bounds.y,
+                      (unsigned)k->bounds.w, (unsigned)height);
 }
 
 static KeyCode physical_key(Keyboard *k, const char *name) {
@@ -356,6 +365,7 @@ static void letters(Keyboard *k, int row, int rows, bool russian) {
         {'@','#',U'₽','_','&','-','+','(',')','/','~'},
         {'*','"','\'',':',';','!','?','\\','%'}
     };
+    static const char *const english_hints[] = {"1234567890{}|", "@#$%&-+():\"", "<*\"\':;!?[]>"};
     for (int line = 0; line < 3; line++) {
         int columns = russian ? (line == 2 ? 9 : 11) : (line == 0 ? 13 : 11);
         int total = 4 * columns + (line == 2 ? 10 : 0);
@@ -376,11 +386,12 @@ static void letters(Keyboard *k, int row, int rows, bool russian) {
                 if (cp == U'е') add_character(letter, unicode(upper ? U'Ё' : U'ё'));
                 if (cp == U'х') add_character(letter, unicode(upper ? U'Ъ' : U'ъ'));
             } else {
+                if (caps_letter) add_character(letter, unicode(english_hints[line][i]));
                 if (k->level3_mask) {
                     add_character(letter, lookup(k, code, mods | k->level3_mask));
                     add_character(letter, lookup(k, code, mods | ShiftMask | k->level3_mask));
                 }
-                add_character(letter, lookup(k, code, mods ^ ShiftMask));
+                if (!caps_letter) add_character(letter, lookup(k, code, mods ^ ShiftMask));
             }
         }
         if (line == 2) key(k, row+line, rows, total-5, 5, total, DELETE, XK_BackSpace, "⌫");
@@ -539,7 +550,8 @@ static void focus_changed(AtspiEvent *event, void *data) {
     }
     if (event->detail1 && !k->preview) {
         AtspiStateSet *states = atspi_accessible_get_state_set(event->source);
-        bool editable = states && atspi_state_set_contains(states, ATSPI_STATE_EDITABLE);
+        bool editable = states && (atspi_state_set_contains(states, ATSPI_STATE_EDITABLE) ||
+            atspi_accessible_get_role(event->source, NULL) == ATSPI_ROLE_TERMINAL);
         if (states) g_object_unref(states);
         if (editable) {
             int revert;
@@ -556,6 +568,32 @@ static void focus_changed(AtspiEvent *event, void *data) {
         if (!k->owner) schedule_hide(k);
     }
     g_boxed_free(ATSPI_TYPE_EVENT, event);
+}
+
+static bool is_xterm(Keyboard *k, Window window) {
+    while (window && window != k->root) {
+        XClassHint hint = {0};
+        if (XGetClassHint(k->display, window, &hint)) {
+            bool terminal = hint.res_class && !g_ascii_strcasecmp(hint.res_class, "XTerm");
+            if (hint.res_name) XFree(hint.res_name);
+            if (hint.res_class) XFree(hint.res_class);
+            if (terminal) {
+                XWindowAttributes bounds;
+                Window root, child;
+                int x, y, local_x, local_y;
+                unsigned mask;
+                return XGetWindowAttributes(k->display, window, &bounds) &&
+                    XQueryPointer(k->display, window, &root, &child, &x, &y, &local_x, &local_y, &mask) &&
+                    ku_contains((KuRect){0, 0, bounds.width, bounds.height}, local_x, local_y);
+            }
+        }
+        Window root, parent, *children = NULL;
+        unsigned count;
+        if (!XQueryTree(k->display, window, &root, &parent, &children, &count)) return false;
+        if (children) XFree(children);
+        window = parent;
+    }
+    return false;
 }
 
 static void pointer_released(Keyboard *k) {
@@ -584,6 +622,16 @@ static void pointer_released(Keyboard *k) {
                 return;
             }
         }
+    }
+    Window focus;
+    int revert;
+    XGetInputFocus(k->display, &focus, &revert);
+    if (!k->preview && focus > PointerRoot && is_xterm(k, focus)) {
+        k->focus_window = focus;
+        k->owner = None;
+        g_clear_object(&k->field);
+        visibility(k, true);
+        return;
     }
     schedule_hide(k);
 }
@@ -672,11 +720,23 @@ static void activate(Keyboard *k, Key key) {
     }
 }
 
+static gboolean repeat_delete(gpointer data) {
+    Keyboard *k = data;
+    type_symbol(k, XK_BackSpace);
+    return G_SOURCE_CONTINUE;
+}
+
 static gboolean hold(gpointer data) {
     Keyboard *k = data;
     k->hold_timer = 0;
     Key *key = &k->pressed;
     if (!key->action) return G_SOURCE_REMOVE;
+    if (key->action == DELETE) {
+        k->held = true;
+        repeat_delete(k);
+        k->hold_timer = g_timeout_add(k->repeat_ms, repeat_delete, k);
+        return G_SOURCE_REMOVE;
+    }
     if (key->action == SPACE) {
         int groups = group_count(k);
         if (groups == 2) {
@@ -763,7 +823,7 @@ static void process(Keyboard *k, XEvent *e) {
         Window focus;
         int revert;
         XGetInputFocus(k->display, &focus, &revert);
-        if (!k->preview && (!k->field || focus != k->focus_window)) schedule_hide(k);
+        if (!k->preview && focus != k->focus_window && (!k->owner || focus != k->owner)) schedule_hide(k);
     } else if (e->type == MappingNotify) {
         XRefreshKeyboardMapping(&e->xmapping);
         reload_map(k);
@@ -816,12 +876,12 @@ static void process(Keyboard *k, XEvent *e) {
             key_at(k->keys, k->count, e->xbutton.x, e->xbutton.y);
         if (key && (key->sym || key->action != SEND)) {
             k->pressed = *key;
-            if (key->alternatives[0] || key->action == SPACE)
+            if (key->alternatives[0] || key->action == SPACE || key->action == DELETE)
                 k->hold_timer = g_timeout_add(k->hold_ms, hold, k);
         }
         draw(k);
     } else if (e->type == MotionNotify && e->xmotion.window == k->window && k->pressed.action &&
-               !k->held && !ku_contains(k->pressed.rect,e->xmotion.x,e->xmotion.y)) {
+               (!k->held || k->pressed.action == DELETE) && !ku_contains(k->pressed.rect,e->xmotion.x,e->xmotion.y)) {
         clear_press(k);
         draw(k);
     } else if (e->type == ButtonRelease && e->xbutton.window == k->window && e->xbutton.button == Button1) {

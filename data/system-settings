@@ -75,7 +75,7 @@ def save_dpi(value):
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
 
-KEYBOARD_DEFAULTS = (450, 320, 32, 1, 6)
+KEYBOARD_DEFAULTS = (450, 320, 32, 1, 6, 100)
 KEYBOARD_MIN_GAP, KEYBOARD_MAX_GAP = 2, 14
 KEYBOARD_HOLD = (200, 250, 300, 350, 400, 450, 500, 600, 750, 900, 1050, 1200)
 KEYBOARD_DOUBLE = (150, 200, 250, 300, 320, 350, 400, 500, 600, 700)
@@ -102,12 +102,12 @@ def write_keyboard_setting(name, value):
 def keyboard_preferences():
     try:
         values = read(keyboard_path("keyboard.conf")).split()
-        if len(values) == 4:
-            values.append(str(KEYBOARD_DEFAULTS[-1]))
-        hold, double, height, numbers, gap = map(int, values)
+        if 4 <= len(values) < 6:
+            values.extend(map(str, KEYBOARD_DEFAULTS[len(values):]))
+        hold, double, height, numbers, gap, repeat = map(int, values)
         return (min(1200, max(200, hold)), min(700, max(150, double)),
                 min(42, max(22, height)), int(bool(numbers)),
-                min(KEYBOARD_MAX_GAP, max(KEYBOARD_MIN_GAP, gap)))
+                min(KEYBOARD_MAX_GAP, max(KEYBOARD_MIN_GAP, gap)), min(500, max(50, repeat)))
     except ValueError:
         return KEYBOARD_DEFAULTS
 
@@ -151,7 +151,7 @@ def restore_xkb():
         set_xkb(layouts)
 
 
-def save_keyboard(hold, double, height, numbers, gap, layouts):
+def save_keyboard(hold, double, height, numbers, gap, layouts, repeat=100):
     if not (200 <= hold <= 1200 and 150 <= double <= 700 and 22 <= height <= 42):
         raise ValueError("Invalid keyboard timings or height")
     if not KEYBOARD_MIN_GAP <= gap <= KEYBOARD_MAX_GAP:
@@ -169,7 +169,7 @@ def save_keyboard(hold, double, height, numbers, gap, layouts):
             except OSError:
                 set_xkb(current)
                 raise
-    write_keyboard_setting("keyboard.conf", f"{hold} {double} {height} {int(numbers)} {gap}\n")
+    write_keyboard_setting("keyboard.conf", f"{hold} {double} {height} {int(numbers)} {gap} {repeat}\n")
     run("kaarne-keyboard", "--reload")
 
 
@@ -238,7 +238,7 @@ def platform(op,*args):
         return ""
     raise ValueError("Unsupported operation")
 
-def main(bindings=False):
+def main(bindings=False, initial_page=None):
     import tkinter as tk
     from tkinter import ttk
     import queue
@@ -343,6 +343,15 @@ def main(bindings=False):
         try:fn()
         except (OSError,ValueError,subprocess.SubprocessError) as exc:fail(exc)
     custom=bool(os.environ.get("KAARNE_PLATFORM") and os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1")
+    if custom and os.environ.get("KAARNE_SYSTEM_LOCALE_CONTROL")=="1":
+        p=page("System language")
+        locales={"English":"en_US.UTF-8","Русский":"ru_RU.UTF-8"}
+        current=os.environ.get("LANG","")
+        language=tk.StringVar(value=next((name for name, locale in locales.items() if locale==current),"English"))
+        for name in locales:
+            ttk.Radiobutton(p,text=name,value=name,variable=language).pack(anchor="w",pady=8)
+        label(p,"Applies at the next sign-in. Applications need their own translations.")
+        button(p,"Apply",lambda:act(platform,"locale",locales[language.get()])).pack(fill="x",pady=8)
     # CPU: intersection of available governors; no guessing hardware or frequency.
     choices,current=governors() if not bindings else ([],[])
     if choices:
@@ -431,7 +440,7 @@ def main(bindings=False):
         button(p,"Apply DPI",lambda:act(save_dpi,dpi.get())).pack(fill="x",pady=8)
     if not bindings and shutil.which("kaarne-keyboard"):
         p=page("Keyboard")
-        h,d,percent,number_row,gap=keyboard_preferences()
+        h,d,percent,number_row,gap,repeat_ms=keyboard_preferences()
         keyboard_hold=tk.IntVar(value=h)
         keyboard_double=tk.IntVar(value=d)
         height=tk.IntVar(value=percent)
@@ -447,6 +456,9 @@ def main(bindings=False):
         label(p,"Key spacing (px)")
         ttk.Spinbox(p,textvariable=key_gap,from_=KEYBOARD_MIN_GAP,to=KEYBOARD_MAX_GAP,
                     increment=1,state="readonly").pack(fill="x")
+        repeat=tk.IntVar(value=repeat_ms)
+        label(p,"Backspace repeat interval (ms)")
+        ttk.Spinbox(p,textvariable=repeat,from_=50,to=500,increment=10,state="readonly").pack(fill="x")
         preview=tk.BooleanVar()
         def hide_preview():
             run("kaarne-keyboard","--hide-for",str(root.winfo_id()))
@@ -510,7 +522,7 @@ def main(bindings=False):
             if preview.get():
                 hide_preview()
             act(save_keyboard,keyboard_hold.get(),keyboard_double.get(),height.get(),
-                numbers.get(),key_gap.get(),layouts)
+                numbers.get(),key_gap.get(),layouts,repeat.get())
         button(p,"Apply",lambda:validated(apply_keyboard)).pack(fill="x",pady=8)
 
     if os.environ.get("KAARNE_PHYSICAL_BUTTONS")=="1":
@@ -571,7 +583,7 @@ def main(bindings=False):
         ttk.Combobox(p,textvariable=c,values=tuple(range(2,11)),state="readonly").pack(fill="x")
         button(p,"Apply thresholds",lambda:validated(lambda:act(platform,"battery-settings",*battery_thresholds(w.get(),c.get()),refresh=refresh_battery))).pack(fill="x",pady=8)
         label(p,"Emergency protection remains active even when the desktop is closed.")
-    if pages: section.set(next(iter(pages)));choose()
+    if pages: section.set(initial_page if initial_page in pages else next(iter(pages)));choose()
     root.mainloop()
 
 if __name__=="__main__":
@@ -582,6 +594,8 @@ if __name__=="__main__":
         restore_xkb()
     elif sys.argv[1:]==["--bindings"]:
         main(True)
+    elif sys.argv[1:]==["--locale"]:
+        main(initial_page="System language")
     elif len(sys.argv)==1:
         main()
     else:
