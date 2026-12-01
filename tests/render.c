@@ -9,6 +9,63 @@ static unsigned long pixel(Display *d,Drawable p,int x,int y){
     XImage *image=XGetImage(d,p,x,y,1,1,AllPlanes,ZPixmap);
     assert(image);unsigned long v=XGetPixel(image,0,0);XDestroyImage(image);return v;
 }
+/* All five levels have exactly the same silhouette; the change is only
+ * the palette token. Check each pixel, the progressive fill, and the
+ * thickness at the apex of each arc. */
+static void wifi_glyphs(KuCanvas *c,Display *d,Drawable p){
+    KuRect r={24,760,40,40};
+    XImage *levels[5]={0};
+    unsigned long paper=c->colors[KU_PAPER].pixel,ink=c->colors[KU_ACTION].pixel,line=c->colors[KU_LINE].pixel;
+    assert(paper!=ink&&paper!=line&&ink!=line);
+    for(int i=0;i<=4;i++){
+        ku_clear(c,r);ku_wifi_status(c,r,i,0);
+        levels[i]=XGetImage(d,p,r.x,r.y,40,40,AllPlanes,ZPixmap);assert(levels[i]);
+    }
+    int changed[5]={0};
+    for(int y=0;y<40;y++)for(int x=0;x<40;x++){
+        unsigned long first=XGetPixel(levels[0],x,y);
+        assert(first==paper||first==line);
+        for(int i=1;i<=4;i++){
+            unsigned long old=XGetPixel(levels[i-1],x,y),next=XGetPixel(levels[i],x,y);
+            if(first==paper)assert(next==paper);
+            else {
+                assert(next==line||next==ink);
+                if(old==ink)assert(next==ink);
+                if(old!=next)changed[i]++;
+                if(i==4)assert(next==ink);
+            }
+        }
+    }
+    for(int i=1;i<=4;i++)assert(changed[i]>0);
+    int runs[4]={0},n=0;
+    for(int y=0;y<40;y++){
+        if(XGetPixel(levels[4],19,y)==ink){
+            if(y==0||XGetPixel(levels[4],19,y-1)!=ink)n++;
+            assert(n<=4);runs[n-1]++;
+        }
+    }
+    assert(n==4);
+    for(int i=0;i<3;i++)assert(runs[i]>=4&&runs[i]<=5);
+    assert(runs[3]>=7&&runs[3]<=8);
+    for(int i=0;i<=4;i++)XDestroyImage(levels[i]);
+    /* Special states are nonempty, distinct, and reuse the base geometry
+       outside their overlay or segmented portions. */
+    XImage *special[3]={0};
+    for(int i=0;i<3;i++){
+        ku_clear(c,r);ku_wifi_status(c,r,4,i+1);
+        special[i]=XGetImage(d,p,r.x,r.y,40,40,AllPlanes,ZPixmap);assert(special[i]);
+        int count=0;
+        for(int y=0;y<40;y++)for(int x=0;x<40;x++){
+            unsigned long px=XGetPixel(special[i],x,y);assert(px==paper||px==ink);count+=px==ink;
+        }
+        assert(count>100);
+    }
+    for(int i=0;i<3;i++)for(int j=0;j<i;j++){
+        int diff=0;for(int y=0;y<40;y++)for(int x=0;x<40;x++)diff+=XGetPixel(special[i],x,y)!=XGetPixel(special[j],x,y);
+        assert(diff>40);
+    }
+    for(int i=0;i<3;i++)XDestroyImage(special[i]);
+}
 int main(void){
     Display *d=XOpenDisplay(NULL);assert(d);
     XSetErrorHandler(on_error);
@@ -16,6 +73,7 @@ int main(void){
     Pixmap p=XCreatePixmap(d,RootWindow(d,screen),760,1024,(unsigned)DefaultDepth(d,screen));
     KuCanvas c={0};
     assert(ku_open(&c,d,p,DefaultVisual(d,screen),DefaultColormap(d,screen)));
+    wifi_glyphs(&c,d,p);
     ku_clear(&c,(KuRect){0,0,760,1024});
     ku_clip(&c,(KuRect){20,20,64,64});
     ku_surface(&c,(KuRect){0,0,128,128},0,KU_INK,KU_INK,0);
