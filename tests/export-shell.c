@@ -84,7 +84,10 @@ static void audit_compact(Shell *s){
     }
     s->view=DESKTOP;dropdown=1;body(s);audit_targets(s,"grid choices",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
     s->view=SHORTCUT;select_field(s,1);body(s);audit_targets(s,"shortcut keyboard",s->targets,s->target_count,s->w,s->body_h);keyboard=0;
-    s->panel_visible=0;s->quick=1;quick_draw(s);audit_targets(s,"quick with navigation hidden",overlay_targets,noverlay,root_w-48,overlay_h);
+    s->panel_visible=0;s->quick=1;quick_draw(s);
+    XWindowAttributes bounds;
+    assert(XGetWindowAttributes(s->d,overlay,&bounds));
+    audit_targets(s,"quick with navigation hidden",overlay_targets,noverlay,bounds.width,bounds.height);
     s->quick=0;s->panel_visible=1;
     s->w=oldw;s->h=oldh;s->body_h=oldbody;
     s->font_percent=100;ku_font_scale(&s->ui,100);s->idle_counter=0;
