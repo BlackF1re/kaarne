@@ -338,13 +338,13 @@ static void letters(Keyboard *k, int row, int rows, bool russian) {
         {"LSGT","AB01","AB02","AB03","AB04","AB05","AB06","AB07","AB08","AB09","AB10"}
     };
     static const gunichar ru[][11] = {
-        {'й','ц','у','к','е','н','г','ш','щ','з','х'},
-        {'ф','ы','в','а','п','р','о','л','д','ж','э'},
-        {'я','ч','с','м','и','т','ь','б','ю'}
+        {U'й',U'ц',U'у',U'к',U'е',U'н',U'г',U'ш',U'щ',U'з',U'х'},
+        {U'ф',U'ы',U'в',U'а',U'п',U'р',U'о',U'л',U'д',U'ж',U'э'},
+        {U'я',U'ч',U'с',U'м',U'и',U'т',U'ь',U'б',U'ю'}
     };
     static const gunichar hints[][11] = {
-        {'%','\\','|','=','[',']','<','>','{','}','°'},
-        {'@','#','₽','_','&','-','+','(',')','/','~'},
+        {'%','\\','|','=','[',']','<','>','{','}',U'°'},
+        {'@','#',U'₽','_','&','-','+','(',')','/','~'},
         {'*','"','\'',':',';','!','?','\\','%'}
     };
     for (int line = 0; line < 3; line++) {
@@ -364,8 +364,8 @@ static void letters(Keyboard *k, int row, int rows, bool russian) {
             Key *letter = symbol_key(k, row+line, rows, start, 4, total, sym);
             if (russian) {
                 add_character(letter, unicode(hints[line][i]));
-                if (cp == 'е') add_character(letter, unicode(upper ? 'Ё' : 'ё'));
-                if (cp == 'х') add_character(letter, unicode(upper ? 'Ъ' : 'ъ'));
+                if (cp == U'е') add_character(letter, unicode(upper ? U'Ё' : U'ё'));
+                if (cp == U'х') add_character(letter, unicode(upper ? U'Ъ' : U'ъ'));
             } else {
                 if (k->level3_mask) {
                     add_character(letter, lookup(k, code, mods | k->level3_mask));
@@ -429,7 +429,7 @@ static void build_keys(Keyboard *k) {
     int last = rows - 1, total = 100;
     key(k, last, rows, 0, 14, total, SYMBOLS, NoSymbol, k->symbols ? "ABC" : "?123");
     Key *comma = symbol_key(k, last, rows, 14, 9, total, XK_comma);
-    add_character(comma, unicode('☺'));
+    add_character(comma, unicode(U'☺'));
     add_character(comma, unicode(':'));
     add_character(comma, unicode(';'));
     key(k, last, rows, 23, 54, total, SPACE, XK_space, language);
