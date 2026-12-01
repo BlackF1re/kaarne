@@ -155,6 +155,38 @@ static Window active_window(Shell *s){
     unsigned long n;Window *v=(Window *)property(s,s->root,s->active,XA_WINDOW,1,&n);
     Window w=v&&n?v[0]:None;if(v)XFree(v);return w;
 }
+/* A companion can be the last normal application. Some WMs do not
+ * focus a desktop-type window on close and leave a stale active XID.
+ * Restore via the WM only if no other managed client owns focus. */
+static void restore_settings_focus(Shell *s){
+    if(!s->settings_return)return;
+    s->settings_return=false;
+    if(session_suspending||s->blank.window||modal||s->quick)return;
+    Window active=active_window(s);XWindowAttributes a;
+    if(active==s->win)return;
+    if(active&&active!=s->root&&XGetWindowAttributes(s->d,active,&a)&&a.map_state==IsViewable)return;
+    Window focus;int revert;XGetInputFocus(s->d,&focus,&revert);
+    if(focus!=None&&focus!=PointerRoot&&focus!=s->root&&focus!=s->win){
+        /* A valid managed application may already have focus before its
+           EWMH active property is updated. Walk its ancestry. */
+        unsigned long n;Window *clients=(Window *)property(s,s->root,s->clients,XA_WINDOW,1024,&n);
+        bool other=false;
+        for(Window w=focus;w&&w!=s->root&&!other;){
+            for(unsigned long i=0;clients&&i<n;i++)if(w==clients[i]&&w!=s->win){other=true;break;}
+            Window root,parent,*children=NULL;unsigned count=0;
+            if(!XQueryTree(s->d,w,&root,&parent,&children,&count))break;
+            if(children)XFree(children);
+            if(parent==w)break;
+            w=parent;
+        }
+        if(clients)XFree(clients);
+        if(other)return;
+    }
+    if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
+    XUngrabKeyboard(s->d,CurrentTime);
+    activate(s,s->win);
+    XFlush(s->d);
+}
 static void update_fullscreen(Shell *s){
     Window w=active_window(s);
     if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=tabs_dock&&w!=overlay){
@@ -2348,6 +2380,7 @@ int main(int argc,char **argv){
     unsigned long battery_last=monotonic_ms();
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
+        restore_settings_focus(s);
         if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;go(s,APPS);}
         if(s->config_notice&&s->visible&&!s->quick&&!s->confirm&&!*s->message){
             s->config_notice=0;

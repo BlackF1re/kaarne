@@ -113,3 +113,5 @@ An optional `KAARNE_TOUCH_POWER_STATE` readable file containing 0 or 1 and a pla
 `status_visible=0` hides the status dock; old configuration defaults to visible. `kaarne-system-settings --bindings` opens only the capability-based physical and power-button pages, using the same code and files as System settings. The installed companion's failure is reported by the shell rather than silently swallowed. `python3-tk` is a package dependency because system settings is a first-class feature.
 
 Companion windows identify themselves through stable ASCII `WM_CLASS` values (KaarneSystemSettings and KaarneKeyBindings), not the localized title or the PID of an inner Tk window. Integration tests independently verify direct installed launch and settings-menu launch and dump the actual X11 window tree on timeout.
+
+When an installed settings companion exits and no other managed client has focus, Kaarne asks the WM to reactivate its desktop. It does not steal focus from a different application or bypass a foreign keyboard grab. Both companion close paths are regression-tested.

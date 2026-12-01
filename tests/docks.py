@@ -134,6 +134,7 @@ try:
                     wait(lambda:active_class("KaarneKeyBindings"),"Key bindings active")
                     run("xdotool","key","Escape")
                     wait(lambda:not class_window("KaarneKeyBindings"),"Key bindings closes")
+                    wait(lambda:active_name()=="Kaarne","Back to settings after key bindings")
                 print("Dock layout verified",nav,tabs,expected,flush=True)
             finally:stop(child)
         time.sleep(.3)
