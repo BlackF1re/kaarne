@@ -1,3 +1,4 @@
+import ctypes
 import gi
 import os
 import re
@@ -40,6 +41,20 @@ def client(path):
 
 def run(*command):
     return subprocess.check_output(command, text=True, timeout=5)
+
+
+def lock_group(group):
+    x11 = ctypes.CDLL("libX11.so.6")
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XkbLockGroup.argtypes = [ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint]
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    display = x11.XOpenDisplay(None)
+    assert display
+    try:
+        assert x11.XkbLockGroup(display, 0x0100, group)
+    finally:
+        x11.XCloseDisplay(display)
 
 
 def wait_for(check, description):
@@ -100,7 +115,10 @@ def test(daemon, wm_binary):
                     "sleep", "0.36", "mouseup", "1")
 
             def expect(text, message):
-                wait_for(lambda: state.read_text().splitlines()[-1] == text, message)
+                try:
+                    wait_for(lambda: state.read_text().splitlines()[-1] == text, message)
+                except AssertionError:
+                    raise AssertionError(f"{message}: {state.read_text().splitlines()[-1]!r}") from None
 
             q = position(1, .037)
             space = position(4, .5)
@@ -137,8 +155,8 @@ def test(daemon, wm_binary):
             click(space)
             expect("q|й%ё₽ЙЙй!й ", "shift or short space did not return to lowercase")
 
-            run("setxkbmap", "-layout", "us")
             run("setxkbmap", "-layout", "us,ru")
+            lock_group(0)
             time.sleep(.2)
             hold(space)
             click(q)
