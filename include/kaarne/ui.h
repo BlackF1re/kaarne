@@ -66,6 +66,7 @@ void ku_checkbox(KuCanvas *, KuRect, const char *, unsigned flags);
 void ku_radio(KuCanvas *, KuRect, const char *, unsigned flags);
 void ku_switch(KuCanvas *, KuRect, const char *, unsigned flags);
 void ku_field(KuCanvas *, KuRect, const char *, unsigned flags);
+size_t ku_field_cursor(KuCanvas *, KuRect, const char *, size_t, bool, int);
 void ku_edit_field(KuCanvas *, KuRect, const char *, size_t cursor, unsigned flags);
 void ku_dropdown(KuCanvas *, KuRect, const char *, bool expanded, unsigned flags);
 void ku_option(KuCanvas *, KuRect, const char *, unsigned flags);

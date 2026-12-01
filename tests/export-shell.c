@@ -104,8 +104,7 @@ int main(int argc,char **argv){
     s->edit_slot=1;render(s,"Редактор: выбран ярлык",EDIT,0);s->edit_slot=-1;
     render(s,"Каталог — сетка",APPS,0);s->list=1;render(s,"Каталог — список",APPS,0);s->list=0;
     strcpy(s->query,"Чит");ku_edit_init(&s->edit,s->query,sizeof s->query);render(s,"Поиск — результат",APPS,0);
-    keyboard=1;keyboard_ru=1;render(s,"Поиск — клавиатура RU",APPS,0);keyboard_ru=0;render(s,"Поиск — клавиатура EN",APPS,0);
-    keyboard_num=1;render(s,"Поиск — символы",APPS,0);keyboard_num=keyboard=0;
+    keyboard=1;render(s,"Поиск — активное поле",APPS,0);keyboard=0;
     strcpy(s->query,"несуществующее");ku_edit_init(&s->edit,s->query,sizeof s->query);render(s,"Поиск — пустой результат",APPS,0);
     s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);
     client_list(s,0);render(s,"Открытые окна — пусто",WINDOWS,0);
@@ -138,7 +137,7 @@ int main(int argc,char **argv){
     s->form_ready=0;render(s,"Свойства ярлыка — загрузка",SHORTCUT,0);
     s->form_ready=1;strcpy(s->form_name,"Читалка");strcpy(s->form_exec,"reader %f");strcpy(s->form_path,"/home/user");strcpy(s->form_icon,"reader");
     render(s,"Свойства ярлыка",SHORTCUT,0);
-    select_field(s,1);keyboard_ru=1;render(s,"Свойства ярлыка — клавиатура",SHORTCUT,0);keyboard=0;
+    select_field(s,1);render(s,"Свойства ярлыка — активное поле",SHORTCUT,0);keyboard=0;
     render(s,"Переименование",RENAME,0);
     render(s,"Питание",POWER,0);
     setenv("KAARNE_IDLE_LIGHT_CONTROL","1",1);setenv("KAARNE_IDLE_POWEROFF_CONTROL","1",1);

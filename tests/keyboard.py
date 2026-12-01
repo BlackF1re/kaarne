@@ -51,11 +51,11 @@ def wait_for(check, description):
     raise AssertionError(description)
 
 
-def test(daemon):
+def test(daemon, wm_binary):
     run("setxkbmap", "-layout", "us,ru")
     with tempfile.TemporaryDirectory() as scratch:
         state = Path(scratch) / "state"
-        wm = subprocess.Popen(["openbox"])
+        wm = subprocess.Popen([wm_binary])
         keyboard = subprocess.Popen([daemon])
         app = None
         try:
@@ -111,4 +111,4 @@ if __name__ == "__main__":
     if len(sys.argv) == 3 and sys.argv[1] == "--client":
         client(Path(sys.argv[2]))
     else:
-        test(sys.argv[1])
+        test(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else "openbox")

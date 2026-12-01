@@ -230,6 +230,21 @@ void ku_battery(KuCanvas *c,int x,int y,int percent,bool charging,bool full,cons
     if(label&&*label)ku_text(c,(KuRect){x,y+38,69,24},KU_META,KU_ACTION,label,true);
     restore_clip(c,clipped,old);
 }
+size_t ku_field_cursor(KuCanvas *c,KuRect r,const char *s,size_t cursor,bool focused,int x){
+    size_t n=bounded_len(s);
+    if(cursor>n)cursor=n;
+    int scroll=focused?max(0,measure(c,KU_BODY,s,cursor)-r.w+36):0;
+    int position=x-r.x-16+scroll,w=0;
+    for(size_t i=0;i<n;){
+        FcChar32 cp;
+        size_t next=i+decode((const unsigned char *)s+i,n-i,&cp);
+        int width=advance(c,pick(c,KU_BODY,cp),cp);
+        if(position<w+(width+1)/2)return i;
+        w+=width;i=next;
+    }
+    return n;
+}
+
 void ku_edit_field(KuCanvas *c,KuRect r,const char *s,size_t cursor,unsigned flags){
     if(!good(r))return;
     ku_surface(c,r,16,KU_PAPER,flags&KU_FOCUSED?KU_INK:KU_CONTROL,flags&KU_FOCUSED?3:2);

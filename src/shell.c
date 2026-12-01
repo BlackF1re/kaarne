@@ -1815,7 +1815,14 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         break;}
     case APP_MENU:if(arg>=0&&arg<s->app_count){menu_app=arg;snprintf(menu_id,sizeof menu_id,"%s",s->apps[arg].id);go(s,PROPERTIES);}break;
     case WINDOW:case CLOSE_WINDOW:{Window w=(Window)(uint32_t)arg;read_windows(s);for(int i=0;i<s->window_count;i++)if(s->windows[i]==w){if(a==WINDOW)activate(s,w);else close_window(s,w);break;}break;}
-    case QUERY:if(arg==-1){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->app_page=0;}else edit_keyboard(s,1);if(s->ic)XSetICFocus(s->ic);break;
+    case QUERY:
+        if(arg==-1){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->app_page=0;}
+        else{
+            if(r.w>64)s->edit.cursor=ku_field_cursor(&s->ui,r,s->edit.text,s->edit.cursor,keyboard,x);
+            edit_keyboard(s,1);
+        }
+        if(s->ic)XSetICFocus(s->ic);
+        break;
     case MODE:s->list=arg;s->app_page=0;break;
     case CATEGORY:s->category=arg;view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);break;
     case QUICK_OPEN:show_quick(s);break;
@@ -1922,7 +1929,12 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             go(s,SHORTCUT);
         }else snprintf(s->message,sizeof s->message,"%s",_("Application service is busy"));
         break;
-    case FORM_FIELD:select_field(s,arg);break;
+    case FORM_FIELD:{
+        bool focused=keyboard&&s->form_field==arg;
+        size_t cursor=focused?s->form_edit.cursor:0;
+        select_field(s,arg);
+        if(r.w>0)s->form_edit.cursor=ku_field_cursor(&s->ui,r,s->form_edit.text,cursor,focused,x);
+        break;}
     case FORM_TERMINAL:s->form_terminal=!s->form_terminal;break;
     case FORM_CANCEL:go(s,s->view==RENAME?(rename_kind==1?PAGES:FOLDER):DESKTOP);break;
     case FORM_SAVE:

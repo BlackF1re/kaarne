@@ -31,6 +31,8 @@ typedef struct {
     Key keys[64];
     size_t count;
     KuInput touch;
+    struct { gunichar codepoint; XftFont *font; } label_fonts[64];
+    size_t next_font;
     XkbDescPtr map;
     XkbStateRec state;
     KeyCode shift_code, level3_code;
@@ -137,8 +139,41 @@ static const char *key_label(Keyboard *k, KeyCode code, char label[32]) {
     case XK_dead_tilde: return "~";
     case XK_dead_diaeresis: return "¨";
     case XK_dead_cedilla: return "¸";
+    case XK_dead_macron: return "\u00af";
+    case XK_dead_breve: return "\u02d8";
+    case XK_dead_abovedot: return "\u02d9";
+    case XK_dead_abovering: return "\u02da";
+    case XK_dead_doubleacute: return "\u02dd";
+    case XK_dead_caron: return "\u02c7";
+    case XK_dead_ogonek: return "\u02db";
+    case XK_dead_iota: return "\u037a";
+    case XK_Multi_key: return "Compose";
     default: return "";
     }
+}
+
+static XftFont *label_font(Keyboard *k, gunichar codepoint) {
+    for (size_t i = 0; i < G_N_ELEMENTS(k->label_fonts); i++)
+        if (k->label_fonts[i].codepoint == codepoint) return k->label_fonts[i].font;
+
+    FcCharSet *characters = FcCharSetCreate();
+    FcPattern *request = FcPatternCreate();
+    XftFont *font = NULL;
+    if (request && characters && FcCharSetAddChar(characters, codepoint)) {
+        FcPatternAddCharSet(request, FC_CHARSET, characters);
+        FcPatternAddDouble(request, FC_PIXEL_SIZE, 24);
+        FcResult result;
+        FcPattern *match = XftFontMatch(k->display, DefaultScreen(k->display), request, &result);
+        if (match) font = XftFontOpenPattern(k->display, match);
+    }
+    if (request) FcPatternDestroy(request);
+    if (characters) FcCharSetDestroy(characters);
+
+    size_t index = k->next_font++ % G_N_ELEMENTS(k->label_fonts);
+    if (k->label_fonts[index].font) XftFontClose(k->display, k->label_fonts[index].font);
+    k->label_fonts[index].codepoint = codepoint;
+    k->label_fonts[index].font = font;
+    return font;
 }
 
 static void key(Keyboard *k, int row, int start, int units, int total,
@@ -151,7 +186,27 @@ static void key(Keyboard *k, int row, int start, int units, int total,
         (row + 1) * height / rows - row * height / rows - 4};
     if (action == SEND && (!code || !*label)) return;
     k->keys[k->count++] = (Key){r, action, code};
-    ku_button(&k->canvas, r, label, KU_SECONDARY_BUTTON, selected ? KU_SELECTED : 0);
+    XftFont *font = NULL;
+    if (*label && !*g_utf8_next_char(label)) {
+        gunichar codepoint = g_utf8_get_char(label);
+        ku_text_width(&k->canvas, KU_BODY, label);
+        XftFont *primary = k->canvas.fonts[KU_BODY], *fallback = k->canvas.fallback[KU_BODY];
+        if ((!primary || !XftCharExists(k->display, primary, codepoint)) &&
+            (!fallback || !XftCharExists(k->display, fallback, codepoint)))
+            font = label_font(k, codepoint);
+    }
+    ku_button(&k->canvas, r, font ? "" : label, KU_SECONDARY_BUTTON, selected ? KU_SELECTED : 0);
+    if (font) {
+        int length = (int)strlen(label);
+        XGlyphInfo extent;
+        XftTextExtentsUtf8(k->display, font, (const FcChar8 *)label, length, &extent);
+        ku_clip(&k->canvas, r);
+        XftDrawStringUtf8(k->canvas.draw, &k->canvas.colors[KU_INK], font,
+                          r.x + (r.w - extent.xOff) / 2,
+                          r.y + (r.h + font->ascent - font->descent) / 2,
+                          (const FcChar8 *)label, length);
+        ku_unclip(&k->canvas);
+    }
 }
 
 static int group_count(Keyboard *k) {
