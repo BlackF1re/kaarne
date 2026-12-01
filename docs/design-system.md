@@ -71,3 +71,7 @@ Physical power actions preempt disposable catalog/icon/connectivity jobs, with c
 Panel overview uses one independent checkbox and one configuration row for each of Status bar, Navigation panel and Application tabs. Horizontal panels own both corners; same-edge docks stack from the outside (status, navigation, tabs), and side docks use the remaining height. A hidden panel has no reservation. Status visibility is independent of its individual indicators. The keyboard shortcut Super+F3 remains available even when all panels are hidden.
 
 Wi-Fi status glyphs use a single 5px stroke on the native 40px grid: all concentric arcs, filled or empty, have identical thickness and rounded ends. The disconnected slash and monitor dashes use the same stroke; three inner monitor dashes preserve separation at this size. The no-internet badge retains a smaller negative-space exclamation mark for legibility. Signal thresholds, palette tokens, labels and radio-off visibility are unchanged. Raster tests cover all five signal levels and three exceptional states.
+
+![Wi-Fi status glyphs: all signal levels and exceptional states](wifi-status.svg)
+
+The illustration uses the actual 40 × 40 pixel masks from `src/canvas.c`, enlarged 3× without interpolation in the default light palette. It is a documentation asset, not a runtime dependency.
