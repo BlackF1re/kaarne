@@ -49,6 +49,47 @@ static void client_list(Shell *s,int count){
     XChangeProperty(s->d,s->root,s->clients,XA_WINDOW,32,PropModeReplace,(unsigned char *)w,count);
     last_active=count?w[0]:None;
 }
+static void audit_targets(Shell *s,const char *name,Target *targets,int count,int w,int h){
+    for(int i=0;i<count;i++){
+        KuRect a=targets[i].rect;
+        if(a.x<0||a.y<0||a.w<=0||a.h<=0||a.x+a.w>w||a.y+a.h>h){
+            fprintf(stderr,"UX audit %s: view=%d action=%d arg=%d target %d,%d %dx%d outside %dx%d\n",name,s->view,targets[i].action,targets[i].arg,a.x,a.y,a.w,a.h,w,h);abort();
+        }
+        for(int j=0;j<i;j++){
+            KuRect b=targets[j].rect,q=ku_intersect(a,b);
+            if(q.w&&q.h){
+                fprintf(stderr,"UX audit %s: view=%d actions %d/%d overlap %dx%d\n",name,s->view,targets[i].action,targets[j].action,q.w,q.h);abort();
+            }
+        }
+    }
+}
+static void audit_compact(Shell *s){
+    int oldw=s->w,oldh=s->h,oldbody=s->body_h;
+    /* A conservative combined work area: two 96px side reservations and
+       256px horizontal reservation. Real three-dock configurations
+       cannot consume more than this in either dimension. */
+    s->w=max(500,root_w-192);s->h=s->body_h=root_h-256;
+    s->font_percent=120;ku_font_scale(&s->ui,120);
+    s->wifi=s->wifi_enabled=1;s->light=s->light_level=45;s->light_enabled=1;
+    s->light_can_set=s->light_can_toggle=true;s->tether_state=1;
+    setenv("KAARNE_NETWORK_COMMAND","/bin/true",1);setenv("KAARNE_TETHER_COMMAND","/bin/true",1);
+    setenv("KAARNE_IDLE_LIGHT_CONTROL","1",1);setenv("KAARNE_IDLE_POWEROFF_CONTROL","1",1);
+    s->idle_counter=1;
+    const int views[]={SETTINGS,DESKTOP,PAGES,CATEGORIES,HIDDEN,APPEARANCE,PANELS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,WIDGETS,WIDGET_SETTINGS,STATUS,PROPERTIES,FOLDER,FOLDER_CHOOSE,FOLDER_PICK,SHORTCUT,RENAME,POWER,POWER_SETTINGS,IDLE_DIM_SETTINGS,IDLE_BLANK_SETTINGS,IDLE_SLEEP_SETTINGS,IDLE_OFF_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,WINDOWS,APPS};
+    for(int k=0;k<(int)(sizeof views/sizeof views[0]);k++){
+        s->view=views[k];s->quick=0;s->app_page=0;s->damage=(KuRect){0};s->dirty=1;
+        body(s);audit_targets(s,"compact",s->targets,s->target_count,s->w,s->body_h);
+        int pages=body_page_max;
+        for(int i=1;i<=pages&&i<16;i++){s->app_page=i;body(s);audit_targets(s,"compact page",s->targets,s->target_count,s->w,s->body_h);}
+    }
+    s->view=DESKTOP;dropdown=1;body(s);audit_targets(s,"grid choices",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
+    s->view=SHORTCUT;select_field(s,1);body(s);audit_targets(s,"shortcut keyboard",s->targets,s->target_count,s->w,s->body_h);keyboard=0;
+    s->panel_visible=0;s->quick=1;quick_draw(s);audit_targets(s,"quick with navigation hidden",overlay_targets,noverlay,root_w-48,overlay_h);
+    s->quick=0;s->panel_visible=1;
+    s->w=oldw;s->h=oldh;s->body_h=oldbody;
+    s->font_percent=100;ku_font_scale(&s->ui,100);s->idle_counter=0;
+    fprintf(stderr,"UX audit: %dx%d compact work area, 120%% text, targets in bounds and disjoint\n",max(500,root_w-192),root_h-256);
+}
 int main(int argc,char **argv){
     if(argc!=3)return 2;
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
@@ -114,5 +155,6 @@ int main(int argc,char **argv){
     render(s,"Быстрые настройки",HOME,1);
     s->wifi=s->wifi_enabled=s->light=s->light_level=s->light_enabled=-1;unsetenv("KAARNE_REFRESH_COMMAND");render(s,"Быстрые настройки — без аппаратных функций",HOME,1);
     s->theme=1;apply_theme(s);render(s,"Тёмная тема",HOME,0);s->theme=2;apply_theme(s);render(s,"Монохромная тема",HOME,0);
+    audit_compact(s);
     XCloseDisplay(s->d);return 0;
 }

@@ -567,7 +567,8 @@ static void draw_keyboard(Shell *s){
         char label[16];key_label(i,label);
         button(s,(KuRect){margin+(i%11)*(w+gap),y+4+(i/11)*68,w,64},label,KU_SECONDARY_BUTTON,KEY_CHAR,i);
     }
-    int widths[6]={72,72,72,max(64,s->w-16-5*4-72*4-100),72,100};
+    int unit=s->w>=500?72:max(44,(s->w-36)/7),done=s->w>=500?100:unit;
+    int widths[6]={unit,unit,unit,max(unit,s->w-36-4*unit-done),unit,done};
     const char *labels[]={keyboard_ru?"RU":"EN",keyboard_num?"ABC":"123",_("Shift"),_("Space"),"⌫",_("Done")};
     int actions[]={KEY_LAYOUT,KEY_NUM,KEY_SHIFT,KEY_SPACE,KEY_BACK,KEY_DONE};
     int x=margin;for(int i=0;i<6;i++){
@@ -910,8 +911,14 @@ static void network_settings(Shell *s){
     }
     if(getenv("KAARNE_TETHER_COMMAND")){
         const char *state=s->tether_state==1?_("Enabled"):s->tether_state==0?_("Disabled"):s->tether_state==2?_("Applying…"):_("Unknown");
-        text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,_("USB tethering"));y+=44;
-        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,state);y+=44;
+        if(s->body_h-y<220&&s->w>=440){
+            int half=(s->w-56)/2;
+            text(s,(KuRect){24,y,half,40},KU_BODY,KU_INK,_("USB tethering"));
+            ku_text(&s->ui,(KuRect){32+half,y,half,40},KU_SECONDARY,KU_MUTED,state,true);y+=44;
+        }else{
+            text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,_("USB tethering"));y+=44;
+            text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,state);y+=44;
+        }
         if(s->tether_state==0||s->tether_state==1){
             check_enabled(s,(KuRect){24,y,s->w-48,64},_("Share network over USB"),s->tether_state,TETHER_ACTION,0,!busy);y+=72;
         }
@@ -1161,12 +1168,14 @@ static void panel_settings(Shell *s){
 }
 static void input_settings(Shell *s){
     int y=heading(s,_("Input and language"),1);
-    row(s,(KuRect){24,y,s->w-48,80},_("System locale"),setlocale(LC_MESSAGES,NULL),GO,STATUS);
-    row(s,(KuRect){24,y+88,s->w-48,80},_("On-screen keyboard"),_("Open system keyboard"),KEYBOARD,0);
-    text(s,(KuRect){24,y+184,s->w-48,48},KU_BODY,KU_INK,_("Keyboard shortcuts"));
-    text(s,(KuRect){24,y+232,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + Home");
-    text(s,(KuRect){24,y+280,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + F1 / F2 / F3");
-    if(access("/usr/bin/kaarne-lock-settings",X_OK)==0)row(s,(KuRect){24,y+336,s->w-48,80},_("Screen lock"),_("PIN and pattern settings"),LOCK_SETTINGS,0);
+    int compact=s->body_h-y<416&&s->w>=440,half=(s->w-56)/2;
+    row(s,(KuRect){24,y,compact?half:s->w-48,80},_("System locale"),setlocale(LC_MESSAGES,NULL),GO,STATUS);
+    row(s,compact?(KuRect){32+half,y,half,80}:(KuRect){24,y+88,s->w-48,80},_("On-screen keyboard"),_("Open system keyboard"),KEYBOARD,0);
+    y+=compact?96:184;
+    text(s,(KuRect){24,y,s->w-48,48},KU_BODY,KU_INK,_("Keyboard shortcuts"));
+    text(s,(KuRect){24,y+48,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + Home");
+    text(s,(KuRect){24,y+96,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + F1 / F2 / F3");
+    if(access("/usr/bin/kaarne-lock-settings",X_OK)==0)row(s,(KuRect){24,y+152,s->w-48,80},_("Screen lock"),_("PIN and pattern settings"),LOCK_SETTINGS,0);
 }
 static const char *widget_name(int i){switch(i){case 0:return _("Memory");case 1:return _("Storage");case 2:return _("Battery");case 3:return _("Clock");case 4:return _("Frontlight");default:return _("Open windows");}}
 static void widgets(Shell *s){
