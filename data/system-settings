@@ -438,7 +438,7 @@ def main(bindings=False):
         ttk.Checkbutton(p,text="Show number row",variable=numbers).pack(anchor="w",pady=6)
         preview=tk.BooleanVar()
         def hide_preview():
-            subprocess.Popen(["kaarne-keyboard","--hide-for",str(root.winfo_id())])
+            run("kaarne-keyboard","--hide-for",str(root.winfo_id()))
             preview.set(False)
             preview_button.configure(text="Preview")
         def toggle_preview():
@@ -482,10 +482,11 @@ def main(bindings=False):
                 field=ttk.Combobox(p,textvariable=variable,state="disabled")
                 field.pack(fill="x",pady=2)
                 def filter_layouts(*_,variable=variable,field=field):
-                    term=variable.get().casefold()
+                    value=variable.get()
+                    term="" if value in by_label else value.casefold()
                     field.configure(values=("",*(name for name in by_label if term in name.casefold())))
                 field.bind("<KeyRelease>",filter_layouts)
-                field.configure(postcommand=lambda field=field:field.configure(values=("",*by_label)))
+                field.configure(postcommand=filter_layouts)
                 layout_fields.append((variable,field))
             refreshers["Keyboard"]=lambda:work(lambda:(xkb_catalog(),xkb_current()),fill_layouts)
         def apply_keyboard():

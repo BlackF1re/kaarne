@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory() as directory:
         if args[:2]==("timedatectl","list-timezones"):
             time.sleep(.35);return "Etc/UTC\nAsia/Tomsk"
         if args[:2]==("timedatectl","show"):return "Timezone=Etc/UTC"
+        if args==("setxkbmap","-query"):return "layout: us,ru"
         if args[:2]==("/mock/storage","list"):return '[{"path":"/dev/mock","label":"Card","size":"8G","mountpoints":[]}]'
         if args[:2]==("/mock/provider","battery-status"):return "10 3"
         return ""
@@ -50,7 +51,7 @@ with tempfile.TemporaryDirectory() as directory:
         def check():
             nonlocal selector
             selector=next(w for w in root.winfo_children() if isinstance(w,ttk.Combobox))
-            assert set(selector.cget("values"))=={"CPU","Date & time","Identity","Storage","Scaling","Buttons","Power button","Battery"}
+            assert set(selector.cget("values"))=={"CPU","Date & time","Identity","Storage","Scaling","Keyboard","Buttons","Power button","Battery"}
             assert root.cget("bg")=="#000000"
             choose("Date & time")
             # Slow service must not block UI selection and event dispatch.
@@ -60,6 +61,16 @@ with tempfile.TemporaryDirectory() as directory:
             button("Apply hostname").invoke()
             wait(lambda: any(x[:2]==("/mock/provider","hostname") for x in requests))
             wait(lambda:not button("Apply hostname").instate(["disabled"]))
+            choose("Keyboard")
+            wait(lambda: not button("Apply").instate(["disabled"]))
+            button("Preview").invoke()
+            assert any(call[:2]==("kaarne-keyboard","--preview-for") and call[-2:]==("32","1")
+                       for call in requests)
+            button("Close preview").invoke()
+            button("Apply").invoke()
+            wait(lambda: ("kaarne-keyboard","--reload") in requests)
+            wait(lambda: not button("Apply").instate(["disabled"]))
+            assert (config/"keyboard.conf").read_text().strip()=="450 320 32 1"
             choose("Buttons");button("Apply").invoke()
             wait(lambda:not button("Apply").instate(["disabled"]))
             assert (config/"buttons.conf").read_text().split()[:2]==["500","350"]
