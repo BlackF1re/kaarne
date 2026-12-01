@@ -24,7 +24,7 @@ typedef struct {char *id;int state,folder;} Slot;
 typedef struct {char *id;unsigned char *data;int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
-    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS, TABS_SETTINGS, STATUS_LABEL_SETTINGS } View;
+    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS, TABS_SETTINGS, STATUS_LABEL_SETTINGS, NAV_SETTINGS } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;bool enabled;} Target;
 typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
 typedef struct {
@@ -32,7 +32,7 @@ typedef struct {
     Atom wm_delete,utf8,active,clients,name,net_state,skip_taskbar,net_type,desktop_type,dock_type,close,wm_protocols;
     int w,h,body_h,visible,running,view,previous,page,app_page,columns,rows,list,category;
     int auto_add,show_labels,theme,widget_mask,panel_height,panel_visible,selected,edit_slot,start_page;
-    int panel_position,panel_keys,font_percent,battery_label_visible,wifi_label_visible,status_mask,status_position;
+    int panel_position,panel_keys,font_percent,battery_label_visible,wifi_label_visible,status_mask,status_position,status_visible;
     int tabs_visible,tabs_position,tabs_height,tabs_hold;
     int idle_minutes, idle_event_base, sleep_mode, idle_dim_minutes, idle_dim_percent, idle_blank_minutes, idle_off_minutes;
     XSyncCounter idle_counter;
@@ -53,6 +53,7 @@ typedef struct {
     Window windows[256];Target targets[TARGET_LIMIT];int target_count;
     KuInput input;KuEdit edit;char query[256];char message[256];char config[4096];
     Job job;
+    pid_t settings_pid[2];
 } Shell;
 int catalog_start(Shell *);
 int icons_start(Shell *,const int *,int);

@@ -293,7 +293,7 @@ def check_ui(size, display, language):
             key("Menu")
             run("xdotool","mousemove",str(x0+24+(2%cols)*(cw+8)+cw//2),str(y0+88+(2//cols)*step+32),"click","1")
             time.sleep(.2)
-            run("xdotool","mousemove",str(x0+3*w0//4),str(y0+192),"click","1")
+            run("xdotool","mousemove",str(x0+w0//2),str(y0+120),"click","1")
             time.sleep(.2)
             capture("status-preferences")
             run("xdotool","mousemove",str(x0+80),str(y0+192),"click","1")

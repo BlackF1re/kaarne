@@ -139,13 +139,18 @@ def platform(op,*args):
         return ""
     raise ValueError("Unsupported operation")
 
-def main():
+def main(bindings=False):
     import tkinter as tk
     from tkinter import ttk
     import queue
     import threading
     root=tk.Tk()
-    root.title("Kaarne — System settings")
+    root.title("Kaarne — Key bindings" if bindings else "Kaarne — System settings")
+    # Explicit normal top-level and PID make activation deterministic in X11.
+    root.wm_attributes("-type","normal")
+    try:
+        subprocess.run(["xprop","-id",str(root.winfo_id()),"-f","_NET_WM_PID","32c","-set","_NET_WM_PID",str(os.getpid())],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
+    except (OSError,subprocess.SubprocessError):pass
     root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(790,root.winfo_screenheight()-80)}")
     import runpy
     theme_path=Path(__file__).with_name("tk-theme.py")
@@ -155,7 +160,7 @@ def main():
     paper=colors["paper"];muted=colors["muted"];ink=colors["ink"]
     secondary=colors["secondary"];title=colors["title"]
     status=tk.StringVar(value="")
-    tk.Label(root,text="System settings",font=title,anchor="w",bg=paper,fg=ink).pack(fill="x",padx=24,pady=8)
+    tk.Label(root,text="Key bindings" if bindings else "System settings",font=title,anchor="w",bg=paper,fg=ink).pack(fill="x",padx=24,pady=8)
     # A single selector avoids clipped multi-tab headers on narrow readers.
     section=tk.StringVar(); chooser=ttk.Combobox(root,textvariable=section,state="readonly");chooser.pack(fill="x",padx=24,pady=8)
     page_host=ttk.Frame(root);page_host.pack(fill="both",expand=True,padx=24)
@@ -242,7 +247,7 @@ def main():
         except (OSError,ValueError,subprocess.SubprocessError) as exc:fail(exc)
     custom=bool(os.environ.get("KAARNE_PLATFORM") and os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1")
     # CPU: intersection of available governors; no guessing hardware or frequency.
-    choices,current=governors()
+    choices,current=governors() if not bindings else ([],[])
     if choices:
         p=page("CPU");label(p,"CPU frequency governor")
         value=tk.StringVar(value=current[0] if len(set(current))==1 else "")
@@ -253,7 +258,7 @@ def main():
         b=button(p,"Apply",lambda:act(platform,"governor",value.get(),refresh=refresh_cpu));b.pack(fill="x",pady=8)
         if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")): b.state(["disabled"])
     # Time, NTP and hostname: standard systemd interfaces.
-    if shutil.which("timedatectl"):
+    if not bindings and shutil.which("timedatectl"):
         p=page("Date & time")
         summary=tk.StringVar()
         ttk.Label(p,textvariable=summary,wraplength=520).pack(fill="x")
@@ -286,14 +291,14 @@ def main():
         ttk.Entry(row,textvariable=date,width=12).pack(side="left",fill="x",expand=True)
         ttk.Entry(row,textvariable=clock,width=10).pack(side="left",fill="x",expand=True)
         button(p,"Set date and time",lambda:validated(lambda:act(platform,"set-time",local_time(date.get(),clock.get()),refresh=refresh_time))).pack(fill="x",pady=4)
-    if shutil.which("hostnamectl"):
+    if not bindings and shutil.which("hostnamectl"):
         p=page("Identity");label(p,"Computer name")
         hostname=tk.StringVar(value=os.uname().nodename)
         ttk.Entry(p,textvariable=hostname).pack(fill="x")
         button(p,"Apply hostname",lambda:act(platform,"hostname",hostname.get())).pack(fill="x",pady=8)
     # Storage adapter has a narrowly scoped removable-media contract.
     storage=os.environ.get("KAARNE_STORAGE_COMMAND")
-    if storage or (shutil.which("lsblk") and shutil.which("udisksctl")):
+    if not bindings and (storage or (shutil.which("lsblk") and shutil.which("udisksctl"))):
         p=page("Storage");label(p,"Removable storage")
         listframe,listing=theme["scroll_list"](p,colors,height=7);listframe.pack(fill="both",expand=True)
         devices=[]
@@ -321,7 +326,7 @@ def main():
             button(p,title,lambda op=op:validated(lambda:storage_action(op))).pack(fill="x",pady=4)
         button(p,"Refresh",refresh_storage).pack(fill="x",pady=4)
         refreshers["Storage"]=refresh_storage
-    if shutil.which("xrdb"):
+    if not bindings and shutil.which("xrdb"):
         p=page("Scaling")
         label(p,"Application DPI (new application windows)")
         dpi=tk.StringVar(value=read(dpi_path()) or "auto")
@@ -368,7 +373,7 @@ def main():
         ttk.Combobox(p,textvariable=i,values=(200,250,300,350,400,450,500,600,750),state="readonly").pack(fill="x")
         button(p,"Apply",lambda:act(save_power_key,stored_action(s.get()),stored_action(d.get()),i.get())).pack(fill="x",pady=8)
         label(p,"Sleep uses the mode selected in Power & Battery.")
-    if custom and os.environ.get("KAARNE_BATTERY_POLICY_CONTROL")=="1":
+    if not bindings and custom and os.environ.get("KAARNE_BATTERY_POLICY_CONTROL")=="1":
         p=page("Battery")
         label(p,"System-enforced warning and shutdown thresholds while discharging")
         w=tk.StringVar();c=tk.StringVar()
@@ -392,6 +397,8 @@ if __name__=="__main__":
     if sys.argv[1:]==["--apply-dpi"]:
         value=read(dpi_path())
         if value: apply_dpi(value)
+    elif sys.argv[1:]==["--bindings"]:
+        main(True)
     elif len(sys.argv)==1:
         main()
     else:

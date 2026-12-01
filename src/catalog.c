@@ -182,6 +182,10 @@ void job_reap(Shell *s){
     int status;pid_t pid;
     while((pid=waitpid(-1,&status,WNOHANG))>0){
         if(pid==s->job.pid){s->job.reaped=1;s->job.status=status;}
+        for(int i=0;i<2;i++)if(pid==s->settings_pid[i]){
+            s->settings_pid[i]=0;
+            if(!WIFEXITED(status)||WEXITSTATUS(status)!=0){snprintf(s->message,sizeof s->message,"%s",_("Unable to open settings; see the session log"));s->dirty=1;s->damage=(KuRect){0};}
+        }
     }
 }
 void job_read(Shell *s){

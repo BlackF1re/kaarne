@@ -41,7 +41,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH
+    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,modal,modal_previous_focus,sleep_cover,tabs_dock;
@@ -76,8 +76,8 @@ static struct { KuRangeDrag drag; Target target; Window window; int value,maximu
 static void slider_cancel(Shell *s){if(slider.drag.active){slider.drag.active=false;ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}
 static int slider_value(Window w,int action,int fallback){return slider.drag.active&&slider.window==w&&slider.target.action==action?slider.value:fallback;}
 static int history[16],history_count;
-static int view_pages[STATUS_LABEL_SETTINGS+1],body_page_max;
-static uint32_t view_focus[STATUS_LABEL_SETTINGS+1];
+static int view_pages[NAV_SETTINGS+1],body_page_max;
+static uint32_t view_focus[NAV_SETTINGS+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
@@ -165,7 +165,7 @@ static void update_fullscreen(Shell *s){
     fullscreen_active=full;
     if(panel_mode)return;
     if(full){XUnmapWindow(s->d,s->top);XUnmapWindow(s->d,s->bottom);XUnmapWindow(s->d,tabs_dock);}
-    else {XMapWindow(s->d,s->top);if(s->panel_visible)XMapWindow(s->d,s->bottom);if(s->tabs_visible)XMapWindow(s->d,tabs_dock);}
+    else {if(s->status_visible)XMapWindow(s->d,s->top);if(s->panel_visible)XMapWindow(s->d,s->bottom);if(s->tabs_visible)XMapWindow(s->d,tabs_dock);}
 }
 static void read_windows(Shell *s){
     unsigned long n;Window *v=(Window *)property(s,s->root,s->clients,XA_WINDOW,1024,&n);
@@ -476,6 +476,7 @@ static void home_tools(Shell *s,int x,int y,int width,int height,int landscape){
     if(s->light>=0){snprintf(light,sizeof light,"%d%%",s->light);labels[n]=_("Frontlight");values[n]=light;icons[n]=KU_SUN;actions[n++]=QUICK_OPEN;}
     labels[n]=_("Keyboard");values[n]=NULL;icons[n]=KU_KEYBOARD;actions[n++]=KEYBOARD;
     if(getenv("KAARNE_REFRESH_COMMAND")){labels[n]=_("Full refresh");values[n]=NULL;icons[n]=KU_REFRESH;actions[n++]=REFRESH;}
+    if(!s->status_visible&&n==4){labels[3]=_("Quick settings");values[3]=NULL;icons[3]=KU_SETTINGS;actions[3]=QUICK_OPEN;}
     if(n<4){labels[n]=_("Quick settings");values[n]=NULL;icons[n]=KU_SETTINGS;actions[n++]=QUICK_OPEN;}
     if(n<4){labels[n]=_("Settings");values[n]=NULL;icons[n]=KU_SETTINGS;actions[n++]=GO;}
     int columns=landscape?2:n,step=(width-(columns-1)*8)/columns;
@@ -833,11 +834,13 @@ static void settings(Shell *s){
         {_("Power & Battery"),_("Sleep after inactivity"),GO,POWER_SETTINGS},
         {_("System status"),_("Battery, network and resources"),GO,STATUS},
         {_("System settings"),_("CPU, storage, date and time"),GENERIC_SYSTEM_SETTINGS,0},
+        {_("Key bindings"),_("Physical buttons and power key"),KEY_BINDINGS,0},
         {_("Device settings"),NULL,SYSTEM_SETTINGS,0}};
     int count=(int)(sizeof v/sizeof v[0]);
     const char *external=getenv("KAARNE_SETTINGS_COMMAND");if(!external||!*external)count--;
     for(int i=0;i<count;){
-        if((v[i].action==GENERIC_SYSTEM_SETTINGS&&(access("/usr/bin/kaarne-system-settings",X_OK)!=0||access("/usr/bin/python3",X_OK)!=0))||
+        if(((v[i].action==GENERIC_SYSTEM_SETTINGS||v[i].action==KEY_BINDINGS)&&(access("/usr/bin/kaarne-system-settings",X_OK)!=0||access("/usr/bin/python3",X_OK)!=0))||
+           (v[i].action==KEY_BINDINGS&&!physical_enabled&&!getenv("KAARNE_POWER_KEY_CONTROL"))||
            (v[i].arg==DISPLAY_SETTINGS&&s->light_level<0)||
            (v[i].arg==NETWORK_SETTINGS&&s->wifi_enabled<0&&s->wifi<0&&!getenv("KAARNE_TETHER_COMMAND"))){
             memmove(v+i,v+i+1,(size_t)(count-i-1)*sizeof v[0]);count--;
@@ -1123,7 +1126,7 @@ static void status_label_settings(Shell *s){
 }
 static void tabs_settings(Shell *s){
     int y=heading(s,_("Application tabs"),1);
-    check(s,(KuRect){24,y,s->w-48,64},_("Show application tabs"),s->tabs_visible,TOGGLE,210);y+=72;
+
     const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
     int cols=s->body_h<580&&s->w>=600?4:2,w=(s->w-48-(cols-1)*8)/cols;
     for(int i=0;i<4;i++)button(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*72,w,64},edges[i],s->tabs_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,220+i);
@@ -1144,10 +1147,21 @@ static void tabs_settings(Shell *s){
 }
 static void panel_settings(Shell *s){
     int y=heading(s,_("Panels"),1);
-    check(s,(KuRect){24,y,s->w-48,64},_("Show navigation panel"),s->panel_visible,TOGGLE,CFG_PANEL);y+=72;
-    int half=(s->w-56)/2;
-    row(s,(KuRect){24,y,half,64},_("Application tabs"),NULL,GO,TABS_SETTINGS);
-    row(s,(KuRect){32+half,y,half,64},_("Status bar"),NULL,GO,STATUS_LABEL_SETTINGS);y+=72;
+    const char *names[]={_("Status bar"),_("Navigation panel"),_("Application tabs")};
+    int views[]={STATUS_LABEL_SETTINGS,NAV_SETTINGS,TABS_SETTINGS};
+    int toggles[]={273,CFG_PANEL,210};
+    int enabled[]={s->status_visible,s->panel_visible,s->tabs_visible};
+    for(int i=0;i<3;i++){
+        KuRect checkrect={24,y,72,64},detail={104,y,s->w-128,64};
+        /* One explicit checkbox and one separate row target. */
+        ku_checkbox(&s->ui,checkrect,"",flags(s)|(enabled[i]?KU_SELECTED:0));
+        target(s,checkrect,TOGGLE,toggles[i]);
+        row(s,detail,names[i],enabled[i]?_("Enabled"):_("Disabled"),GO,views[i]);
+        y+=72;
+    }
+}
+static void navigation_settings(Shell *s){
+    int y=heading(s,_("Navigation panel"),1);
     const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
     int edge_w=(s->w-72)/4;
     for(int i=0;i<4;i++)button(s,(KuRect){24+i*(edge_w+8),y,edge_w,64},edges[i],s->panel_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,200+i);
@@ -1329,7 +1343,7 @@ static void body(Shell *s){
     case HOME:home(s,0);break;case EDIT:home(s,1);break;case APPS:case FOLDER_PICK:applications(s);break;
     case WINDOWS:windows(s);break;case SETTINGS:settings(s);break;case DESKTOP:desktop_settings(s);break;
     case PAGES:pages(s);break;case CATEGORIES:categories_view(s);break;case HIDDEN:hidden_view(s);break;
-    case APPEARANCE:appearance(s);break;case PANELS:panel_settings(s);break;case TABS_SETTINGS:tabs_settings(s);break;case STATUS_LABEL_SETTINGS:status_label_settings(s);break;case INPUT:input_settings(s);break;
+    case APPEARANCE:appearance(s);break;case PANELS:panel_settings(s);break;case NAV_SETTINGS:navigation_settings(s);break;case TABS_SETTINGS:tabs_settings(s);break;case STATUS_LABEL_SETTINGS:status_label_settings(s);break;case INPUT:input_settings(s);break;
     case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
     case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;
     case DISPLAY_SETTINGS:display_settings(s);break;case NETWORK_SETTINGS:network_settings(s);break;
@@ -1398,7 +1412,7 @@ static Target panel_targets[16],overlay_targets[32];
 static int npanel,noverlay;
 static bool status_battery(Shell *s){return (s->status_mask&STATUS_BATTERY)&&s->battery>=0;}
 static void draw_battery(Shell *s){
-    if(panel_mode||fullscreen_active||!status_battery(s))return;
+    if(panel_mode||fullscreen_active||!s->status_visible||!status_battery(s))return;
     ku_target(&s->ui,s->top);
     int x=max(0,root_w-98);
     ku_clear(&s->ui,(KuRect){x,0,74,62});
@@ -1422,7 +1436,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     if(panel_mode||fullscreen_active)return;
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
     int ph=s->panel_height;
-    if(redraw_top){
+    if(redraw_top&&s->status_visible){
     ku_target(&s->ui,s->top);ku_clear(&s->ui,(KuRect){0,0,root_w,64});
     time_t now=time(NULL);struct tm tm;char clock[64],date[128];
     localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);strftime(date,sizeof date,"%a, %e %b",&tm);
@@ -1453,14 +1467,14 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     if(s->status_mask&STATUS_DATE)text(s,(KuRect){left,0,max(0,right-left),62},KU_SECONDARY,KU_MUTED,date);
     if(!(s->status_mask&(STATUS_CLOCK|STATUS_DATE))&&right==root_w-24)
         text(s,(KuRect){24,0,root_w-48,62},KU_SECONDARY,KU_MUTED,_("Quick settings"));
-    ku_surface(&s->ui,(KuRect){0,62,root_w,2},0,KU_LINE,KU_LINE,0);
+    ku_surface(&s->ui,(KuRect){0,(s->status_position<0?(s->panel_position==1?0:1):s->status_position)==0?0:62,root_w,2},0,KU_LINE,KU_LINE,0);
     }
     if(redraw_bottom&&s->panel_visible){
     ku_target(&s->ui,s->bottom);ku_clear(&s->ui,(KuRect){0,0,root_w,ph});
     const char *labels[]={_("Home"),_("Applications"),_("Windows"),_("Keyboard")};
     KuIcon icons[]={KU_HOME,KU_GRID,KU_WINDOWS,KU_KEYBOARD};
     int count=0;for(int i=0;i<4;i++)if(s->panel_keys&(1<<i))count++;
-    XWindowAttributes a;if(!XGetWindowAttributes(s->d,s->bottom,&a))return;
+    XWindowAttributes a;if(!XGetWindowAttributes(s->d,s->bottom,&a))goto restore_targets;
     bool vertical=s->panel_position>=2;
     ku_clear(&s->ui,(KuRect){0,0,a.width,a.height});
     int w=((vertical?a.height:a.width)-32)/max(1,count),index=0;
@@ -1475,6 +1489,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     }
     npanel=min(s->target_count,16);memcpy(panel_targets,s->targets,(size_t)npanel*sizeof(Target));
     }
+restore_targets:
     s->target_count=saved;memcpy(s->targets,old,(size_t)saved*sizeof(Target));
 }
 /* Wrap vertical labels at UTF-8 codepoint boundaries, growing the tab
@@ -1607,7 +1622,6 @@ static void dock(Shell *s,Window win,int edge,int thickness,int enabled){
     XSizeHints hints={0};hints.flags=USPosition|PPosition|PSize|PWinGravity;
     hints.x=x;hints.y=y;hints.width=w;hints.height=h;hints.win_gravity=NorthWestGravity;
     XSetWMNormalHints(s->d,win,&hints);
-    XMoveResizeWindow(s->d,win,x,y,(unsigned)max(1,w),(unsigned)max(1,h));
     unsigned long strut[12]={0};
     if(enabled&&!panel_mode){
         margins[edge]+=thickness;
@@ -1616,10 +1630,12 @@ static void dock(Shell *s,Window win,int edge,int thickness,int enabled){
         int off=4+2*idx;
         strut[off]=(unsigned long)(edge<2?x:y);
         strut[off+1]=(unsigned long)(edge<2?x+w-1:y+h-1);
-        if(!fullscreen_active)XMapWindow(s->d,win);else XUnmapWindow(s->d,win);
-    }else XUnmapWindow(s->d,win);
+    }
+    /* Publish the reservation before asking the WM to place the client. */
     cardinals(s,win,atom(s,"_NET_WM_STRUT_PARTIAL"),strut,12);
     cardinals(s,win,atom(s,"_NET_WM_STRUT"),strut,4);
+    XMoveResizeWindow(s->d,win,x,y,(unsigned)max(1,w),(unsigned)max(1,h));
+    if(enabled&&!panel_mode&&!fullscreen_active)XMapWindow(s->d,win);else XUnmapWindow(s->d,win);
 }
 static void geometry(Shell *s){
     slider_cancel(s);
@@ -1629,9 +1645,14 @@ static void geometry(Shell *s){
     root_w=a.width;root_h=a.height;
     if(s->blank.window)XMoveResizeWindow(s->d,s->blank.window,0,0,(unsigned)max(1,root_w),(unsigned)max(1,root_h));
     memset(margins,0,sizeof margins);
-    dock(s,s->top,s->status_position<0?(s->panel_position==1?0:1):s->status_position,64,1);
-    dock(s,s->bottom,s->panel_position,s->panel_height,s->panel_visible);
-    dock(s,tabs_dock,s->tabs_position,s->tabs_height,s->tabs_visible);
+    /* Horizontal docks own all corners, independently of type or order.
+       On the same edge status is outermost, then navigation, then tabs. */
+    Window windows[]={s->top,s->bottom,tabs_dock};
+    int edges[]={s->status_position<0?(s->panel_position==1?0:1):s->status_position,s->panel_position,s->tabs_position};
+    int thick[]={64,s->panel_height,s->tabs_height};
+    int enabled[]={s->status_visible,s->panel_visible,s->tabs_visible};
+    for(int pass=0;pass<2;pass++)for(int i=0;i<3;i++)if((edges[i]>=2)==pass)
+        dock(s,windows[i],edges[i],thick[i],enabled[i]);
     if(!has_atom(s,s->root,atom(s,"_NET_SUPPORTED"),atom(s,"_NET_WM_STATE_MAXIMIZED_VERT"))){
         XMoveResizeWindow(s->d,s->win,margins[2],margins[1],(unsigned)max(1,root_w-margins[2]-margins[3]),(unsigned)max(1,root_h-margins[0]-margins[1]));
     }
@@ -1708,6 +1729,27 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
     if(p==0){sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
         if(arg)execlp(file,file,arg,(char *)NULL);else execlp(file,file,(char *)NULL);_exit(127);}
     if(p<0)snprintf(s->message,sizeof s->message,"%s",_("Unable to start command"));
+}
+static void spawn_settings(Shell *s,bool bindings){
+    const char *file="/usr/bin/kaarne-system-settings";
+    int index=bindings?1:0;
+    if(s->settings_pid[index]>0){
+        read_windows(s);
+        for(int i=0;i<s->window_count;i++){
+            unsigned long n;unsigned long *p=(unsigned long *)property(s,s->windows[i],atom(s,"_NET_WM_PID"),XA_CARDINAL,1,&n);
+            bool match=p&&n&&p[0]==(unsigned long)s->settings_pid[index];if(p)XFree(p);
+            if(match){activate(s,s->windows[i]);return;}
+        }
+        return;
+    }
+    pid_t child=fork();
+    if(child==0){
+        sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
+        if(bindings)execl(file,file,"--bindings",(char *)NULL);else execl(file,file,(char *)NULL);
+        _exit(127);
+    }
+    if(child<0)snprintf(s->message,sizeof s->message,"%s",_("Unable to start command"));
+    else s->settings_pid[index]=child;
 }
 static void platform(Shell *s,const char *op,const char *value){
     const char *helper=getenv("KAARNE_PLATFORM");
@@ -1799,6 +1841,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         else if(arg==251){s->wifi_label_visible=!s->wifi_label_visible;draw_panels(s,1,0);}
         else if(arg>=260&&arg<=264){s->status_mask^=1<<(arg-260);draw_panels(s,1,0);}
         else if(arg>=270&&arg<=272){s->status_position=arg-271;geometry(s);panels(s);}
+        else if(arg==273){s->status_visible=!s->status_visible;geometry(s);panels(s);}
         draw_tabs(s);
         config_save(s);break;
     case GRID:if(arg<0)dropdown=!dropdown;else{int c[]={3,4,5,4},rr[]={4,5,6,3};if(arg<4){s->columns=c[arg];s->rows=rr[arg];s->page=0;config_save(s);}dropdown=0;}break;
@@ -1909,7 +1952,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         int level=s->light_enabled>=0?s->light_level:s->light;
         int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
         commit_slider(s,LIGHT,value);break;}
-    case GENERIC_SYSTEM_SETTINGS:spawn_command(s,"/usr/bin/kaarne-system-settings",NULL);break;
+    case GENERIC_SYSTEM_SETTINGS:case KEY_BINDINGS:spawn_settings(s,a==KEY_BINDINGS);break;
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
     case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
@@ -2223,6 +2266,9 @@ static void event(Shell *s,XEvent *e){
     case Expose:if(e->xexpose.count==0){if(sleep_cover&&e->xexpose.window==sleep_cover){kv_sleep_symbol(s->d,sleep_cover);}else if(modal&&e->xexpose.window==modal){if(s->confirm||*s->message)modal_draw(s);}else if(e->xexpose.window==s->win){s->dirty=1;s->damage=(KuRect){0};}else if(e->xexpose.window==overlay)quick_draw(s);else if(e->xexpose.window==s->top)draw_panels(s,1,0);else if(e->xexpose.window==s->bottom)draw_panels(s,0,1);else if(e->xexpose.window==tabs_dock)draw_tabs(s);}break;
     case ConfigureNotify:
         if(e->xconfigure.window==s->root)geometry(s);
+        else if(e->xconfigure.window==s->top)draw_panels(s,1,0);
+        else if(e->xconfigure.window==s->bottom)draw_panels(s,0,1);
+        else if(e->xconfigure.window==tabs_dock)draw_tabs(s);
         else if(e->xconfigure.window==s->win){if(s->w!=e->xconfigure.width||s->h!=e->xconfigure.height)slider_cancel(s);s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
         break;
     case MapNotify:if(e->xmap.window==s->win){s->visible=1;s->dirty=1;}break;
