@@ -14,11 +14,15 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { GROUP = 1, SHIFT, LEVEL3, NUMBERS, HIDE, SEND };
+enum { SEND = 1, SHIFT, SPACE, SYMBOLS, ENTER, DELETE, GROUP, ALTERNATE };
+enum { LOWER, UPPER_ONCE, CAPS };
+enum { NO_POPUP, CHARACTERS, LANGUAGES };
 typedef struct {
     KuRect rect;
     int action;
-    KeyCode code;
+    KeySym sym;
+    char label[64];
+    KeySym alternatives[3];
 } Key;
 
 typedef struct {
@@ -27,10 +31,12 @@ typedef struct {
     Atom command, strut, partial, active;
     guint pending_source;
     KuCanvas canvas;
+    Pixmap buffer;
+    int buffer_width, buffer_height;
     KuRect bounds;
-    Key keys[64];
-    size_t count;
-    KuInput touch;
+    Key keys[64], choices[4], pressed;
+    size_t count, choice_count;
+    KuRect popup_bounds;
     struct { gunichar codepoint; XftFont *font; } label_fonts[64];
     size_t next_font;
     XkbDescPtr map;
@@ -38,11 +44,38 @@ typedef struct {
     KeyCode shift_code, level3_code;
     unsigned level3_mask;
     int xkb_event, xi_opcode;
-    bool visible, shift, level3, numbers;
+    bool visible, preview, numbers, symbols, held;
+    int shift, popup, hold_ms, double_ms, height, preview_height;
+    bool preview_numbers;
+    gint64 last_shift;
+    guint hold_timer;
     AtspiAccessible *field;
     guint hide_timer;
     GMainLoop *loop;
 } Keyboard;
+
+static void preferences(Keyboard *k) {
+    k->hold_ms = 450;
+    k->double_ms = 320;
+    k->height = 32;
+    k->numbers = true;
+    char *path = g_build_filename(g_get_user_config_dir(), "kaarne", "keyboard.conf", NULL);
+    FILE *file = fopen(path, "r");
+    g_free(path);
+    if (!file) return;
+    int hold, twice, height, numbers;
+    if (fscanf(file, "%d %d %d %d", &hold, &twice, &height, &numbers) == 4) {
+        k->hold_ms = CLAMP(hold, 200, 1200);
+        k->double_ms = CLAMP(twice, 150, 700);
+        k->height = CLAMP(height, 22, 42);
+        k->numbers = numbers != 0;
+    }
+    fclose(file);
+}
+
+static bool has_number_row(Keyboard *k) {
+    return k->preview ? k->preview_numbers : k->numbers;
+}
 
 static gboolean pending(gpointer data);
 
@@ -83,7 +116,7 @@ static void place(Keyboard *k) {
         if (reserved) XFree(reserved);
     }
     if (clients) XFree(clients);
-    int height = MIN(285, screen.height / 3);
+    int height = screen.height * (k->preview ? k->preview_height : k->height) / 100;
     k->bounds = (KuRect){0, screen.height - bottom - height, screen.width, height};
     XSizeHints hints = {.flags = USPosition | PPosition | PSize | PWinGravity,
         .x = 0, .y = k->bounds.y, .width = screen.width, .height = height,
@@ -120,16 +153,17 @@ static void reload_map(Keyboard *k) {
                 k->level3_mask |= 1u << (i / modifiers->max_keypermod);
         XFreeModifiermap(modifiers);
     }
-    if (!k->level3_mask) k->level3 = false;
+    if (k->map) XkbGetControls(k->display, XkbAllControlsMask, k->map);
 }
 
-static const char *key_label(Keyboard *k, KeyCode code, char label[32]) {
-    KeySym sym;
+static KeySym lookup(Keyboard *k, KeyCode code, unsigned mods) {
+    KeySym sym = NoSymbol;
     unsigned consumed;
-    unsigned mods = k->state.mods | (k->shift ? ShiftMask : 0) |
-        (k->level3 ? k->level3_mask : 0);
-    if (!code || !XkbLookupKeySym(k->display, code, XkbBuildCoreState(mods, k->state.group),
-                                 &consumed, &sym)) return "";
+    if (code) XkbLookupKeySym(k->display, code, XkbBuildCoreState(mods, k->state.group), &consumed, &sym);
+    return sym;
+}
+
+static const char *symbol_label(KeySym sym, char label[32]) {
     if (xkb_keysym_to_utf8((xkb_keysym_t)sym, label, 32) > 1 &&
         (unsigned char)label[0] >= 32 && label[0] != 127) return label;
     switch (sym) {
@@ -176,99 +210,270 @@ static XftFont *label_font(Keyboard *k, gunichar codepoint) {
     return font;
 }
 
-static void key(Keyboard *k, int row, int start, int units, int total,
-                int action, KeyCode code, const char *label, bool selected) {
-    const int rows = k->numbers ? 5 : 4;
-    int width = k->bounds.w - 8;
-    int height = k->bounds.h - 8;
-    KuRect r = {4 + start * width / total, 4 + row * height / rows,
-        (start + units) * width / total - start * width / total - 4,
-        (row + 1) * height / rows - row * height / rows - 4};
-    if (action == SEND && (!code || !*label)) return;
-    k->keys[k->count++] = (Key){r, action, code};
-    XftFont *font = NULL;
-    if (*label && !*g_utf8_next_char(label)) {
-        gunichar codepoint = g_utf8_get_char(label);
-        ku_text_width(&k->canvas, KU_BODY, label);
-        XftFont *primary = k->canvas.fonts[KU_BODY], *fallback = k->canvas.fallback[KU_BODY];
-        if ((!primary || !XftCharExists(k->display, primary, codepoint)) &&
-            (!fallback || !XftCharExists(k->display, fallback, codepoint)))
-            font = label_font(k, codepoint);
-    }
-    ku_button(&k->canvas, r, font ? "" : label, KU_SECONDARY_BUTTON, selected ? KU_SELECTED : 0);
-    if (font) {
-        int length = (int)strlen(label);
-        XGlyphInfo extent;
-        XftTextExtentsUtf8(k->display, font, (const FcChar8 *)label, length, &extent);
-        ku_clip(&k->canvas, r);
-        XftDrawStringUtf8(k->canvas.draw, &k->canvas.colors[KU_INK], font,
-                          r.x + (r.w - extent.xOff) / 2,
-                          r.y + (r.h + font->ascent - font->descent) / 2,
-                          (const FcChar8 *)label, length);
-        ku_unclip(&k->canvas);
-    }
-}
-
 static int group_count(Keyboard *k) {
     if (k->map && k->map->ctrls && k->map->ctrls->num_groups)
-        return k->map->ctrls->num_groups;
+        return CLAMP(k->map->ctrls->num_groups, 1, XkbNumKbdGroups);
     int groups = 1;
     if (k->map && k->map->map)
         for (int i = k->map->min_key_code; i <= k->map->max_key_code; i++)
             groups = MAX(groups, XkbKeyNumGroups(k->map, i));
-    return groups;
+    return MIN(groups, XkbNumKbdGroups);
 }
 
-static void draw(Keyboard *k) {
-    if (!k->visible) return;
-    static const char *const rows[][13] = {
-        {"TLDE","AE01","AE02","AE03","AE04","AE05","AE06","AE07","AE08","AE09","AE10","AE11","AE12"},
+static void group_name(Keyboard *k, unsigned group, char name[64]) {
+    Atom group_atom = k->map && k->map->names ? k->map->names->groups[group] : None;
+    char *xkb_name = group_atom ? XGetAtomName(k->display, group_atom) : NULL;
+    if (xkb_name) {
+        const char *label = xkb_name;
+        if (!strcmp(label, "Russian")) label = "Русский";
+        else if (!strcmp(label, "English (US)") || !strcmp(label, "English (UK)")) label = "English";
+        g_strlcpy(name, label, 64);
+        if (!g_utf8_validate(name, -1, NULL)) g_snprintf(name, 64, "%u", group + 1);
+        XFree(xkb_name);
+    } else g_snprintf(name, 64, "%u", group + 1);
+}
+
+static KeySym unicode(gunichar ch) {
+    return (KeySym)xkb_utf32_to_keysym(ch);
+}
+
+static void add_character(Key *key, KeySym sym) {
+    if (sym == NoSymbol || sym == key->sym) return;
+    char label[32];
+    if (!*symbol_label(sym, label)) return;
+    for (size_t i = 0; i < G_N_ELEMENTS(key->alternatives); i++) {
+        if (key->alternatives[i] == sym) return;
+        if (key->alternatives[i] == NoSymbol) {
+            key->alternatives[i] = sym;
+            return;
+        }
+    }
+}
+
+static void text_label(Keyboard *k, KuRect r, KuFont size, const char *label, bool center) {
+    if (*label && !*g_utf8_next_char(label)) {
+        gunichar cp = g_utf8_get_char(label);
+        ku_text_width(&k->canvas, size, label);
+        XftFont *primary = k->canvas.fonts[size], *fallback = k->canvas.fallback[size];
+        if ((!primary || !XftCharExists(k->display, primary, cp)) &&
+            (!fallback || !XftCharExists(k->display, fallback, cp))) {
+            XftFont *font = label_font(k, cp);
+            if (font) {
+                XGlyphInfo extent;
+                int length = (int)strlen(label);
+                XftTextExtentsUtf8(k->display, font, (const FcChar8 *)label, length, &extent);
+                ku_clip(&k->canvas, r);
+                XftDrawStringUtf8(k->canvas.draw, &k->canvas.colors[KU_INK], font,
+                    r.x + (center ? (r.w - extent.xOff) / 2 : 0),
+                    r.y + (r.h + font->ascent - font->descent) / 2, (const FcChar8 *)label, length);
+                ku_unclip(&k->canvas);
+                return;
+            }
+        }
+    }
+    ku_text(&k->canvas, r, size, KU_INK, label, center);
+}
+
+static void shift_icon(Keyboard *k, KuRect r) {
+    KuCanvas *c = &k->canvas;
+    int x = r.x + r.w / 2, y = r.y + r.h / 2;
+    int d = MIN(11, MIN(r.w, r.h) / 4), s = d / 2;
+    XPoint points[] = {{x,y-d},{x+d,y},{x+s,y},{x+s,y+d},
+                      {x-s,y+d},{x-s,y},{x-d,y},{x,y-d}};
+    XSetForeground(c->display, c->gc, c->colors[KU_INK].pixel);
+    if (k->shift == LOWER) {
+        XSetLineAttributes(c->display, c->gc, 2, LineSolid, CapRound, JoinRound);
+        XDrawLines(c->display, c->drawable, c->gc, points, G_N_ELEMENTS(points), CoordModeOrigin);
+        XSetLineAttributes(c->display, c->gc, 0, LineSolid, CapButt, JoinMiter);
+    } else {
+        int raise = k->shift == CAPS ? 3 : 0;
+        for (size_t i = 0; i < G_N_ELEMENTS(points); i++) points[i].y -= raise;
+        XFillPolygon(c->display, c->drawable, c->gc, points, G_N_ELEMENTS(points), Complex, CoordModeOrigin);
+        if (raise) XFillRectangle(c->display, c->drawable, c->gc, x-s, y+d+1, 2*s+1, 2);
+    }
+}
+
+static void paint_key(Keyboard *k, const Key *key) {
+    KuRect r = key->rect;
+    bool pressed = k->pressed.action && r.x == k->pressed.rect.x && r.y == k->pressed.rect.y;
+    int radius = key->action == SYMBOLS || key->action == ENTER ? r.h/2 : MIN(10, r.w/5);
+    ku_surface(&k->canvas, r, radius, KU_CONTROL, KU_INK, pressed ? 2 : 0);
+    if (key->action == SHIFT) {
+        shift_icon(k, r);
+        return;
+    }
+    if (key->alternatives[0]) {
+        char hint[32];
+        const char *label = symbol_label(key->alternatives[0], hint);
+        int w = ku_text_width(&k->canvas, KU_META, label) + 2;
+        text_label(k, (KuRect){r.x+r.w-w-3,r.y+1,w,18}, KU_META, label, true);
+        r.y += 4;
+        r.h -= 4;
+    }
+    text_label(k, r, key->action == SPACE || key->action == SYMBOLS ? KU_SECONDARY : KU_BODY,
+               key->label, true);
+}
+
+static Key *key(Keyboard *k, int row, int rows, int start, int units, int total,
+                int action, KeySym sym, const char *label) {
+    int width = k->bounds.w - 12, height = k->bounds.h - 8;
+    int y = 4 + row * height / rows;
+    int x = 6 + start * width / total;
+    Key *result = &k->keys[k->count++];
+    *result = (Key){.rect = {x,y,6 + (start+units)*width/total-x-5,
+        4 + (row+1)*height/rows-y-6}, .action = action, .sym = sym};
+    g_strlcpy(result->label, label, sizeof result->label);
+    return result;
+}
+
+static Key *symbol_key(Keyboard *k, int row, int rows, int start, int units, int total, KeySym sym) {
+    char label[32];
+    return key(k, row, rows, start, units, total, SEND, sym, symbol_label(sym, label));
+}
+
+static void letters(Keyboard *k, int row, int rows, bool russian) {
+    static const char *const physical[][13] = {
         {"AD01","AD02","AD03","AD04","AD05","AD06","AD07","AD08","AD09","AD10","AD11","AD12","BKSL"},
         {"AC01","AC02","AC03","AC04","AC05","AC06","AC07","AC08","AC09","AC10","AC11"},
         {"LSGT","AB01","AB02","AB03","AB04","AB05","AB06","AB07","AB08","AB09","AB10"}
     };
-    XkbGetState(k->display, XkbUseCoreKbd, &k->state);
+    static const gunichar ru[][11] = {
+        {'й','ц','у','к','е','н','г','ш','щ','з','х'},
+        {'ф','ы','в','а','п','р','о','л','д','ж','э'},
+        {'я','ч','с','м','и','т','ь','б','ю'}
+    };
+    static const gunichar hints[][11] = {
+        {'%','\\','|','=','[',']','<','>','{','}','°'},
+        {'@','#','₽','_','&','-','+','(',')','/','~'},
+        {'*','"','\'',':',';','!','?','\\','%'}
+    };
+    for (int line = 0; line < 3; line++) {
+        int columns = russian ? (line == 2 ? 9 : 11) : (line == 0 ? 13 : 11);
+        int total = 4 * columns + (line == 2 ? 10 : 0);
+        if (line == 2) key(k, row+line, rows, 0, 5, total, SHIFT, NoSymbol, "");
+        for (int i = 0; i < columns; i++) {
+            int start = 4*i + (line == 2 ? 5 : 0);
+            unsigned mods = k->state.mods & (ShiftMask | LockMask | k->level3_mask);
+            KeyCode code = russian ? 0 : physical_key(k, physical[line][i]);
+            KeySym lower = lookup(k, code, mods);
+            bool caps_letter = g_unichar_isalpha(xkb_keysym_to_utf32((xkb_keysym_t)lower));
+            if (k->shift == UPPER_ONCE || (k->shift == CAPS && caps_letter)) mods |= ShiftMask;
+            gunichar cp = ru[line][MIN(i, 10)];
+            bool upper = (k->shift != LOWER || (mods & ShiftMask)) != ((mods & LockMask) != 0);
+            KeySym sym = russian ? unicode(upper ? g_unichar_toupper(cp) : cp) : lookup(k, code, mods);
+            Key *letter = symbol_key(k, row+line, rows, start, 4, total, sym);
+            if (russian) {
+                add_character(letter, unicode(hints[line][i]));
+                if (cp == 'е') add_character(letter, unicode(upper ? 'Ё' : 'ё'));
+                if (cp == 'х') add_character(letter, unicode(upper ? 'Ъ' : 'ъ'));
+            } else {
+                if (k->level3_mask) {
+                    add_character(letter, lookup(k, code, mods | k->level3_mask));
+                    add_character(letter, lookup(k, code, mods | ShiftMask | k->level3_mask));
+                }
+                add_character(letter, lookup(k, code, mods ^ ShiftMask));
+            }
+        }
+        if (line == 2) key(k, row+line, rows, total-5, 5, total, DELETE, XK_BackSpace, "⌫");
+    }
+}
+
+static void number_row(Keyboard *k, int rows, bool russian) {
+    static const char *const physical[] = {"AE01","AE02","AE03","AE04","AE05",
+        "AE06","AE07","AE08","AE09","AE10"};
+    bool shifted = k->shift == UPPER_ONCE && !k->symbols;
+    const char *labels = shifted ? "!@#$%^&*()" : "1234567890";
+    const char *other = shifted ? "1234567890" : "!@#$%^&*()";
+    for (int i = 0; i < 10; i++) {
+        Key *number = symbol_key(k, 0, rows, i, 1, 10, unicode((unsigned char)labels[i]));
+        if (!russian) {
+            KeyCode code = physical_key(k, physical[i]);
+            add_character(number, lookup(k, code, 0));
+            add_character(number, lookup(k, code, ShiftMask));
+            if (k->level3_mask) add_character(number, lookup(k, code, k->level3_mask));
+        }
+        add_character(number, unicode((unsigned char)other[i]));
+    }
+    if (!russian) {
+        static const char *const extra[] = {"TLDE","AE11","AE12"};
+        for (int i = 0; i < 3; i++) {
+            Key *key = &k->keys[i * 4];
+            KeyCode code = physical_key(k, extra[i]);
+            add_character(key, lookup(k, code, 0));
+            add_character(key, lookup(k, code, ShiftMask));
+        }
+    }
+}
+
+static void build_keys(Keyboard *k) {
+    char language[64];
+    group_name(k, k->state.group, language);
+    bool russian = !strcmp(language, "Русский");
     k->count = 0;
+    int row = 0, rows = 4 + (has_number_row(k) || k->symbols);
+    if (has_number_row(k) || k->symbols) {
+        number_row(k, rows, russian);
+        row++;
+    }
+    if (!k->symbols) letters(k, row, rows, russian);
+    else {
+        static const char *const symbols[] = {"@#$%&-+()/", "*\"':;!?_=", "\\|~<>[]{}"};
+        for (int line = 0; line < 3; line++) {
+            int length = (int)strlen(symbols[line]);
+            int total = line == 2 ? length+1 : length;
+            for (int i = 0; i < length; i++)
+                symbol_key(k, row+line, rows, i, 1, total, unicode((unsigned char)symbols[line][i]));
+            if (line == 2) key(k, row+line, rows, length, 1, total, DELETE, XK_BackSpace, "⌫");
+        }
+    }
+    int last = rows - 1, total = 100;
+    key(k, last, rows, 0, 14, total, SYMBOLS, NoSymbol, k->symbols ? "ABC" : "?123");
+    Key *comma = symbol_key(k, last, rows, 14, 9, total, XK_comma);
+    add_character(comma, unicode('☺'));
+    add_character(comma, unicode(':'));
+    add_character(comma, unicode(';'));
+    key(k, last, rows, 23, 54, total, SPACE, XK_space, language);
+
+    Key *period = symbol_key(k, last, rows, 77, 9, total, XK_period);
+    add_character(period, unicode('!'));
+    add_character(period, unicode('?'));
+    key(k, last, rows, 86, 14, total, ENTER, XK_Return, "↵");
+}
+
+static void draw(Keyboard *k) {
+    if (!k->visible) return;
+    if (k->buffer_width != k->bounds.w || k->buffer_height != k->bounds.h) {
+        Pixmap next = XCreatePixmap(k->display, k->window, k->bounds.w, k->bounds.h,
+                                    DefaultDepth(k->display, DefaultScreen(k->display)));
+        ku_target(&k->canvas, next);
+        if (k->buffer) XFreePixmap(k->display, k->buffer);
+        k->buffer = next;
+        k->buffer_width = k->bounds.w;
+        k->buffer_height = k->bounds.h;
+    }
+    XkbGetState(k->display, XkbUseCoreKbd, &k->state);
+    build_keys(k);
     ku_surface(&k->canvas, (KuRect){0,0,k->bounds.w,k->bounds.h}, 0, KU_SURFACE, KU_SURFACE, 0);
-    for (int row = !k->numbers; row < 4; row++) {
-        int offset = row == 3 && !physical_key(k, "LSGT") ? 1 : 0;
-        int cols = (row < 2 ? 13 : 11) - offset;
-        for (int col = 0; col < cols; col++) {
-            KeyCode code = physical_key(k, rows[row][col + offset]);
-            char label[32];
-            key(k, row - !k->numbers, col, 1, cols, SEND, code, key_label(k, code, label), false);
+    for (size_t i = 0; i < k->count; i++)
+        if (*k->keys[i].label || k->keys[i].action == SHIFT) paint_key(k, &k->keys[i]);
+    if (k->popup) {
+        ku_surface(&k->canvas, k->popup_bounds, 9, KU_PAPER, KU_INK, 2);
+        for (size_t i = 0; i < k->choice_count; i++) {
+            const Key *choice = &k->choices[i];
+            if (k->pressed.action == choice->action && k->pressed.rect.x == choice->rect.x &&
+                k->pressed.rect.y == choice->rect.y)
+                ku_surface(&k->canvas, choice->rect, 7, KU_PAPER, KU_INK, 2);
+            if (k->popup == LANGUAGES)
+                ku_radio(&k->canvas, choice->rect, choice->label, i == k->state.group ? KU_SELECTED : 0);
+            else text_label(k, choice->rect, KU_BODY, choice->label, true);
         }
     }
-    int last = k->numbers ? 4 : 3;
-    char group[24];
-    snprintf(group, sizeof group, "%u/%d", (unsigned)k->state.group + 1, group_count(k));
-    Atom type;
-    int format;
-    unsigned long count, remaining;
-    unsigned char *rules = NULL;
-    if (XGetWindowProperty(k->display, k->root, atom(k, "_XKB_RULES_NAMES"), 0, 256,
-                           False, XA_STRING, &type, &format, &count, &remaining, &rules) == Success &&
-        type == XA_STRING && format == 8 && rules) {
-        const char *name = (const char *)rules;
-        const char *end = name + count;
-        for (int i = 0; i < 2 && name < end; i++) name += strlen(name) + 1;
-        for (unsigned i = 0; i < k->state.group && name < end; i++) {
-            const char *next = strchr(name, ',');
-            name = next ? next + 1 : end;
-        }
-        if (name < end && *name) snprintf(group, sizeof group, "%.*s", (int)MIN(strcspn(name, ","), 10u), name);
-    }
-    if (rules) XFree(rules);
-    key(k, last, 0, 2, 16, GROUP, 0, group, false);
-    key(k, last, 2, 2, 16, NUMBERS, 0, "123", k->numbers);
-    key(k, last, 4, 2, 16, SHIFT, 0, "⇧", k->shift);
-    key(k, last, 6, 2, 16, LEVEL3, 0, "AltGr", k->level3);
-    key(k, last, 8, 3, 16, SEND, XKeysymToKeycode(k->display, XK_space), "␣", false);
-    key(k, last, 11, 2, 16, SEND, XKeysymToKeycode(k->display, XK_BackSpace), "⌫", false);
-    key(k, last, 13, 2, 16, SEND, XKeysymToKeycode(k->display, XK_Return), "↵", false);
-    key(k, last, 15, 1, 16, HIDE, 0, "⌄", false);
+    XCopyArea(k->display, k->buffer, k->window, k->canvas.gc, 0, 0,
+              k->bounds.w, k->bounds.h, 0, 0);
     XFlush(k->display);
 }
+
+static void clear_press(Keyboard *k);
 
 static void cancel_hide(Keyboard *k) {
     if (k->hide_timer) g_source_remove(k->hide_timer);
@@ -288,12 +493,15 @@ static void visibility(Keyboard *k, bool show) {
             XSendEvent(k->display, k->owner, False, NoEventMask, &e);
         }
         k->owner = None;
-        k->shift = k->level3 = k->numbers = false;
-        ku_cancel(&k->touch);
+        k->shift = LOWER;
+        k->preview = k->symbols = k->held = false;
+        k->popup = NO_POPUP;
+        clear_press(k);
     }
     if (k->visible != show) {
         k->visible = show;
         if (show) {
+            preferences(k);
             place(k);
             XMapRaised(k->display, k->window);
             draw(k);
@@ -320,7 +528,7 @@ static void focus_changed(AtspiEvent *event, void *data) {
         g_boxed_free(ATSPI_TYPE_EVENT, event);
         return;
     }
-    if (event->detail1) {
+    if (event->detail1 && !k->preview) {
         AtspiStateSet *states = atspi_accessible_get_state_set(event->source);
         bool editable = states && atspi_state_set_contains(states, ATSPI_STATE_EDITABLE);
         if (states) g_object_unref(states);
@@ -371,28 +579,169 @@ static void pointer_released(Keyboard *k) {
     schedule_hide(k);
 }
 
-static void activate(Keyboard *k, Key selected) {
-    if (selected.action == HIDE) {
-        visibility(k, false);
+static bool same_symbol(KeySym a, KeySym b) {
+    if (a == b) return true;
+    uint32_t cp = xkb_keysym_to_utf32((xkb_keysym_t)b);
+    return cp && cp == xkb_keysym_to_utf32((xkb_keysym_t)a);
+}
+
+static KeyCode spare_key(Keyboard *k, KeySym sym) {
+    int min, max, width;
+    XDisplayKeycodes(k->display, &min, &max);
+    KeySym *map = XGetKeyboardMapping(k->display, min, max-min+1, &width);
+    if (!map) return 0;
+    KeyCode spare = 0;
+    for (int i = max; i >= min; i--) {
+        bool used = false;
+        for (int j = 0; j < width; j++) used |= map[(i-min)*width+j] != NoSymbol;
+        if (!used) {
+            spare = (KeyCode)i;
+            break;
+        }
+    }
+    XFree(map);
+    if (spare) {
+        /* Send the map change before the key events. Keep the binding so queued
+           key events can still be decoded by clients that have not woken yet. */
+        XChangeKeyboardMapping(k->display, spare, 1, &sym, 1);
+        XSync(k->display, False);
+    }
+    return spare;
+}
+
+static void type_symbol(Keyboard *k, KeySym sym) {
+    if (!sym || k->preview) return;
+    XkbGetState(k->display, XkbUseCoreKbd, &k->state);
+    unsigned mods = k->state.mods & (ShiftMask | LockMask | k->level3_mask);
+    unsigned levels[] = {0, ShiftMask, k->level3_mask, ShiftMask | k->level3_mask};
+    KeyCode code = 0;
+    unsigned add = 0;
+    int min, max;
+    XDisplayKeycodes(k->display, &min, &max);
+    for (size_t i = 0; i < G_N_ELEMENTS(levels) && !code; i++) {
+        if ((i == 1 && !k->shift_code) || (i >= 2 && !k->level3_mask)) continue;
+        for (int j = min; j <= max; j++) {
+            if (same_symbol(lookup(k, (KeyCode)j, mods | levels[i]), sym)) {
+                code = (KeyCode)j;
+                add = levels[i] & ~mods;
+                break;
+            }
+        }
+    }
+    if (!code) code = spare_key(k, sym);
+    if (!code) return;
+    if (add & ShiftMask) XTestFakeKeyEvent(k->display, k->shift_code, True, CurrentTime);
+    if (add & k->level3_mask) XTestFakeKeyEvent(k->display, k->level3_code, True, CurrentTime);
+    XTestFakeKeyEvent(k->display, code, True, CurrentTime);
+    XTestFakeKeyEvent(k->display, code, False, CurrentTime);
+    if (add & k->level3_mask) XTestFakeKeyEvent(k->display, k->level3_code, False, CurrentTime);
+    if (add & ShiftMask) XTestFakeKeyEvent(k->display, k->shift_code, False, CurrentTime);
+}
+
+static void select_group(Keyboard *k, unsigned group) {
+    if (!k->preview) XkbLockGroup(k->display, XkbUseCoreKbd, group);
+    k->shift = LOWER;
+    k->last_shift = 0;
+    k->symbols = false;
+}
+
+static void activate(Keyboard *k, Key key) {
+    if (key.action == SHIFT) {
+        gint64 now = g_get_monotonic_time();
+        if (k->shift == LOWER) {
+            k->shift = UPPER_ONCE;
+            k->last_shift = now;
+        } else if (k->shift == UPPER_ONCE && now - k->last_shift <= k->double_ms * 1000) {
+            k->shift = CAPS;
+        } else k->shift = LOWER;
+    } else if (key.action == SYMBOLS) {
+        k->symbols = !k->symbols;
+        if (k->shift == UPPER_ONCE) k->shift = LOWER;
+    } else if (key.action != GROUP) {
+        type_symbol(k, key.sym);
+        if (k->shift == UPPER_ONCE && key.action != DELETE) k->shift = LOWER;
+    }
+}
+
+static gboolean hold(gpointer data) {
+    Keyboard *k = data;
+    k->hold_timer = 0;
+    Key *key = &k->pressed;
+    if (!key->action) return G_SOURCE_REMOVE;
+    if (key->action == SPACE) {
+        int groups = group_count(k);
+        if (groups == 2) {
+            select_group(k, (k->state.group+1) % groups);
+            k->held = true;
+        } else if (groups > 2) {
+            k->held = true;
+            k->popup = LANGUAGES;
+            int width = MIN(370, k->bounds.w-16);
+            int height = MIN(54, (k->bounds.h-18)/groups);
+            k->popup_bounds = (KuRect){(k->bounds.w-width)/2, 4, width, height*groups+12};
+            for (int i = 0; i < groups; i++) {
+                Key *choice = &k->choices[i];
+                *choice = (Key){.rect = {k->popup_bounds.x+7,10+i*height,width-14,height},
+                    .action = GROUP, .sym = (KeySym)i};
+                group_name(k, i, choice->label);
+            }
+            k->choice_count = groups;
+        }
+    } else if (key->alternatives[0]) {
+        k->held = true;
+        k->popup = CHARACTERS;
+        k->choice_count = 0;
+        while (k->choice_count < G_N_ELEMENTS(key->alternatives) &&
+               key->alternatives[k->choice_count]) k->choice_count++;
+        int width = 50, height = 43;
+        int total = (int)k->choice_count * width;
+        int x = CLAMP(key->rect.x+(key->rect.w-total)/2, 4, k->bounds.w-total-4);
+        int y = MAX(4,key->rect.y-height-3);
+        k->popup_bounds = (KuRect){x,y,total,height};
+        for (size_t i = 0; i < k->choice_count; i++) {
+            Key *choice = &k->choices[i];
+            *choice = (Key){.rect = {x+(int)i*width,y,width,height},
+                .action = ALTERNATE, .sym = key->alternatives[i]};
+            char label[32];
+            g_strlcpy(choice->label, symbol_label(choice->sym, label), sizeof choice->label);
+        }
+    }
+    draw(k);
+    return G_SOURCE_REMOVE;
+}
+
+static Key *key_at(Key *keys, size_t count, int x, int y) {
+    for (size_t i = 0; i < count; i++)
+        if (ku_contains(keys[i].rect, x, y)) return &keys[i];
+    return NULL;
+}
+
+static void clear_press(Keyboard *k) {
+    if (k->hold_timer) g_source_remove(k->hold_timer);
+    k->hold_timer = 0;
+    k->pressed.action = 0;
+}
+
+static void release(Keyboard *k, int x, int y) {
+    Key pressed = k->pressed;
+    clear_press(k);
+    bool inside = pressed.action && ku_contains(pressed.rect, x, y);
+    if (k->popup == LANGUAGES && k->held) {
+        k->held = false;
+        draw(k);
         return;
     }
-    if (selected.action == GROUP)
-        XkbLockGroup(k->display, XkbUseCoreKbd, (k->state.group + 1u) % (unsigned)group_count(k));
-    else if (selected.action == SHIFT && k->shift_code) k->shift = !k->shift;
-    else if (selected.action == LEVEL3 && k->level3_mask) k->level3 = !k->level3;
-    else if (selected.action == NUMBERS) k->numbers = !k->numbers;
-    else if (selected.action == SEND) {
-        XkbGetState(k->display, XkbUseCoreKbd, &k->state);
-        bool shift = k->shift && !(k->state.mods & ShiftMask);
-        bool level3 = k->level3 && !(k->state.mods & k->level3_mask);
-        if (shift) XTestFakeKeyEvent(k->display, k->shift_code, True, CurrentTime);
-        if (level3) XTestFakeKeyEvent(k->display, k->level3_code, True, CurrentTime);
-        XTestFakeKeyEvent(k->display, selected.code, True, CurrentTime);
-        XTestFakeKeyEvent(k->display, selected.code, False, CurrentTime);
-        if (level3) XTestFakeKeyEvent(k->display, k->level3_code, False, CurrentTime);
-        if (shift) XTestFakeKeyEvent(k->display, k->shift_code, False, CurrentTime);
-        k->shift = k->level3 = false;
-    }
+    if (k->popup) {
+        Key *choice = key_at(k->choices, k->choice_count, x, y);
+        if (k->popup == CHARACTERS && !choice && inside && k->choice_count == 1)
+            choice = &k->choices[0];
+        if (choice) {
+            k->popup = NO_POPUP;
+            if (choice->action == GROUP) select_group(k, (unsigned)choice->sym);
+            else activate(k, *choice);
+        } else if (!inside) k->popup = NO_POPUP;
+    } else if (!k->held && inside) activate(k, pressed);
+    k->held = false;
     draw(k);
 }
 
@@ -405,7 +754,7 @@ static void process(Keyboard *k, XEvent *e) {
         Window focus;
         int revert;
         XGetInputFocus(k->display, &focus, &revert);
-        if (!k->field || focus != k->focus_window) schedule_hide(k);
+        if (!k->preview && (!k->field || focus != k->focus_window)) schedule_hide(k);
     } else if (e->type == MappingNotify) {
         XRefreshKeyboardMapping(&e->xmapping);
         reload_map(k);
@@ -426,21 +775,46 @@ static void process(Keyboard *k, XEvent *e) {
         Window owner = (Window)e->xclient.data.l[1];
         if (request == 1) {
             visibility(k, !k->visible);
-        } else if (request == 2 && owner) {
+        } else if ((request == 2 || request == 4) && owner) {
             g_clear_object(&k->field);
             k->owner = owner;
-            visibility(k, true);
-        } else if (request == 3 && owner && owner == k->owner) schedule_hide(k);
-    } else if ((e->type == ButtonPress || e->type == ButtonRelease) &&
-               e->xbutton.window == k->window && e->xbutton.button == Button1) {
-        KuEvent click = {e->type == ButtonPress ? KU_PRESS : KU_RELEASE,
-                         e->xbutton.x, e->xbutton.y};
-        for (size_t i = 0; i < k->count; i++)
-            if (ku_action(&k->touch, (uint32_t)i + 1, k->keys[i].rect, true, click)) {
-                activate(k, k->keys[i]);
-                break;
+            k->preview = request == 4;
+            if (k->preview) {
+                k->preview_height = CLAMP(e->xclient.data.l[2],22,42);
+                k->preview_numbers = e->xclient.data.l[3] != 0;
+                k->shift = LOWER;
+                k->popup = NO_POPUP;
+                k->symbols = k->held = false;
+                clear_press(k);
             }
-        if (e->type == ButtonRelease) ku_cancel(&k->touch);
+            visibility(k, true);
+            place(k);
+            draw(k);
+        } else if (request == 3 && owner && owner == k->owner) schedule_hide(k);
+        else if (request == 5) {
+            preferences(k);
+            if (k->visible) {
+                place(k);
+                draw(k);
+            }
+        }
+    } else if (e->type == ButtonPress && e->xbutton.window == k->window && e->xbutton.button == Button1) {
+        clear_press(k);
+        k->held = false;
+        Key *key = k->popup ? key_at(k->choices, k->choice_count, e->xbutton.x, e->xbutton.y) :
+            key_at(k->keys, k->count, e->xbutton.x, e->xbutton.y);
+        if (key && (key->sym || key->action != SEND)) {
+            k->pressed = *key;
+            if (key->alternatives[0] || key->action == SPACE)
+                k->hold_timer = g_timeout_add(k->hold_ms, hold, k);
+        }
+        draw(k);
+    } else if (e->type == MotionNotify && e->xmotion.window == k->window && k->pressed.action &&
+               !k->held && !ku_contains(k->pressed.rect,e->xmotion.x,e->xmotion.y)) {
+        clear_press(k);
+        draw(k);
+    } else if (e->type == ButtonRelease && e->xbutton.window == k->window && e->xbutton.button == Button1) {
+        release(k, e->xbutton.x, e->xbutton.y);
     }
 }
 
@@ -492,17 +866,33 @@ int main(int argc, char **argv) {
     k.command = atom(&k, "_KAARNE_KEYBOARD");
     k.active = atom(&k, "_NET_ACTIVE_WINDOW");
     if (argc != 1) {
-        if (argc != 3 || (strcmp(argv[1], "--show-for") && strcmp(argv[1], "--hide-for"))) return EXIT_FAILURE;
-        char *end;
-        unsigned long owner = strtoul(argv[2], &end, 0);
-        if (!owner || *end || owner > UINT32_MAX) return EXIT_FAILURE;
+        long operation = 0, height = 0, numbers = 0;
+        if (argc == 3 && !strcmp(argv[1], "--show-for")) operation = 2;
+        else if (argc == 3 && !strcmp(argv[1], "--hide-for")) operation = 3;
+        else if (argc == 5 && !strcmp(argv[1], "--preview-for")) {
+            operation = 4;
+            char *end;
+            height = strtol(argv[3], &end, 10);
+            if (*end || height < 22 || height > 42) return EXIT_FAILURE;
+            if (strcmp(argv[4], "0") && strcmp(argv[4], "1")) return EXIT_FAILURE;
+            numbers = argv[4][0] == '1';
+        } else if (argc == 2 && !strcmp(argv[1], "--reload")) operation = 5;
+        else return EXIT_FAILURE;
+        unsigned long owner = 0;
+        if (operation != 5) {
+            char *end;
+            owner = strtoul(argv[2], &end, 0);
+            if (!owner || *end || owner > UINT32_MAX) return EXIT_FAILURE;
+        }
         XEvent request = {0};
         request.xclient.type = ClientMessage;
         request.xclient.window = k.root;
         request.xclient.message_type = k.command;
         request.xclient.format = 32;
-        request.xclient.data.l[0] = !strcmp(argv[1], "--show-for") ? 2 : 3;
+        request.xclient.data.l[0] = operation;
         request.xclient.data.l[1] = (long)owner;
+        request.xclient.data.l[2] = height;
+        request.xclient.data.l[3] = numbers;
         Status sent = XSendEvent(k.display, k.root, False, SubstructureNotifyMask, &request);
         XCloseDisplay(k.display);
         return sent ? EXIT_SUCCESS : EXIT_FAILURE;
@@ -516,7 +906,7 @@ int main(int argc, char **argv) {
     XWMHints hints = {.flags = InputHint, .input = False};
     XSetWMHints(k.display, k.window, &hints);
     XStoreName(k.display, k.window, "Kaarne Keyboard");
-    XSelectInput(k.display, k.window, ExposureMask | ButtonPressMask | ButtonReleaseMask);
+    XSelectInput(k.display, k.window, ExposureMask | ButtonPressMask | ButtonReleaseMask | Button1MotionMask);
     XSelectInput(k.display, k.root, StructureNotifyMask | SubstructureNotifyMask | PropertyChangeMask);
     if (XQueryExtension(k.display, "XInputExtension", &k.xi_opcode, &event, &error)) {
         major = 2;
@@ -531,6 +921,7 @@ int main(int argc, char **argv) {
     if (!ku_open(&k.canvas, k.display, k.window, DefaultVisual(k.display, screen),
                  DefaultColormap(k.display, screen))) return EXIT_FAILURE;
     reload_map(&k);
+    preferences(&k);
     atspi_set_timeout(200, 300);
     if (atspi_init() == 0) {
         AtspiEventListener *listener = atspi_event_listener_new(focus_changed, &k, NULL);

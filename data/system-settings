@@ -75,6 +75,98 @@ def save_dpi(value):
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
 
+KEYBOARD_DEFAULTS = (450, 320, 32, 1)
+KEYBOARD_HOLD = (200, 250, 300, 350, 400, 450, 500, 600, 750, 900, 1050, 1200)
+KEYBOARD_DOUBLE = (150, 200, 250, 300, 320, 350, 400, 500, 600, 700)
+
+
+def keyboard_path(name):
+    return dpi_path().with_name(name)
+
+
+def write_keyboard_setting(name, value):
+    import tempfile
+    path = keyboard_path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".keyboard-", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as out:
+            out.write(value)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def keyboard_preferences():
+    try:
+        hold, double, height, numbers = map(int, read(keyboard_path("keyboard.conf")).split())
+        return (min(1200, max(200, hold)), min(700, max(150, double)),
+                min(42, max(22, height)), int(bool(numbers)))
+    except ValueError:
+        return KEYBOARD_DEFAULTS
+
+
+def xkb_catalog():
+    from xml.etree import ElementTree
+    choices = {}
+    for name in ("evdev.xml", "evdev.extras.xml"):
+        path = Path("/usr/share/X11/xkb/rules") / name
+        if not path.is_file():
+            continue
+        for entry in ElementTree.parse(path).findall("./layoutList/layout"):
+            model = entry.findtext("configItem/name")
+            description = entry.findtext("configItem/description") or model
+            choices[(model, "")] = description
+            for variant in entry.findall("./variantList/variant/configItem"):
+                key = variant.findtext("name")
+                choices[(model, key)] = variant.findtext("description") or f"{description} ({key})"
+    return choices
+
+
+def xkb_current():
+    values = dict(line.split(":", 1) for line in run("setxkbmap", "-query").splitlines() if ":" in line)
+    layouts = values.get("layout", "us").strip().split(",")
+    variants = values.get("variant", "").strip().split(",")
+    return [(layout, variants[i] if i < len(variants) else "") for i, layout in enumerate(layouts)]
+
+
+def set_xkb(layouts):
+    run("setxkbmap", "-layout", ",".join(layout for layout, _ in layouts),
+        "-variant", ",".join(variant for _, variant in layouts))
+
+
+def restore_xkb():
+    saved = read(keyboard_path("xkb-layouts.json"))
+    if saved:
+        layouts = [tuple(pair) for pair in json.loads(saved)]
+        catalog = xkb_catalog()
+        if not 1 <= len(layouts) <= 4 or any(pair not in catalog for pair in layouts):
+            raise ValueError("Saved XKB layouts are unavailable")
+        set_xkb(layouts)
+
+
+def save_keyboard(hold, double, height, numbers, layouts):
+    if not (200 <= hold <= 1200 and 150 <= double <= 700 and 22 <= height <= 42):
+        raise ValueError("Invalid keyboard timings or height")
+    if layouts is not None:
+        if not 1 <= len(layouts) <= 4 or len(set(layouts)) != len(layouts):
+            raise ValueError("Select one to four different keyboard layouts")
+        current = xkb_current()
+        if layouts != current:
+            if any(pair not in xkb_catalog() for pair in layouts):
+                raise ValueError("Select available XKB layouts")
+            set_xkb(layouts)
+            try:
+                write_keyboard_setting("xkb-layouts.json", json.dumps(layouts) + "\n")
+            except OSError:
+                set_xkb(current)
+                raise
+    write_keyboard_setting("keyboard.conf", f"{hold} {double} {height} {int(numbers)}\n")
+    run("kaarne-keyboard", "--reload")
+
+
+
 BUTTON_ACTIONS=("none","Left","Right","Up","Down","Page_Up","Page_Down","Home","End","Escape","Return","BackSpace","Tab","space","Menu",*(f"F{i}" for i in range(1,12)),"keyboard","refresh","light-toggle","recent-apps","desktop-home","applications","touch-toggle")
 BUTTON_DEFAULTS=("Left","none","none","Right","none","none","keyboard","recent-apps","none","Menu","refresh","none")
 def save_buttons(hold,double,actions):
@@ -330,6 +422,84 @@ def main(bindings=False):
         dpi=tk.StringVar(value=read(dpi_path()) or "auto")
         ttk.Combobox(p,textvariable=dpi,values=DPI_VALUES,state="readonly").pack(fill="x")
         button(p,"Apply DPI",lambda:act(save_dpi,dpi.get())).pack(fill="x",pady=8)
+    if not bindings and shutil.which("kaarne-keyboard"):
+        p=page("Keyboard")
+        h,d,percent,number_row=keyboard_preferences()
+        hold=tk.IntVar(value=h)
+        double=tk.IntVar(value=d)
+        height=tk.IntVar(value=percent)
+        numbers=tk.BooleanVar(value=number_row)
+        label(p,"Hold time (ms)")
+        ttk.Combobox(p,textvariable=hold,values=KEYBOARD_HOLD,state="readonly").pack(fill="x")
+        label(p,"Shift double-tap time (ms)")
+        ttk.Combobox(p,textvariable=double,values=KEYBOARD_DOUBLE,state="readonly").pack(fill="x")
+        label(p,"Keyboard height (% of screen)")
+        ttk.Spinbox(p,textvariable=height,from_=22,to=42,state="readonly").pack(fill="x")
+        ttk.Checkbutton(p,text="Show number row",variable=numbers).pack(anchor="w",pady=6)
+        preview=tk.BooleanVar()
+        def hide_preview():
+            subprocess.Popen(["kaarne-keyboard","--hide-for",str(root.winfo_id())])
+            preview.set(False)
+            preview_button.configure(text="Preview")
+        def toggle_preview():
+            if preview.get():
+                hide_preview()
+            else:
+                run("kaarne-keyboard","--preview-for",str(root.winfo_id()),str(height.get()),
+                    str(int(numbers.get())))
+                preview.set(True)
+                preview_button.configure(text="Close preview")
+        preview_button=button(p,"Preview",lambda:validated(toggle_preview))
+        preview_button.pack(fill="x",pady=4)
+        def close_keyboard_preview(*_):
+            if preview.get() and section.get()!="Keyboard":
+                hide_preview()
+        section.trace_add("write",close_keyboard_preview)
+        def keyboard_on_destroy(event):
+            if event.widget is root and preview.get():
+                subprocess.Popen(["kaarne-keyboard","--hide-for",str(root_id)])
+        root_id=root.winfo_id()
+        root.bind("<Destroy>",keyboard_on_destroy,add="+")
+
+        layout_fields=[]
+        by_label={}
+        if shutil.which("setxkbmap"):
+            label(p,"Keyboard layouts (up to four, in switching order)")
+            def fill_layouts(result):
+                available,current=result
+                for pair in current:
+                    available.setdefault(pair, " / ".join(filter(None,pair)))
+                for pair,name in sorted(available.items(),key=lambda item:item[1].casefold()):
+                    ident=f"{pair[0]} / {pair[1]}" if pair[1] else pair[0]
+                    by_label[f"{name} [{ident}]"]=pair
+                values=("",*by_label)
+                reverse={pair:name for name,pair in by_label.items()}
+                for i,(variable,field) in enumerate(layout_fields):
+                    variable.set(reverse[current[i]] if i<len(current) else "")
+                    field.configure(values=values,state="normal")
+            for _ in range(4):
+                variable=tk.StringVar()
+                field=ttk.Combobox(p,textvariable=variable,state="disabled")
+                field.pack(fill="x",pady=2)
+                def filter_layouts(*_,variable=variable,field=field):
+                    term=variable.get().casefold()
+                    field.configure(values=("",*(name for name in by_label if term in name.casefold())))
+                field.bind("<KeyRelease>",filter_layouts)
+                field.configure(postcommand=lambda field=field:field.configure(values=("",*by_label)))
+                layout_fields.append((variable,field))
+            refreshers["Keyboard"]=lambda:work(lambda:(xkb_catalog(),xkb_current()),fill_layouts)
+        def apply_keyboard():
+            layouts=None
+            if by_label:
+                names=[v.get() for v,_ in layout_fields if v.get()]
+                if any(name not in by_label for name in names):
+                    raise ValueError("Select a layout from the system list")
+                layouts=[by_label[name] for name in names]
+            if preview.get():
+                hide_preview()
+            act(save_keyboard,hold.get(),double.get(),height.get(),numbers.get(),layouts)
+        button(p,"Apply",lambda:validated(apply_keyboard)).pack(fill="x",pady=8)
+
     if os.environ.get("KAARNE_PHYSICAL_BUTTONS")=="1":
         p=page("Buttons")
         raw=read(dpi_path().with_name("buttons.conf")).split()
@@ -395,6 +565,8 @@ if __name__=="__main__":
     if sys.argv[1:]==["--apply-dpi"]:
         value=read(dpi_path())
         if value: apply_dpi(value)
+    elif sys.argv[1:]==["--apply-xkb"]:
+        restore_xkb()
     elif sys.argv[1:]==["--bindings"]:
         main(True)
     elif len(sys.argv)==1:

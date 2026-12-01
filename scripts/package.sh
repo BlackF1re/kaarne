@@ -14,7 +14,7 @@ Package: kaarne
 Version: $version
 Architecture: $arch
 Maintainer: Kaarne Project <kaarne@users.noreply.github.com>
-Depends: libc6, libcrypt1, libx11-6, libxext6, libxtst6, libxi6, libxkbcommon0, libatspi2.0-0t64, at-spi2-core, xkb-data, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core, python3-tk
+Depends: libc6, libcrypt1, libx11-6, libxext6, libxtst6, libxi6, libxkbcommon0, libatspi2.0-0t64, at-spi2-core, xkb-data, x11-xkb-utils, libxft2, libfontconfig1, libglib2.0-0t64, libgdk-pixbuf-2.0-0, librsvg2-common, shared-mime-info, fonts-dejavu-core, python3-tk
 Recommends: openbox | matchbox-window-manager, libgdk-pixbuf2.0-bin, xsecurelock, python3-pil.imagetk, brightnessctl, rfkill
 Section: x11
 Priority: optional

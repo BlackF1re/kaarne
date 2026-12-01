@@ -1,4 +1,5 @@
 import gi
+import os
 import re
 import subprocess
 import sys
@@ -52,11 +53,14 @@ def wait_for(check, description):
 
 
 def test(daemon, wm_binary):
-    run("setxkbmap", "-layout", "us,ru")
+    run("setxkbmap", "-layout", "us,ru,de")
     with tempfile.TemporaryDirectory() as scratch:
         state = Path(scratch) / "state"
         wm = subprocess.Popen([wm_binary])
-        keyboard = subprocess.Popen([daemon])
+        config = Path(scratch) / "kaarne"
+        config.mkdir()
+        (config / "keyboard.conf").write_text("250 320 32 1\n")
+        keyboard = subprocess.Popen([daemon], env=dict(os.environ, XDG_CONFIG_HOME=scratch))
         app = None
         try:
             def window_id():
@@ -86,18 +90,71 @@ def test(daemon, wm_binary):
             bounds = [int(re.search(rf"{key}:\s+(-?\d+)", raw).group(1))
                       for key in ("Absolute upper-left X", "Absolute upper-left Y", "Width", "Height")]
             x, y, width, height = bounds
-            q = (x + 4 + (width - 8) // 26, y + 4 + (height - 8) // 8)
-            group = (x + 4 + (width - 8) // 16, y + 4 + 7 * (height - 8) // 8)
+
+            def position(row, fraction, rows=5):
+                return (x + 6 + int((width - 12) * fraction),
+                        y + 4 + (2*row+1) * (height-8) // (2*rows))
+
+            def hold(xy):
+                run("xdotool", "mousemove", *map(str, xy), "mousedown", "1",
+                    "sleep", "0.36", "mouseup", "1")
+
+            def expect(text, message):
+                wait_for(lambda: state.read_text().splitlines()[-1] == text, message)
+
+            q = position(1, .037)
+            space = position(4, .5)
             click(q)
-            wait_for(lambda: state.read_text().splitlines()[-1] == "q|", "touch did not type q")
+            expect("q|", "touch did not type q")
             field_click(1)
             for _ in range(8):
                 assert mapped(), "keyboard unmapped during a text-to-text transition"
                 time.sleep(0.04)
-            click(group)
+
+            hold(space)
+            click((x + width//2, y + 10 + 54 + 26))
             click(q)
-            wait_for(lambda: state.read_text().splitlines()[-1] == "q|\u0439",
-                     "touch did not use the second configured XKB layout")
+            expect("q|й", "radio selection did not switch to Russian")
+            hold(q)
+            expect("q|й%", "single alternate was not typed on release")
+            hold(position(1, 4.5/11))
+            click((x+6+4*(width-12)//11 + 55, y+47))
+            expect("q|й%ё", "secondary popup did not type ё")
+            hold(position(2, 2.5/11))
+            expect("q|й%ё₽", "alternate was not delivered to the GTK entry")
+
+            shift = position(3, .04)
+            run("xdotool", "mousemove", *map(str, shift), "click", "--repeat", "2",
+                "--delay", "80", "1")
+            click(q)
+            click(q)
+            expect("q|й%ё₽ЙЙ", "double-tap did not lock Shift across key presses")
+            click(shift)
+            click(q)
+            click(shift)
+            click(position(0, .05))
+            click(q)
+            click(space)
+            expect("q|й%ё₽ЙЙй!й ", "shift or short space did not return to lowercase")
+
+            run("setxkbmap", "-layout", "us")
+            run("setxkbmap", "-layout", "us,ru")
+            time.sleep(.2)
+            hold(space)
+            click(q)
+            expect("q|й%ё₽ЙЙй!й й", "two-layout hold did not switch layouts without typing a space")
+
+            app_window = re.search(r'(0x[0-9a-f]+) "Keyboard focus fixture"', run("xwininfo", "-root", "-tree")).group(1)
+            run(daemon, "--preview-for", app_window, "25", "0")
+            wait_for(lambda: re.search(r"Height:\s+256\b", run("xwininfo", "-id", kid)),
+                     "height preview did not use the draft height")
+            click((x + 32, y+height-256 + 30))
+            time.sleep(.12)
+            assert state.read_text().splitlines()[-1] == "q|й%ё₽ЙЙй!й й", "preview typed into the focused entry"
+            run(daemon, "--hide-for", app_window)
+            wait_for(lambda: not mapped(), "preview did not close")
+            field_click(0)
+            wait_for(mapped, "keyboard did not reopen after preview")
             field_click(2)
             wait_for(lambda: not mapped(), "outside click did not close keyboard")
         finally:
