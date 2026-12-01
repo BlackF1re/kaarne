@@ -1104,7 +1104,8 @@ static void appearance(Shell *s){
     target(s,(KuRect){96,y,s->w-192,64},FONT_SCALE,0);
     icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,FONT_SCALE,5);y+=72;
     row(s,(KuRect){24,y,s->w-48,80},_("Desktop layout"),_("Grid and labels"),GO,DESKTOP);
-    if(access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
+    const char *poweroff_image=getenv("KAARNE_POWEROFF_IMAGE");
+    if((!poweroff_image||strcmp(poweroff_image,"0"))&&access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
         row(s,(KuRect){24,y+88,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
 }
 static void status_label_settings(Shell *s){
@@ -1809,7 +1810,6 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         if(arg<0||arg>=s->app_count)break;
         unsigned long now=monotonic_ms();
         if(arg==last_app&&now-last_launch<1000)break;
-        if(s->job.kind==2)job_cancel(s);
         if(launch_app(s,arg)){last_app=arg;last_launch=now;}
         else snprintf(s->message,sizeof s->message,"%s",_("Application service is busy"));
         break;}
