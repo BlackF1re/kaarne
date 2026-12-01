@@ -701,3 +701,6 @@ msgstr "Физические кнопки и кнопка питания"
 
 msgid "Unable to open settings; see the session log"
 msgstr "Не удалось открыть настройки; см. журнал сессии"
+
+msgid "Quick settings: Super + F3"
+msgstr "Быстрые настройки: Super + F3"

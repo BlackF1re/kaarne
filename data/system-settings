@@ -178,6 +178,7 @@ def main(bindings=False):
         if busy and mutating:status.set("An operation is in progress. Close after it completes.")
         else:root.destroy()
     root.protocol("WM_DELETE_WINDOW",close)
+    root.bind("<Escape>",lambda _:close())
     ttk.Button(root,text="Close",command=close).pack(fill="x",padx=24,pady=8)
     def page(title):
         outer=ttk.Frame(page_host);pages[title]=outer

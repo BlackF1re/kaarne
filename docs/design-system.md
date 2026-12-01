@@ -67,3 +67,5 @@ Short work areas use compact columns on the fixed settings screens; the shortcut
 Layout export additionally audits real target geometry at 120% text scale in conservatively reduced work areas, including all settings pages, keyboard forms, hidden navigation and full hardware network settings. Targets must be inside the active work area and must not overlap.
 
 Physical power actions preempt disposable catalog/icon/connectivity jobs, with catalog reload preserved. Lock requests do not depend on the application helper. Queued touchscreen power operations re-check the foreign keyboard grab before cutting power. Right-click is reserved for application context actions, not destructive primary actions.
+
+Panel overview uses one independent checkbox and one configuration row for each of Status bar, Navigation panel and Application tabs. Horizontal panels own both corners; same-edge docks stack from the outside (status, navigation, tabs), and side docks use the remaining height. A hidden panel has no reservation. Status visibility is independent of its individual indicators. The keyboard shortcut Super+F3 remains available even when all panels are hidden.

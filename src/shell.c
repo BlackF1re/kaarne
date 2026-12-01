@@ -1152,13 +1152,15 @@ static void panel_settings(Shell *s){
     int toggles[]={273,CFG_PANEL,210};
     int enabled[]={s->status_visible,s->panel_visible,s->tabs_visible};
     for(int i=0;i<3;i++){
-        KuRect checkrect={24,y,72,64},detail={104,y,s->w-128,64};
+        KuRect checkrect={24,y,80,64},detail={112,y,s->w-136,64};
         /* One explicit checkbox and one separate row target. */
         ku_checkbox(&s->ui,checkrect,"",flags(s)|(enabled[i]?KU_SELECTED:0));
         target(s,checkrect,TOGGLE,toggles[i]);
         row(s,detail,names[i],enabled[i]?_("Enabled"):_("Disabled"),GO,views[i]);
         y+=72;
     }
+    if(!s->status_visible&&!s->panel_visible)
+        text(s,(KuRect){24,y,s->w-48,48},KU_SECONDARY,KU_MUTED,_("Quick settings: Super + F3"));
 }
 static void navigation_settings(Shell *s){
     int y=heading(s,_("Navigation panel"),1);

@@ -103,6 +103,7 @@ jobs:
           python3 tests/session.py
           python3 tests/ui.py
           python3 tests/tabs.py
+          xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" python3 tests/docks.py openbox
           python3 tests/touch_power.py
           python3 tests/lock.py
           python3 tests/idle_session.py
