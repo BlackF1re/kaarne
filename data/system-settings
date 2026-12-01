@@ -425,14 +425,14 @@ def main(bindings=False):
     if not bindings and shutil.which("kaarne-keyboard"):
         p=page("Keyboard")
         h,d,percent,number_row=keyboard_preferences()
-        hold=tk.IntVar(value=h)
-        double=tk.IntVar(value=d)
+        keyboard_hold=tk.IntVar(value=h)
+        keyboard_double=tk.IntVar(value=d)
         height=tk.IntVar(value=percent)
         numbers=tk.BooleanVar(value=number_row)
         label(p,"Hold time (ms)")
-        ttk.Combobox(p,textvariable=hold,values=KEYBOARD_HOLD,state="readonly").pack(fill="x")
+        ttk.Combobox(p,textvariable=keyboard_hold,values=KEYBOARD_HOLD,state="readonly").pack(fill="x")
         label(p,"Shift double-tap time (ms)")
-        ttk.Combobox(p,textvariable=double,values=KEYBOARD_DOUBLE,state="readonly").pack(fill="x")
+        ttk.Combobox(p,textvariable=keyboard_double,values=KEYBOARD_DOUBLE,state="readonly").pack(fill="x")
         label(p,"Keyboard height (% of screen)")
         ttk.Spinbox(p,textvariable=height,from_=22,to=42,state="readonly").pack(fill="x")
         ttk.Checkbutton(p,text="Show number row",variable=numbers).pack(anchor="w",pady=6)
@@ -498,7 +498,7 @@ def main(bindings=False):
                 layouts=[by_label[name] for name in names]
             if preview.get():
                 hide_preview()
-            act(save_keyboard,hold.get(),double.get(),height.get(),numbers.get(),layouts)
+            act(save_keyboard,keyboard_hold.get(),keyboard_double.get(),height.get(),numbers.get(),layouts)
         button(p,"Apply",lambda:validated(apply_keyboard)).pack(fill="x",pady=8)
 
     if os.environ.get("KAARNE_PHYSICAL_BUTTONS")=="1":

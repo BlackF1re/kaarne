@@ -101,6 +101,7 @@ jobs:
           kaarne --features | grep -Fxq idle-suspend-v1
           localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
           dbus-run-session -- xvfb-run -a -s "-screen 0 760x1024x16" python3 tests/keyboard.py /usr/bin/kaarne-keyboard
+          xvfb-run -a -s "-screen 0 758x1024x16" python3 tests/system_settings_ui.py
           python3 tests/session.py
           python3 tests/ui.py
           python3 tests/tabs.py
@@ -109,7 +110,6 @@ jobs:
           python3 tests/lock.py
           python3 tests/idle_session.py
           python3 tests/system_settings.py
-          xvfb-run -a -s "-screen 0 758x1024x16" python3 tests/system_settings_ui.py
           python3 tests/wifi_settings.py
       - uses: actions/upload-artifact@v4
         if: always() && matrix.arch == 'amd64'
