@@ -911,7 +911,7 @@ static void network_settings(Shell *s){
     }
     if(getenv("KAARNE_TETHER_COMMAND")){
         const char *state=s->tether_state==1?_("Enabled"):s->tether_state==0?_("Disabled"):s->tether_state==2?_("Applying…"):_("Unknown");
-        if(s->body_h-y<220&&s->w>=440){
+        if(s->body_h-y<232&&s->w>=440){
             int half=(s->w-56)/2;
             text(s,(KuRect){24,y,half,40},KU_BODY,KU_INK,_("USB tethering"));
             ku_text(&s->ui,(KuRect){32+half,y,half,40},KU_SECONDARY,KU_MUTED,state,true);y+=44;
@@ -2225,7 +2225,9 @@ static void event(Shell *s,XEvent *e){
     case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible){s->dirty=1;s->damage=(KuRect){0};}draw_panels(s,0,1);}break;
     case FocusIn:if(e->xfocus.window==s->win&&s->ic)XSetICFocus(s->ic);break;
     case FocusOut:if(e->xfocus.window==overlay&&s->quick&&!modal&&e->xfocus.mode==NotifyNormal&&e->xfocus.detail!=NotifyInferior){slider_cancel(s);s->quick=0;XUnmapWindow(s->d,overlay);ku_cancel(&s->input);s->input.focus=0;s->dirty=1;s->damage=(KuRect){0};}
-        if(slider.drag.active&&e->xfocus.window==slider.window&&e->xfocus.mode==NotifyNormal)slider_cancel(s);if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);ku_cancel(&s->input);break;
+        if(slider.drag.active&&e->xfocus.window==slider.window&&e->xfocus.mode==NotifyNormal)slider_cancel(s);
+        if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);
+        ku_cancel(&s->input);break;
     case ButtonPress:click(s,&e->xbutton,1);break;
     case ButtonRelease:click(s,&e->xbutton,0);break;
     case MotionNotify:slider_motion(s,&e->xmotion);break;
