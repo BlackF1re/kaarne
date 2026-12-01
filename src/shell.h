@@ -53,6 +53,7 @@ typedef struct {
     Window windows[256];Target targets[TARGET_LIMIT];int target_count;
     KuInput input;KuEdit edit;char query[256];char message[256];char config[4096];
     Job job;
+    pid_t launch_pid;
     pid_t settings_pid[2];bool settings_return;
 } Shell;
 int catalog_start(Shell *);

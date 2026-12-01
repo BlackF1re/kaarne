@@ -146,8 +146,16 @@ int save_shortcut(Shell *s,const char *id){
 }
 int launch_app(Shell *s,int i){
     if(i<0||i>=s->app_count)return 0;
-    char *args[]={KAARNE_HELPER,"launch",s->apps[i].id,NULL};
-    return start(s,3,args);
+    if(s->launch_pid>0)return 0;
+    pid_t pid=fork();
+    if(pid==0){
+        sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
+        execlp(KAARNE_HELPER,KAARNE_HELPER,"launch",s->apps[i].id,(char *)NULL);
+        _exit(127);
+    }
+    if(pid<0)return 0;
+    s->launch_pid=pid;
+    return 1;
 }
 static void icon_store(Shell *s,const char *id,const unsigned char *p){
     if(!id)return;
@@ -182,6 +190,13 @@ void job_reap(Shell *s){
     int status;pid_t pid;
     while((pid=waitpid(-1,&status,WNOHANG))>0){
         if(pid==s->job.pid){s->job.reaped=1;s->job.status=status;}
+        if(pid==s->launch_pid){
+            s->launch_pid=0;
+            if(!WIFEXITED(status)||WEXITSTATUS(status)!=0){
+                snprintf(s->message,sizeof s->message,"%s",_("Application launch failed"));
+                s->dirty=1;s->damage=(KuRect){0};
+            }
+        }
         for(int i=0;i<2;i++)if(pid==s->settings_pid[i]){
             s->settings_pid[i]=0;s->settings_return=true;
             if(!WIFEXITED(status)||WEXITSTATUS(status)!=0){snprintf(s->message,sizeof s->message,"%s",_("Unable to open settings; see the session log"));s->dirty=1;s->damage=(KuRect){0};}
@@ -243,7 +258,6 @@ void job_read(Shell *s){
         if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     }
     else if(j->kind==4&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
-    else if(j->kind==3&&!ok)snprintf(s->message,sizeof s->message,"%s",_("Application launch failed"));
     else if(!ok&&j->kind==1)snprintf(s->message,sizeof s->message,"%s",_("Application catalog unavailable"));
     else if(!ok&&j->kind==2){unsigned char empty[1+ICON_SIZE*ICON_SIZE]={0};for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],empty);}
     job_cancel(s);s->dirty=1;s->damage=(KuRect){0};

@@ -41,9 +41,11 @@ if command -v kaarne-system-settings >/dev/null 2>&1; then
     kaarne-system-settings --apply-dpi || echo 'Kaarne: could not restore application DPI' >&2
 fi
 supervise "$wm_command" & wm=$!
+unset KAARNE_MATCHBOX_KEYBOARD
 if [ -n "${KAARNE_KEYBOARD_DAEMON:-}" ]; then
     supervise "$KAARNE_KEYBOARD_DAEMON" & keyboard=$!
 elif command -v matchbox-keyboard >/dev/null 2>&1; then
+    export KAARNE_MATCHBOX_KEYBOARD=1
     supervise matchbox-keyboard --daemon & keyboard=$!
 fi
 kaarne-session-event startup || exit 1

@@ -1133,7 +1133,8 @@ static void appearance(Shell *s){
     target(s,(KuRect){96,y,s->w-192,64},FONT_SCALE,0);
     icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,FONT_SCALE,5);y+=72;
     row(s,(KuRect){24,y,s->w-48,80},_("Desktop layout"),_("Grid and labels"),GO,DESKTOP);
-    if(access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
+    const char *poweroff_image=getenv("KAARNE_POWEROFF_IMAGE");
+    if((!poweroff_image||strcmp(poweroff_image,"0"))&&access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
         row(s,(KuRect){24,y+88,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
 }
 static void status_label_settings(Shell *s){
@@ -1764,6 +1765,19 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
         if(arg)execlp(file,file,arg,(char *)NULL);else execlp(file,file,(char *)NULL);_exit(127);}
     if(p<0)snprintf(s->message,sizeof s->message,"%s",_("Unable to start command"));
 }
+enum { MATCHBOX_SHOW=1, MATCHBOX_HIDE, MATCHBOX_TOGGLE };
+static void matchbox_keyboard_request(Shell *s,long operation){
+    XEvent e={0};
+    e.xclient.type=ClientMessage;e.xclient.window=s->root;
+    e.xclient.message_type=keyboard_request;e.xclient.format=32;e.xclient.data.l[0]=operation;
+    XSendEvent(s->d,s->root,False,SubstructureNotifyMask,&e);XFlush(s->d);
+}
+static void toggle_keyboard(Shell *s){
+    const char *command=getenv("KAARNE_KEYBOARD_COMMAND");
+    if(command&&*command)spawn_command(s,command,NULL);
+    else if(getenv("KAARNE_MATCHBOX_KEYBOARD"))matchbox_keyboard_request(s,MATCHBOX_TOGGLE);
+    else spawn_command(s,"matchbox-keyboard",NULL);
+}
 static void spawn_settings(Shell *s,bool bindings){
     const char *file="/usr/bin/kaarne-system-settings";
     int index=bindings?1:0;
@@ -1836,7 +1850,6 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         if(arg<0||arg>=s->app_count)break;
         unsigned long now=monotonic_ms();
         if(arg==last_app&&now-last_launch<1000)break;
-        if(s->job.kind==2)job_cancel(s);
         if(launch_app(s,arg)){last_app=arg;last_launch=now;}
         else snprintf(s->message,sizeof s->message,"%s",_("Application service is busy"));
         break;}
@@ -1994,7 +2007,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         commit_slider(s,LIGHT,value);break;}
     case GENERIC_SYSTEM_SETTINGS:case KEY_BINDINGS:spawn_settings(s,a==KEY_BINDINGS);break;
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
-    case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
+    case KEYBOARD:toggle_keyboard(s);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
     case RESCAN:sample(s);draw_panels(s,1,0);sample_resources();s->need_catalog=1;break;
     case EXIT_SHELL:s->running=0;break;
@@ -2185,7 +2198,7 @@ static void physical_action(void *ctx,const char *a){
     /* A foreign keyboard grab (including a locker) must not be bypassed. */
     if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
     XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
-    if(!strcmp(a,"keyboard"))spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);
+    if(!strcmp(a,"keyboard"))toggle_keyboard(s);
     else if(!strcmp(a,"recent-apps"))go(s,WINDOWS);
     else if(!strcmp(a,"desktop-home"))go(s,HOME);
     else if(!strcmp(a,"applications")){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->category=0;view_pages[APPS]=0;go(s,APPS);}
@@ -2232,13 +2245,15 @@ static void physical_edge(Shell *s,const XClientMessageEvent *e){
     }
 }
 static void keyboard_focus_policy(Shell *s,Window w){
-    if(!physical_enabled||!getenv("KAARNE_KEYBOARD_COMMAND")||session_suspending)return;
-    XClassHint hint={0};if(w)XGetClassHint(s->d,w,&hint);
-    bool typing=hint.res_class&&(!strcasecmp(hint.res_class,"XTerm")||!strcasecmp(hint.res_class,"NEdit"));
+    if(!physical_enabled||!getenv("KAARNE_MATCHBOX_KEYBOARD")||session_suspending)return;
+    if(!w||w==s->top||w==s->bottom||w==tabs_dock||w==overlay)return;
+    XClassHint hint={0};XGetClassHint(s->d,w,&hint);
+    bool typing=hint.res_class&&(!strcasecmp(hint.res_class,"XTerm")||
+                                !strcasecmp(hint.res_class,"UXTerm")||
+                                !strcasecmp(hint.res_class,"NEdit"));
     if(hint.res_name)XFree(hint.res_name);
     if(hint.res_class)XFree(hint.res_class);
-    XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=s->root;e.xclient.message_type=keyboard_request;e.xclient.format=32;
-    e.xclient.data.l[0]=typing?1:2;XSendEvent(s->d,s->root,False,SubstructureNotifyMask,&e);XFlush(s->d);
+    matchbox_keyboard_request(s,typing?MATCHBOX_SHOW:MATCHBOX_HIDE);
 }
 static int setup(Shell *s){
     s->d=XOpenDisplay(NULL);if(!s->d)return 0;
