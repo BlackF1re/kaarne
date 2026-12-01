@@ -40,8 +40,8 @@ enum {
     APP_MENU, WIDGET, THEME, RESCAN, EXIT_SHELL,
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
-    PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_CHAR, KEY_LAYOUT, KEY_SHIFT,
-    KEY_BACK, KEY_SPACE, KEY_DONE, KEY_NUM, FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS
+    PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
+    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,modal,modal_previous_focus,sleep_cover,tabs_dock;
@@ -83,7 +83,7 @@ static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
 static char filtered_query[256];
 static int dropdown, menu_app=-1, editing, config_changed, snapshot_count;
-static int selected_page,current_folder,rename_kind,rename_target,keyboard,keyboard_ru,keyboard_shift,keyboard_num;
+static int selected_page,current_folder,rename_kind,rename_target,keyboard;
 static int widget_index;
 static char memory_text[64],storage_text[64];
 static int memory_percent=-1,disk_percent=-1;
@@ -573,43 +573,15 @@ static void home(Shell *s,int edit){
         button(s,(KuRect){32+half,py+72,s->w-56-half,64},_("Settings"),KU_QUIET,GO,SETTINGS);
     }
 }
-static const char *const english_keys[33]={
-    "q","w","e","r","t","y","u","i","o","p","-",
-    "a","s","d","f","g","h","j","k","l","'","/",
-    "z","x","c","v","b","n","m",",",".","?","!"};
-static const char *const russian_keys[33]={
-    "й","ц","у","к","е","н","г","ш","щ","з","х",
-    "ф","ы","в","а","п","р","о","л","д","ж","э",
-    "я","ч","с","м","и","т","ь","б","ю","ъ","ё"};
-static const char *const numeric_keys[33]={
-    "1","2","3","4","5","6","7","8","9","0","-",
-    "@","#","$","%","&","*","(",")","_","+","=",
-    "[","]","{","}","/","\\",":",";",",",".","?"};
-static void key_label(int i,char out[16]){
-    const char *p=keyboard_num?numeric_keys[i]:keyboard_ru?russian_keys[i]:english_keys[i];
-    snprintf(out,16,"%s",p);
-    if(keyboard_shift&&!keyboard_num){
-        mbstate_t state={0};wchar_t wc;
-        if(mbrtowc(&wc,p,strlen(p),&state)!=(size_t)-1){
-            memset(&state,0,sizeof state);size_t n=wcrtomb(out,towupper(wc),&state);if(n!=(size_t)-1&&n<16)out[n]=0;
-        }
-    }
+static void keyboard_message(Shell *s,long request){
+    XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=s->root;
+    e.xclient.message_type=keyboard_request;e.xclient.format=32;
+    e.xclient.data.l[0]=request;e.xclient.data.l[1]=s->win;
+    XSendEvent(s->d,s->root,False,SubstructureNotifyMask,&e);XFlush(s->d);
 }
-static int keyboard_top(Shell *s){return max(100,s->body_h-280);}
-static void draw_keyboard(Shell *s){
-    int y=keyboard_top(s),gap=4,margin=8,w=(s->w-2*margin-10*gap)/11;
-    ku_surface(&s->ui,(KuRect){0,y,s->w,s->body_h-y},0,KU_SURFACE,KU_SURFACE,0);
-    for(int i=0;i<33;i++){
-        char label[16];key_label(i,label);
-        button(s,(KuRect){margin+(i%11)*(w+gap),y+4+(i/11)*68,w,64},label,KU_SECONDARY_BUTTON,KEY_CHAR,i);
-    }
-    int unit=s->w>=500?72:max(44,(s->w-36)/7),done=s->w>=500?100:unit;
-    int widths[6]={unit,unit,unit,max(unit,s->w-36-4*unit-done),unit,done};
-    const char *labels[]={keyboard_ru?"RU":"EN",keyboard_num?"ABC":"123",_("Shift"),_("Space"),"⌫",_("Done")};
-    int actions[]={KEY_LAYOUT,KEY_NUM,KEY_SHIFT,KEY_SPACE,KEY_BACK,KEY_DONE};
-    int x=margin;for(int i=0;i<6;i++){
-        button(s,(KuRect){x,y+208,widths[i],64},labels[i],i==5?KU_PRIMARY:KU_SECONDARY_BUTTON,actions[i],0);x+=widths[i]+gap;
-    }
+static void edit_keyboard(Shell *s,int show){
+    if(show||keyboard)keyboard_message(s,show?2:3);
+    keyboard=show;s->dirty=1;
 }
 static void applications(Shell *s){
     int picking=s->view==FOLDER_PICK;
@@ -629,9 +601,9 @@ static void applications(Shell *s){
             target(s,r,i==2?GO:MODE,i==2?CATEGORIES:i);
         }y=240;
     }
-    int bottom=keyboard?keyboard_top(s):s->body_h;
+    int bottom=s->body_h;
     int available=bottom-y-76,list=s->list||keyboard||picking;
-    if(keyboard&&available<72){draw_keyboard(s);return;}
+    if(keyboard&&available<72)return;
     int columns=cols(s),per=list?max(1,available/80):columns*max(1,available/112);
     update_filter(s);int count=filtered_count;
     int pages=max(1,(count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
@@ -658,7 +630,6 @@ static void applications(Shell *s){
         if(*s->query&&bottom-y>=192)button(s,(KuRect){(s->w-240)/2,y+112,240,64},_("Clear search"),KU_SECONDARY_BUTTON,QUERY,-1);
     }
     pagination(s,bottom-68,s->app_page,pages);
-    if(keyboard)draw_keyboard(s);
 }
 static void windows(Shell *s){
     heading(s,_("Open windows"),0);read_windows(s);
@@ -1323,26 +1294,29 @@ static char *form_buffer(Shell *s,int field,size_t *size){
 static void select_field(Shell *s,int i){
     size_t n;char *p=form_buffer(s,i,&n);s->form_field=i;
     if(!ku_edit_init(&s->form_edit,p,n)){*p=0;ku_edit_init(&s->form_edit,p,n);}
-    keyboard=1;
+    edit_keyboard(s,1);
 }
 static void form_view(Shell *s){
     int rename=s->view==RENAME;
     int y=heading(s,rename?_("Name"):_("Shortcut properties"),1);
     if(!rename&&!s->form_ready){text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("Loading…"));return;}
     const char *labels[]={_("Name"),_("Command"),_("Working directory"),_("Icon name or path")};
-    int begin=keyboard?s->form_field:0,end=keyboard?begin+1:rename?1:4;
-    int columns=!keyboard&&!rename&&s->body_h<700&&s->w>=440?2:1;
+    int end=rename?1:4;
+    int columns=!rename&&s->body_h<700&&s->w>=440?2:1;
     int width=(s->w-48-(columns-1)*8)/columns,top=y;
-    for(int i=begin;i<end;i++){
+    int step=keyboard&&s->body_h<435?78:104;
+    int label_h=step==78?24:32,field_h=step==78?50:64;
+    for(int i=0;i<end;i++){
         size_t n;char *value=form_buffer(s,i,&n);(void)n;
-        int x=24+((i-begin)%columns)*(width+8);y=top+((i-begin)/columns)*104;
-        text(s,(KuRect){x,y,width,32},KU_SECONDARY,KU_MUTED,labels[i]);y+=32;
-        KuRect r={x,y,width,64};
-        ku_edit_field(&s->ui,r,value,keyboard?s->form_edit.cursor:strlen(value),flags(s)|(keyboard?KU_FOCUSED:0));
-        target(s,r,FORM_FIELD,i);y+=72;
+        int x=24+(i%columns)*(width+8);y=top+(i/columns)*step;
+        text(s,(KuRect){x,y,width,label_h},KU_SECONDARY,KU_MUTED,labels[i]);y+=label_h;
+        KuRect r={x,y,width,field_h};
+        bool focused=keyboard&&i==s->form_field;
+        ku_edit_field(&s->ui,r,value,focused?s->form_edit.cursor:strlen(value),flags(s)|(focused?KU_FOCUSED:0));
+        target(s,r,FORM_FIELD,i);y+=field_h+8;
     }
-    if(!rename&&!keyboard){check(s,(KuRect){24,top+((end-begin+columns-1)/columns)*104,s->w-48,64},_("Run in terminal"),s->form_terminal,FORM_TERMINAL,0);}
-    int bottom=keyboard?keyboard_top(s):s->body_h;
+    if(!rename&&!keyboard){check(s,(KuRect){24,top+((end+columns-1)/columns)*step,s->w-48,64},_("Run in terminal"),s->form_terminal,FORM_TERMINAL,0);}
+    int bottom=s->body_h;
     int half=(s->w-56)/2;
     /* The keyboard already has a Done key. Do not overlap the text field
        with a second footer in short landscape work areas. */
@@ -1350,7 +1324,6 @@ static void form_view(Shell *s){
         button(s,(KuRect){24,bottom-68,half,64},keyboard?_("Hide keyboard"):_("Cancel"),KU_SECONDARY_BUTTON,keyboard?KEY_DONE:FORM_CANCEL,0);
         button(s,(KuRect){32+half,bottom-68,s->w-56-half,64},_("Save"),KU_PRIMARY,FORM_SAVE,0);
     }
-    if(keyboard)draw_keyboard(s);
 }
 static const char *lock_command(void){
     const char *p=getenv("KAARNE_LOCK_COMMAND");
@@ -1748,7 +1721,7 @@ static void go(Shell *s,int view){
         view_pages[s->view]=s->app_page;view_focus[s->view]=s->input.focus;
         if(view<=WINDOWS)history_count=0;else if(history_count<16)history[history_count++]=s->view;
     }
-    keyboard=0;s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
+    edit_keyboard(s,0);s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
     if(view==HOME||view==STATUS){sample(s);draw_panels(s,1,0);sample_resources();}
     if(view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS){sample(s);draw_panels(s,1,0);}
     if(view==NETWORK_SETTINGS){s->tether_state=-1;tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}
@@ -1842,7 +1815,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         break;}
     case APP_MENU:if(arg>=0&&arg<s->app_count){menu_app=arg;snprintf(menu_id,sizeof menu_id,"%s",s->apps[arg].id);go(s,PROPERTIES);}break;
     case WINDOW:case CLOSE_WINDOW:{Window w=(Window)(uint32_t)arg;read_windows(s);for(int i=0;i<s->window_count;i++)if(s->windows[i]==w){if(a==WINDOW)activate(s,w);else close_window(s,w);break;}break;}
-    case QUERY:if(arg==-1){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->app_page=0;}else keyboard=1;if(s->ic)XSetICFocus(s->ic);break;
+    case QUERY:if(arg==-1){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->app_page=0;}else edit_keyboard(s,1);if(s->ic)XSetICFocus(s->ic);break;
     case MODE:s->list=arg;s->app_page=0;break;
     case CATEGORY:s->category=arg;view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);break;
     case QUICK_OPEN:show_quick(s);break;
@@ -1964,18 +1937,9 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             if(!*shortcut_id)snprintf(shortcut_id,sizeof shortcut_id,"kaarne-custom-%ld-%lu.desktop",(long)getpid(),monotonic_ms());
             if(s->job.kind==2)job_cancel(s);
             if(!save_shortcut(s,shortcut_id))snprintf(s->message,sizeof s->message,"%s",_("Application service is busy"));
-            else {keyboard=0;s->form_ready=0;}
+            else {edit_keyboard(s,0);s->form_ready=0;}
         }break;
-    case KEY_LAYOUT:keyboard_ru=!keyboard_ru;break;
-    case KEY_SHIFT:keyboard_shift=!keyboard_shift;break;
-    case KEY_NUM:keyboard_num=!keyboard_num;break;
-    case KEY_DONE:keyboard=0;break;
-    case KEY_CHAR:case KEY_SPACE:case KEY_BACK:{
-        KuEdit *edit=(s->view==APPS||s->view==FOLDER_PICK)?&s->edit:&s->form_edit;
-        if(a==KEY_BACK)ku_edit_backspace(edit);
-        else{char key[16]=" ";if(a==KEY_CHAR&&arg>=0&&arg<33)key_label(arg,key);ku_edit_insert(edit,key,strlen(key));}
-        if(s->view==APPS||s->view==FOLDER_PICK)s->app_page=0;
-        break;}
+    case KEY_DONE:edit_keyboard(s,0);break;
     case DELETE_PAGE:
         if(page_count(s)>1){pending_power=arg;s->confirm=3;}
         else snprintf(s->message,sizeof s->message,"%s",_("At least one page is required"));
@@ -1994,7 +1958,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         commit_slider(s,LIGHT,value);break;}
     case GENERIC_SYSTEM_SETTINGS:case KEY_BINDINGS:spawn_settings(s,a==KEY_BINDINGS);break;
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
-    case KEYBOARD:spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);break;
+    case KEYBOARD:keyboard_message(s,1);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
     case RESCAN:sample(s);draw_panels(s,1,0);sample_resources();s->need_catalog=1;break;
     case EXIT_SHELL:s->running=0;break;
@@ -2058,6 +2022,13 @@ static void click(Shell *s,XButtonEvent *e,int press){
     }
     Target *t=s->targets;int n=s->target_count,which=1;
     if(e->button!=Button1&&e->button!=Button3)return;
+    if(keyboard&&!press&&e->button==Button1){
+        bool text_field=false;
+        if(e->window==s->win&&!s->quick&&!modal)
+            for(int i=0;i<n;i++)if((t[i].action==QUERY||t[i].action==FORM_FIELD)&&
+                ku_contains(t[i].rect,e->x,e->y)){text_field=true;break;}
+        if(!text_field&&pressed_target.action!=KEY_DONE)edit_keyboard(s,0);
+    }
     if(modal){if(e->window!=modal)return;which=4;}
     else if(e->window==s->top){
         if(press){pressed_window=e->window;pressed_button=e->button;}
@@ -2133,7 +2104,7 @@ static void key(Shell *s,XKeyEvent *e){
     if(sym==XK_Escape){
         if(s->quick)show_quick(s);
         else if(s->confirm||*s->message)action(s,DISMISS,0,(KuRect){0},0);
-        else if(keyboard){keyboard=0;s->dirty=1;}
+        else if(keyboard){edit_keyboard(s,0);}
         else if(s->view!=HOME)action(s,BACK,0,(KuRect){0},0);
         return;
     }
@@ -2155,7 +2126,7 @@ static void key(Shell *s,XKeyEvent *e){
         else if(sym==XK_Right)ku_edit_move(edit,true);
         else if(sym==XK_Home)ku_edit_edge(edit,false);
         else if(sym==XK_End)ku_edit_edge(edit,true);
-        else if(sym==XK_Return){keyboard=0;s->dirty=1;return;}
+        else if(sym==XK_Return){edit_keyboard(s,0);return;}
         else if(n>0&&n<(int)sizeof buf&&!(e->state&ControlMask))changed=ku_edit_insert(edit,buf,(size_t)n);
         if(changed)s->app_page=0;
         s->dirty=1;return;
@@ -2185,7 +2156,7 @@ static void physical_action(void *ctx,const char *a){
     /* A foreign keyboard grab (including a locker) must not be bypassed. */
     if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
     XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
-    if(!strcmp(a,"keyboard"))spawn_command(s,getenv("KAARNE_KEYBOARD_COMMAND")?getenv("KAARNE_KEYBOARD_COMMAND"):"matchbox-keyboard",NULL);
+    if(!strcmp(a,"keyboard"))keyboard_message(s,1);
     else if(!strcmp(a,"recent-apps"))go(s,WINDOWS);
     else if(!strcmp(a,"desktop-home"))go(s,HOME);
     else if(!strcmp(a,"applications")){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->category=0;view_pages[APPS]=0;go(s,APPS);}
@@ -2231,15 +2202,6 @@ static void physical_edge(Shell *s,const XClientMessageEvent *e){
         ka_buttons_edge(&physical_keys,(int)k,(int)v,monotonic_ms(),physical_action,s);
     }
 }
-static void keyboard_focus_policy(Shell *s,Window w){
-    if(!physical_enabled||!getenv("KAARNE_KEYBOARD_COMMAND")||session_suspending)return;
-    XClassHint hint={0};if(w)XGetClassHint(s->d,w,&hint);
-    bool typing=hint.res_class&&(!strcasecmp(hint.res_class,"XTerm")||!strcasecmp(hint.res_class,"NEdit"));
-    if(hint.res_name)XFree(hint.res_name);
-    if(hint.res_class)XFree(hint.res_class);
-    XEvent e={0};e.xclient.type=ClientMessage;e.xclient.window=s->root;e.xclient.message_type=keyboard_request;e.xclient.format=32;
-    e.xclient.data.l[0]=typing?1:2;XSendEvent(s->d,s->root,False,SubstructureNotifyMask,&e);XFlush(s->d);
-}
 static int setup(Shell *s){
     s->d=XOpenDisplay(NULL);if(!s->d)return 0;
     XSetErrorHandler(xerror);
@@ -2247,7 +2209,7 @@ static int setup(Shell *s){
     lifecycle_atom=atom(s,"_KAARNE_SESSION_LIFECYCLE");
     physical_button=atom(s,"_LINUX_DESKTOP_BUTTON");
     display_request=atom(s,"_LINUX_EINK_REQUEST");
-    keyboard_request=atom(s,"_MB_IM_INVOKER_COMMAND");
+    keyboard_request=atom(s,"_KAARNE_KEYBOARD");
     physical_enabled=getenv("KAARNE_PHYSICAL_BUTTONS")!=NULL;
     pointer_fallback=physical_enabled&&getenv("KAARNE_POINTER_FALLBACK")!=NULL;
     ka_buttons_defaults(&physical_keys);
@@ -2325,10 +2287,10 @@ static void event(Shell *s,XEvent *e){
     case KeyPress:key(s,&e->xkey);break;
     case PropertyNotify:
         if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
-        if(e->xproperty.atom==s->active){Window w=active_window(s);keyboard_focus_policy(s,w);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=tabs_dock&&w!=overlay)last_active=w;}
+        if(e->xproperty.atom==s->active){Window w=active_window(s);if(keyboard&&w&&w!=s->win)edit_keyboard(s,0);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=tabs_dock&&w!=overlay)last_active=w;}
         if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||e->xproperty.atom==s->name||e->xproperty.atom==XA_WM_NAME)draw_tabs(s);
         if(s->view==WINDOWS&&(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||e->xproperty.atom==s->name||e->xproperty.atom==XA_WM_NAME)){ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}break;
-    case ClientMessage:if(e->xclient.message_type==physical_button&&e->xclient.format==32)physical_edge(s,&e->xclient);else if(e->xclient.message_type==lifecycle_atom&&e->xclient.format==32)lifecycle(s,&e->xclient);else if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
+    case ClientMessage:if(e->xclient.message_type==keyboard_request&&e->xclient.format==32&&e->xclient.window==s->win&&e->xclient.data.l[0]==3){keyboard=0;s->dirty=1;}else if(e->xclient.message_type==physical_button&&e->xclient.format==32)physical_edge(s,&e->xclient);else if(e->xclient.message_type==lifecycle_atom&&e->xclient.format==32)lifecycle(s,&e->xclient);else if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
     }
 }
 
@@ -2369,7 +2331,7 @@ int main(int argc,char **argv){
     setenv("KAARNE_PLATFORM","/usr/libexec/kaarne/platform",0);
     Shell *s=calloc(1,sizeof *s);if(!s)return 1;
     s->tether_state=-1;s->job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
-    config_load(s);s->page=s->start_page;keyboard_ru=strstr(setlocale(LC_CTYPE,NULL),"ru")!=NULL;ku_edit_init(&s->edit,s->query,sizeof s->query);
+    config_load(s);s->page=s->start_page;ku_edit_init(&s->edit,s->query,sizeof s->query);
     sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGTERM);sigaddset(&signals,SIGINT);sigaddset(&signals,SIGCHLD);
     sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
     if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}

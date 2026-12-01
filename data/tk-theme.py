@@ -1,5 +1,7 @@
 """On-demand Tk design tokens shared by Kaarne companion applications."""
 import os
+import shutil
+import subprocess
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
@@ -9,7 +11,36 @@ def preferences():
     try:return dict(line.split("=",1) for line in (base/"kaarne/desktop.conf").read_text().splitlines() if "=" in line)
     except (OSError,UnicodeError):return {}
 
+def keyboard_focus(root):
+    executable=shutil.which("kaarne-keyboard")
+    if executable is None:
+        return
+    owner=None
+
+    def update(widget):
+        nonlocal owner
+        editable=widget is not None and widget.winfo_exists() and widget.winfo_class() in ("Entry","TEntry","Text","Spinbox","TSpinbox","TCombobox")
+        if editable and str(widget.cget("state")) not in ("disabled","readonly"):
+            new=widget.winfo_toplevel().winfo_id()
+            subprocess.run((executable,"--show-for",str(new)),check=False)
+            owner=new
+        elif owner is not None:
+            subprocess.run((executable,"--hide-for",str(owner)),check=False)
+            owner=None
+
+    def focus(_):
+        root.after_idle(lambda:update(root.focus_get()))
+
+    def click(event):
+        widget=event.widget
+        root.after_idle(lambda:update(widget))
+
+    root.bind_all("<FocusIn>",focus,add="+")
+    root.bind_all("<FocusOut>",focus,add="+")
+    root.bind_all("<ButtonRelease-1>",click,add="+")
+
 def apply(root):
+    keyboard_focus(root)
     # Pixel-based typography, shared with the native Kaarne design tokens.
     prefs=preferences()
     try: scale=max(85,min(120,int(prefs.get("font","100"))))/100

@@ -18,7 +18,7 @@ LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
 .PHONY: all clean check test-binaries install pot
-all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
+all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/kaarne-keyboard $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
 
 $(BUILD):
 	mkdir -p $@
@@ -36,6 +36,9 @@ $(BUILD)/libkaarne-ui.a: $(UI)
 
 $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
+
+$(BUILD)/kaarne-keyboard: src/keyboard.c $(BUILD)/libkaarne-ui.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags atspi-2 gio-2.0 xi xkbcommon) $(LDFLAGS) $^ $(UI_LIBS) $(shell $(PKG_CONFIG) --libs atspi-2 gio-2.0 xi xkbcommon) -o $@
 
 $(BUILD)/desktop: src/desktop.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
@@ -89,6 +92,7 @@ check: all test-binaries
 
 install: all
 	install -Dm755 $(BUILD)/kaarne $(DESTDIR)$(PREFIX)/bin/kaarne
+	install -Dm755 $(BUILD)/kaarne-keyboard $(DESTDIR)$(PREFIX)/bin/kaarne-keyboard
 	install -Dm755 $(BUILD)/desktop $(DESTDIR)$(LIBEXECDIR)/desktop
 	install -Dm755 $(BUILD)/wifi $(DESTDIR)$(LIBEXECDIR)/wifi
 	install -Dm755 data/wifi-settings $(DESTDIR)$(PREFIX)/bin/kaarne-wifi-settings

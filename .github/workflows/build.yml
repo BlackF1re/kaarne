@@ -51,9 +51,9 @@ jobs:
           if [ "$arch" != amd64 ]; then dpkg --add-architecture "$arch"; fi
           apt-get update
           apt-get install -y --no-install-recommends make pkg-config ccache gettext binutils '${{ matrix.compiler }}' \
-            "libcrypt-dev:$arch" "libx11-dev:$arch" "libxext-dev:$arch" "libxtst-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
+            "libcrypt-dev:$arch" "libx11-dev:$arch" "libxext-dev:$arch" "libxtst-dev:$arch" "libxi-dev:$arch" "libxkbcommon-dev:$arch" "libatspi2.0-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
           if [ "$arch" != amd64 ]; then apt-get install -y "binutils-${{ matrix.triplet }}"; fi
-          if [ "$arch" = amd64 ]; then apt-get install -y --no-install-recommends python3 python3-tk procps xvfb xauth xdotool x11-utils fonts-dejavu-core locales librsvg2-common openbox xsecurelock xterm wmctrl imagemagick; fi
+          if [ "$arch" = amd64 ]; then apt-get install -y --no-install-recommends python3 python3-tk python3-gi gir1.2-gtk-3.0 dbus-daemon x11-xkb-utils procps xvfb xauth xdotool x11-utils fonts-dejavu-core locales librsvg2-common openbox xsecurelock xterm wmctrl imagemagick; fi
           if [ "$arch" = armhf ] || [ "$arch" = arm64 ]; then apt-get install -y --no-install-recommends qemu-user xvfb xauth fonts-dejavu-core; fi
       - name: Build
         shell: bash
@@ -100,6 +100,7 @@ jobs:
           kaarne --version
           kaarne --features | grep -Fxq idle-suspend-v1
           localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
+          dbus-run-session -- xvfb-run -a -s "-screen 0 760x1024x16" python3 tests/keyboard.py /usr/bin/kaarne-keyboard
           python3 tests/session.py
           python3 tests/ui.py
           python3 tests/tabs.py

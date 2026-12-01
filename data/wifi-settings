@@ -100,7 +100,12 @@ def main():
             state.set("Enterprise network must be provisioned by the system administrator.");return
         secret=None
         if kind=="psk":
-            secret=simpledialog.askstring("Wi-Fi password","Password (leave empty for saved credentials):",show="*",parent=root)
+            class Password(simpledialog._QueryString):
+                def grab_set(self):
+                    # The on-screen keyboard lives in a separate X11 client.
+                    pass
+
+            secret=Password("Wi-Fi password","Password (leave empty for saved credentials):",show="*",parent=root).result
             if secret is None:return
             if "\n" in secret or "\r" in secret or len(secret.encode("utf-8"))>254:state.set("Invalid password");return
         work(["connect",path],secret)
