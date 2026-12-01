@@ -1735,15 +1735,21 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
 static void spawn_settings(Shell *s,bool bindings){
     const char *file="/usr/bin/kaarne-system-settings";
     int index=bindings?1:0;
-    if(s->settings_pid[index]>0){
-        read_windows(s);
-        for(int i=0;i<s->window_count;i++){
-            unsigned long n;unsigned long *p=(unsigned long *)property(s,s->windows[i],atom(s,"_NET_WM_PID"),XA_CARDINAL,1,&n);
-            bool match=p&&n&&p[0]==(unsigned long)s->settings_pid[index];if(p)XFree(p);
+    /* Tk's managed wrapper, not its inner drawing window, owns WM_CLASS.
+       Class identity is independent of localized window titles and encodings. */
+    const char *class_name=bindings?"KaarneKeyBindings":"KaarneSystemSettings";
+    read_windows(s);
+    for(int i=0;i<s->window_count;i++){
+        XClassHint hint={0};
+        if(XGetClassHint(s->d,s->windows[i],&hint)){
+            bool match=(hint.res_name&&!strcasecmp(hint.res_name,class_name))||
+                       (hint.res_class&&!strcasecmp(hint.res_class,class_name));
+            if(hint.res_name)XFree(hint.res_name);
+            if(hint.res_class)XFree(hint.res_class);
             if(match){activate(s,s->windows[i]);return;}
         }
-        return;
     }
+    if(s->settings_pid[index]>0)return;
     pid_t child=fork();
     if(child==0){
         sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);

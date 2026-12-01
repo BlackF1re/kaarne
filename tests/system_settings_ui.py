@@ -25,8 +25,8 @@ with tempfile.TemporaryDirectory() as directory:
         return ""
     g["run"]=run
     real=tk.Tk;errors=[]
-    def new_root():
-        root=real()
+    def new_root(*args,**kwargs):
+        root=real(*args,**kwargs)
         def fail(typ,value,tb):
             import traceback
             errors.append("".join(traceback.format_exception(typ,value,tb)));root.quit()

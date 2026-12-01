@@ -22,6 +22,10 @@ def wait(fn,label,seconds=20):
             if v:return v
         except (subprocess.CalledProcessError,IndexError,ValueError,AttributeError):pass
         time.sleep(.08)
+    print("Timed out:",label,flush=True)
+    for args in (("xwininfo","-root","-tree"),("xprop","-root","_NET_ACTIVE_WINDOW","_NET_CLIENT_LIST")):
+        try:print(run(*args),flush=True)
+        except subprocess.SubprocessError:pass
     raise AssertionError(label)
 def find(name):
     return run("xdotool","search","--onlyvisible","--name","^"+re.escape(name)+"$").splitlines()[0]
@@ -31,6 +35,20 @@ def geom(win):
                  for key in ("Absolute upper-left X","Absolute upper-left Y","Width","Height"))
 def active_name():
     return run("xdotool","getwindowname",run("xdotool","getactivewindow"))
+def class_window(name):
+    # Use the actual WM-managed windows and their ASCII class; Tk's WM_NAME
+    # STRING may be mojibake even when _NET_WM_NAME is correct UTF-8.
+    listing=run("xprop","-root","_NET_CLIENT_LIST")
+    for wid in re.findall(r"0x[0-9a-fA-F]+",listing):
+        try:
+            prop=run("xprop","-id",wid,"WM_CLASS")
+            if name.casefold() in [x.casefold() for x in re.findall(r'"([^"]*)"',prop)]:
+                if "Map State: IsViewable" in run("xwininfo","-id",wid):return wid
+        except subprocess.CalledProcessError:pass
+    return None
+def active_class(name):
+    wid=class_window(name)
+    return wid and int(wid,16)==int(run("xdotool","getactivewindow"))
 def click(x,y):
     run("xdotool","mousemove",str(x),str(y),"click","1")
 def stop(child):
@@ -49,6 +67,18 @@ try:
             child_env=dict(env,HOME=tmp,XDG_CONFIG_HOME=str(p/"config"),XDG_DATA_HOME=str(p/"data"),
                 XDG_DATA_DIRS="/usr/share",KAARNE_PHYSICAL_BUTTONS="1",KAARNE_POWER_KEY_CONTROL="1",
                 KAARNE_SYSFS_ROOT=str(p/"sys"),KAARNE_EXTERNAL_IDLE="1")
+            if interaction:
+                # Separate installation/startup failures from menu navigation failures.
+                for name,args in (("KaarneSystemSettings",[]),("KaarneKeyBindings",["--bindings"])):
+                    direct=subprocess.Popen(["kaarne-system-settings",*args],env=child_env)
+                    try:
+                        wait(lambda:class_window(name),"Direct installed launch: "+name)
+                        wait(lambda:active_class(name),"Direct installed focus: "+name)
+                        run("xdotool","key","Escape")
+                        wait(lambda:direct.poll() is not None,"Direct companion closes: "+name)
+                        assert direct.returncode==0
+                        print("Direct installed companion:",name,"OK",flush=True)
+                    finally:stop(direct)
             child=subprocess.Popen(["kaarne"],env=child_env)
             try:
                 win=wait(lambda:find("Kaarne"),"Desktop")
@@ -66,9 +96,11 @@ try:
                     count=10;cols=2 if h<780 and w>=800 else 1
                     per=max(1,(h-88)//72)*cols
                     if per<count:per=max(1,(h-160)//72)*cols
-                    def settings_row(index):
+                    def settings_row(index,enter=False):
                         nonlocal x,y,w,h,cols,per
-                        run("xdotool","key","Menu");time.sleep(.25)
+                        if enter:run("xdotool","key","Menu")
+                        # Always return to the first page before selecting a row.
+                        run("xdotool","key","Page_Up","Page_Up");time.sleep(.3)
                         x,y,w,h=geom(win);cols=2 if h<780 and w>=800 else 1
                         per=max(1,(h-88)//72)*cols
                         if per<count:per=max(1,(h-160)//72)*cols
@@ -79,7 +111,7 @@ try:
                         step=max(72,min(88,(h-88-(72 if per<count else 0))//max(1,rows)))
                         cw=(w-48-(cols-1)*8)//cols
                         click(x+24+(idx%cols)*(cw+8)+cw//2,y+88+(idx//cols)*step+32)
-                    settings_row(2)
+                    settings_row(2,enter=True)
                     time.sleep(.2);x,y,w,h=geom(win)
                     click(x+56,y+120)
                     wait(lambda:"status_visible=0\n" in (cfg/"desktop.conf").read_text(),"Status off persisted")
@@ -90,18 +122,18 @@ try:
                     wait(lambda:"status_visible=1\n" in (cfg/"desktop.conf").read_text(),"Status restored")
                     wait(lambda:actual()==expected,"Geometry restored after status toggle")
                     # A real installed package, not runpy with mocked Tk.
+                    run("xdotool","key","Escape");time.sleep(.3)
                     settings_row(8)
-                    wait(lambda:find("Kaarne — System settings"),"Installed System settings mapped")
-                    wait(lambda:active_name()=="Kaarne — System settings","System settings active")
+                    wait(lambda:class_window("KaarneSystemSettings"),"Installed System settings mapped from menu")
+                    wait(lambda:active_class("KaarneSystemSettings"),"System settings active")
                     run("xdotool","key","Escape")
-                    wait(lambda:hidden("Kaarne — System settings"),"System settings closes")
-                    run("xdotool","key","super+Home")
-                    wait(lambda:active_name()=="Kaarne","Back to desktop")
+                    wait(lambda:not class_window("KaarneSystemSettings"),"System settings closes")
+                    wait(lambda:active_name()=="Kaarne","Back to settings menu")
                     settings_row(9)
-                    wait(lambda:find("Kaarne — Key bindings"),"Installed key bindings mapped")
-                    wait(lambda:active_name()=="Kaarne — Key bindings","Key bindings active")
+                    wait(lambda:class_window("KaarneKeyBindings"),"Installed key bindings mapped from menu")
+                    wait(lambda:active_class("KaarneKeyBindings"),"Key bindings active")
                     run("xdotool","key","Escape")
-                    wait(lambda:hidden("Kaarne — Key bindings"),"Key bindings closes")
+                    wait(lambda:not class_window("KaarneKeyBindings"),"Key bindings closes")
                 print("Dock layout verified",nav,tabs,expected,flush=True)
             finally:stop(child)
         time.sleep(.3)

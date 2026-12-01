@@ -144,13 +144,10 @@ def main(bindings=False):
     from tkinter import ttk
     import queue
     import threading
-    root=tk.Tk()
+    root=tk.Tk(className="KaarneKeyBindings" if bindings else "KaarneSystemSettings")
     root.title("Kaarne — Key bindings" if bindings else "Kaarne — System settings")
-    # Explicit normal top-level and PID make activation deterministic in X11.
+    # Use a stable class on the managed wrapper; titles can be localized.
     root.wm_attributes("-type","normal")
-    try:
-        subprocess.run(["xprop","-id",str(root.winfo_id()),"-f","_NET_WM_PID","32c","-set","_NET_WM_PID",str(os.getpid())],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=2)
-    except (OSError,subprocess.SubprocessError):pass
     root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(790,root.winfo_screenheight()-80)}")
     import runpy
     theme_path=Path(__file__).with_name("tk-theme.py")
