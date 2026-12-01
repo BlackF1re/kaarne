@@ -163,7 +163,7 @@ def test(daemon, wm_binary):
             expect("q|й%ё₽ЙЙй!й й", "two-layout hold did not switch layouts without typing a space")
 
             app_window = re.search(r'(0x[0-9a-f]+) "Keyboard focus fixture"', run("xwininfo", "-root", "-tree")).group(1)
-            run(daemon, "--preview-for", app_window, "25", "0")
+            run(daemon, "--preview-for", app_window, "25", "0", "11")
             wait_for(lambda: re.search(r"Height:\s+256\b", run("xwininfo", "-id", kid)),
                      "height preview did not use the draft height")
             click((x + 32, y+height-256 + 30))

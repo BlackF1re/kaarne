@@ -9,6 +9,7 @@ with tempfile.TemporaryDirectory() as directory:
     (config/"desktop.conf").write_text("version=1\nfont=120\ntheme=1\n")
     (config/"buttons.conf").write_text("500 350 Left none none Right none none desktop-home recent-apps none applications refresh light-toggle\n")
     (config/"power-button.conf").write_text("sleep poweroff 350\n")
+    (config/"keyboard.conf").write_text("450 320 32 1\n")
     os.environ.update(XDG_CONFIG_HOME=directory,KAARNE_PLATFORM="/mock/provider",KAARNE_SYSTEM_SETTINGS_CONTROL="1",KAARNE_STORAGE_COMMAND="/mock/storage",KAARNE_PHYSICAL_BUTTONS="1",KAARNE_POWER_KEY_CONTROL="1",KAARNE_BATTERY_POLICY_CONTROL="1")
     state=rootdir/"touch";state.write_text("1\n");os.environ["KAARNE_TOUCH_POWER_STATE"]=str(state)
     m=runpy.run_path("data/system-settings");g=m["main"].__globals__
@@ -63,14 +64,18 @@ with tempfile.TemporaryDirectory() as directory:
             wait(lambda:not button("Apply hostname").instate(["disabled"]))
             choose("Keyboard")
             wait(lambda: not button("Apply").instate(["disabled"]))
+            spacing=next(w for w in descendants(root) if isinstance(w,ttk.Spinbox)
+                         and w.winfo_viewable() and int(w.cget("to"))==14)
+            assert spacing.get()=="6"
+            spacing.set("11")
             button("Preview").invoke()
-            assert any(call[:2]==("kaarne-keyboard","--preview-for") and call[-2:]==("32","1")
+            assert any(call[:2]==("kaarne-keyboard","--preview-for") and call[-3:]==("32","1","11")
                        for call in requests)
             button("Close preview").invoke()
             button("Apply").invoke()
             wait(lambda: ("kaarne-keyboard","--reload") in requests)
             wait(lambda: not button("Apply").instate(["disabled"]))
-            assert (config/"keyboard.conf").read_text().strip()=="450 320 32 1"
+            assert (config/"keyboard.conf").read_text().strip()=="450 320 32 1 11"
             choose("Buttons");button("Apply").invoke()
             wait(lambda:not button("Apply").instate(["disabled"]))
             assert (config/"buttons.conf").read_text().split()[:2]==["500","350"]

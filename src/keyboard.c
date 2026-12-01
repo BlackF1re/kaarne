@@ -47,6 +47,7 @@ typedef struct {
     bool visible, preview, numbers, symbols, held;
     int shift, popup, hold_ms, double_ms, height, preview_height;
     bool preview_numbers;
+    int key_gap, preview_key_gap;
     gint64 last_shift;
     guint hold_timer;
     AtspiAccessible *field;
@@ -54,21 +55,25 @@ typedef struct {
     GMainLoop *loop;
 } Keyboard;
 
+enum { MIN_KEY_GAP = 2, MAX_KEY_GAP = 14, DEFAULT_KEY_GAP = 6 };
+
 static void preferences(Keyboard *k) {
     k->hold_ms = 450;
     k->double_ms = 320;
     k->height = 32;
     k->numbers = true;
+    k->key_gap = DEFAULT_KEY_GAP;
     char *path = g_build_filename(g_get_user_config_dir(), "kaarne", "keyboard.conf", NULL);
     FILE *file = fopen(path, "r");
     g_free(path);
     if (!file) return;
-    int hold, twice, height, numbers;
-    if (fscanf(file, "%d %d %d %d", &hold, &twice, &height, &numbers) == 4) {
+    int hold, twice, height, numbers, gap = DEFAULT_KEY_GAP;
+    if (fscanf(file, "%d %d %d %d %d", &hold, &twice, &height, &numbers, &gap) >= 4) {
         k->hold_ms = CLAMP(hold, 200, 1200);
         k->double_ms = CLAMP(twice, 150, 700);
         k->height = CLAMP(height, 22, 42);
         k->numbers = numbers != 0;
+        k->key_gap = CLAMP(gap, MIN_KEY_GAP, MAX_KEY_GAP);
     }
     fclose(file);
 }
@@ -296,8 +301,7 @@ static void shift_icon(Keyboard *k, KuRect r) {
 static void paint_key(Keyboard *k, const Key *key) {
     KuRect r = key->rect;
     bool pressed = k->pressed.action && r.x == k->pressed.rect.x && r.y == k->pressed.rect.y;
-    int radius = key->action == SYMBOLS || key->action == ENTER ? r.h/2 : MIN(10, r.w/5);
-    ku_surface(&k->canvas, r, radius, KU_CONTROL, KU_INK, pressed ? 2 : 0);
+    ku_surface(&k->canvas, r, 10, KU_PAPER, KU_INK, pressed ? 3 : 1);
     if (key->action == SHIFT) {
         shift_icon(k, r);
         return;
@@ -317,11 +321,16 @@ static void paint_key(Keyboard *k, const Key *key) {
 static Key *key(Keyboard *k, int row, int rows, int start, int units, int total,
                 int action, KeySym sym, const char *label) {
     int width = k->bounds.w - 12, height = k->bounds.h - 8;
-    int y = 4 + row * height / rows;
+    int gap = k->preview ? k->preview_key_gap : k->key_gap;
     int x = 6 + start * width / total;
+    int y = 4 + row * height / rows;
+    int column_width = 6 + (start + units) * width / total - x;
+    int row_height = 4 + (row + 1) * height / rows - y;
+    int horizontal_gap = MIN(gap, MAX(0, column_width - 8));
+    int vertical_gap = MIN(gap, MAX(0, row_height - 8));
     Key *result = &k->keys[k->count++];
-    *result = (Key){.rect = {x,y,6 + (start+units)*width/total-x-5,
-        4 + (row+1)*height/rows-y-6}, .action = action, .sym = sym};
+    *result = (Key){.rect = {x + horizontal_gap/2, y + vertical_gap/2,
+        column_width - horizontal_gap, row_height - vertical_gap}, .action = action, .sym = sym};
     g_strlcpy(result->label, label, sizeof result->label);
     return result;
 }
@@ -453,7 +462,7 @@ static void draw(Keyboard *k) {
     }
     XkbGetState(k->display, XkbUseCoreKbd, &k->state);
     build_keys(k);
-    ku_surface(&k->canvas, (KuRect){0,0,k->bounds.w,k->bounds.h}, 0, KU_SURFACE, KU_SURFACE, 0);
+    ku_clear(&k->canvas, (KuRect){0,0,k->bounds.w,k->bounds.h});
     for (size_t i = 0; i < k->count; i++)
         if (*k->keys[i].label || k->keys[i].action == SHIFT) paint_key(k, &k->keys[i]);
     if (k->popup) {
@@ -782,6 +791,8 @@ static void process(Keyboard *k, XEvent *e) {
             if (k->preview) {
                 k->preview_height = CLAMP(e->xclient.data.l[2],22,42);
                 k->preview_numbers = e->xclient.data.l[3] != 0;
+                long gap = e->xclient.data.l[4];
+                k->preview_key_gap = gap ? CLAMP(gap, MIN_KEY_GAP, MAX_KEY_GAP) : k->key_gap;
                 k->shift = LOWER;
                 k->popup = NO_POPUP;
                 k->symbols = k->held = false;
@@ -866,16 +877,20 @@ int main(int argc, char **argv) {
     k.command = atom(&k, "_KAARNE_KEYBOARD");
     k.active = atom(&k, "_NET_ACTIVE_WINDOW");
     if (argc != 1) {
-        long operation = 0, height = 0, numbers = 0;
+        long operation = 0, height = 0, numbers = 0, gap = 0;
         if (argc == 3 && !strcmp(argv[1], "--show-for")) operation = 2;
         else if (argc == 3 && !strcmp(argv[1], "--hide-for")) operation = 3;
-        else if (argc == 5 && !strcmp(argv[1], "--preview-for")) {
+        else if ((argc == 5 || argc == 6) && !strcmp(argv[1], "--preview-for")) {
             operation = 4;
             char *end;
             height = strtol(argv[3], &end, 10);
             if (*end || height < 22 || height > 42) return EXIT_FAILURE;
             if (strcmp(argv[4], "0") && strcmp(argv[4], "1")) return EXIT_FAILURE;
             numbers = argv[4][0] == '1';
+            if (argc == 6) {
+                gap = strtol(argv[5], &end, 10);
+                if (*end || gap < MIN_KEY_GAP || gap > MAX_KEY_GAP) return EXIT_FAILURE;
+            }
         } else if (argc == 2 && !strcmp(argv[1], "--reload")) operation = 5;
         else return EXIT_FAILURE;
         unsigned long owner = 0;
@@ -893,6 +908,7 @@ int main(int argc, char **argv) {
         request.xclient.data.l[1] = (long)owner;
         request.xclient.data.l[2] = height;
         request.xclient.data.l[3] = numbers;
+        request.xclient.data.l[4] = gap;
         Status sent = XSendEvent(k.display, k.root, False, SubstructureNotifyMask, &request);
         XCloseDisplay(k.display);
         return sent ? EXIT_SUCCESS : EXIT_FAILURE;

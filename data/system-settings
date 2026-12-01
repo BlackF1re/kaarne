@@ -75,7 +75,8 @@ def save_dpi(value):
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
 
-KEYBOARD_DEFAULTS = (450, 320, 32, 1)
+KEYBOARD_DEFAULTS = (450, 320, 32, 1, 6)
+KEYBOARD_MIN_GAP, KEYBOARD_MAX_GAP = 2, 14
 KEYBOARD_HOLD = (200, 250, 300, 350, 400, 450, 500, 600, 750, 900, 1050, 1200)
 KEYBOARD_DOUBLE = (150, 200, 250, 300, 320, 350, 400, 500, 600, 700)
 
@@ -100,9 +101,13 @@ def write_keyboard_setting(name, value):
 
 def keyboard_preferences():
     try:
-        hold, double, height, numbers = map(int, read(keyboard_path("keyboard.conf")).split())
+        values = read(keyboard_path("keyboard.conf")).split()
+        if len(values) == 4:
+            values.append(str(KEYBOARD_DEFAULTS[-1]))
+        hold, double, height, numbers, gap = map(int, values)
         return (min(1200, max(200, hold)), min(700, max(150, double)),
-                min(42, max(22, height)), int(bool(numbers)))
+                min(42, max(22, height)), int(bool(numbers)),
+                min(KEYBOARD_MAX_GAP, max(KEYBOARD_MIN_GAP, gap)))
     except ValueError:
         return KEYBOARD_DEFAULTS
 
@@ -146,9 +151,11 @@ def restore_xkb():
         set_xkb(layouts)
 
 
-def save_keyboard(hold, double, height, numbers, layouts):
+def save_keyboard(hold, double, height, numbers, gap, layouts):
     if not (200 <= hold <= 1200 and 150 <= double <= 700 and 22 <= height <= 42):
         raise ValueError("Invalid keyboard timings or height")
+    if not KEYBOARD_MIN_GAP <= gap <= KEYBOARD_MAX_GAP:
+        raise ValueError("Invalid key spacing")
     if layouts is not None:
         if not 1 <= len(layouts) <= 4 or len(set(layouts)) != len(layouts):
             raise ValueError("Select one to four different keyboard layouts")
@@ -162,7 +169,7 @@ def save_keyboard(hold, double, height, numbers, layouts):
             except OSError:
                 set_xkb(current)
                 raise
-    write_keyboard_setting("keyboard.conf", f"{hold} {double} {height} {int(numbers)}\n")
+    write_keyboard_setting("keyboard.conf", f"{hold} {double} {height} {int(numbers)} {gap}\n")
     run("kaarne-keyboard", "--reload")
 
 
@@ -424,11 +431,12 @@ def main(bindings=False):
         button(p,"Apply DPI",lambda:act(save_dpi,dpi.get())).pack(fill="x",pady=8)
     if not bindings and shutil.which("kaarne-keyboard"):
         p=page("Keyboard")
-        h,d,percent,number_row=keyboard_preferences()
+        h,d,percent,number_row,gap=keyboard_preferences()
         keyboard_hold=tk.IntVar(value=h)
         keyboard_double=tk.IntVar(value=d)
         height=tk.IntVar(value=percent)
         numbers=tk.BooleanVar(value=number_row)
+        key_gap=tk.IntVar(value=gap)
         label(p,"Hold time (ms)")
         ttk.Combobox(p,textvariable=keyboard_hold,values=KEYBOARD_HOLD,state="readonly").pack(fill="x")
         label(p,"Shift double-tap time (ms)")
@@ -436,6 +444,9 @@ def main(bindings=False):
         label(p,"Keyboard height (% of screen)")
         ttk.Spinbox(p,textvariable=height,from_=22,to=42,state="readonly").pack(fill="x")
         ttk.Checkbutton(p,text="Show number row",variable=numbers).pack(anchor="w",pady=6)
+        label(p,"Key spacing (px)")
+        ttk.Spinbox(p,textvariable=key_gap,from_=KEYBOARD_MIN_GAP,to=KEYBOARD_MAX_GAP,
+                    increment=1,state="readonly").pack(fill="x")
         preview=tk.BooleanVar()
         def hide_preview():
             run("kaarne-keyboard","--hide-for",str(root.winfo_id()))
@@ -446,7 +457,7 @@ def main(bindings=False):
                 hide_preview()
             else:
                 run("kaarne-keyboard","--preview-for",str(root.winfo_id()),str(height.get()),
-                    str(int(numbers.get())))
+                    str(int(numbers.get())),str(key_gap.get()))
                 preview.set(True)
                 preview_button.configure(text="Close preview")
         preview_button=button(p,"Preview",lambda:validated(toggle_preview))
@@ -498,7 +509,8 @@ def main(bindings=False):
                 layouts=[by_label[name] for name in names]
             if preview.get():
                 hide_preview()
-            act(save_keyboard,keyboard_hold.get(),keyboard_double.get(),height.get(),numbers.get(),layouts)
+            act(save_keyboard,keyboard_hold.get(),keyboard_double.get(),height.get(),
+                numbers.get(),key_gap.get(),layouts)
         button(p,"Apply",lambda:validated(apply_keyboard)).pack(fill="x",pady=8)
 
     if os.environ.get("KAARNE_PHYSICAL_BUTTONS")=="1":
