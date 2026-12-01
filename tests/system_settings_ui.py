@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as directory:
                 yield c
                 yield from descendants(c)
         def button(label):
-            return next(w for w in descendants(root) if isinstance(w,ttk.Button) and w.cget("text")==label and w.winfo_ismapped())
+            return next(w for w in descendants(root) if isinstance(w,ttk.Button) and w.cget("text")==label and w.winfo_viewable())
         selector=None
         def choose(name):
             selector.set(name);selector.event_generate("<<ComboboxSelected>>");root.update()
