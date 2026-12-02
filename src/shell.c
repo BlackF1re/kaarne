@@ -1168,7 +1168,7 @@ static void powersave_settings(Shell *s){
         for(int mode=0;mode<=2;mode++){
             if(mode&&!(modes&(1u<<mode)))continue;
             KuRect r={24+(shown%cols)*(width+8),y+(shown/cols)*72,width,64};
-            ku_radio(&s->ui,r,sleep_mode_label(mode),flags(s)|(mode==s->sleep_mode?KU_SELECTED:0));
+            ku_radio(&s->ui,r,mode==1?_("Light sleep"):mode==2?_("Deep sleep"):_("Default"),flags(s)|(mode==s->sleep_mode?KU_SELECTED:0));
             target(s,r,SLEEP_MODE,mode);shown++;
         }
         y+=((shown+cols-1)/cols)*72+8;
@@ -1379,23 +1379,21 @@ static void status_label_settings(Shell *s){
     int y=heading(s,_("Status bar"),1);
     if(!dropdown){check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->status_visible,TOGGLE,273);y+=72;}
     y=edge_selector(s,y,s->status_position,true);if(y<0)return;
-    const char *labels[]={_("Clock"),_("Date"),_("Frontlight"),_("Wi-Fi"),_("Battery"),_("Show battery label"),_("Show Wi-Fi signal label")};
+    const char *labels[]={_("Clock"),_("Date"),_("Frontlight"),_("Wi-Fi"),_("Battery"),_("Charge label"),_("Wi-Fi signal")};
     int on[]={s->status_mask&STATUS_CLOCK,s->status_mask&STATUS_DATE,s->status_mask&STATUS_LIGHT,s->status_mask&STATUS_WIFI,s->status_mask&STATUS_BATTERY,s->battery_label_visible,s->wifi_label_visible};
     int actions[]={260,261,262,263,264,250,251};
     int cols=s->w>=440?2:1,w=(s->w-56)/2;
     if(cols==1)w=s->w-48;
-    int per=max(1,(s->body_h-y)/72)*cols;
-    if(per<7)per=max(1,(s->body_h-y-72)/72)*cols;
-    /* Reserve the footer even when all toggles fit; size is the final page. */
-    per=max(1,(s->body_h-y-72)/72)*cols;
-    int toggle_pages=(7+per-1)/per,pages=toggle_pages+1;
+    bool inline_size=s->body_h-y>=((7+cols-1)/cols)*72+116;
+    int per=inline_size?7:max(1,(s->body_h-y-72)/72)*cols;
+    int toggle_pages=(7+per-1)/per,pages=toggle_pages+(inline_size?0:1);
     s->app_page=clamp(s->app_page,0,pages-1);
-    if(s->app_page==toggle_pages){
+    if(!inline_size&&s->app_page==toggle_pages){
         ku_clear(&s->ui,(KuRect){0,88,s->w,s->body_h-88});s->target_count=1;
         range_settings(s,88,STATUS_SIZE,(s->status_position>=2?80:64)+s->status_extra,s->status_position>=2?80:64,s->status_position>=2?112:96,4,_("Panel size: %d px"));
         pagination(s,s->body_h-68,s->app_page,pages);return;
     }
-    if(cols==2)ku_surface(&s->ui,(KuRect){s->w/2,y,1,min((min(per,7-s->app_page*per)+1)/2*72,s->body_h-y-72)},0,KU_LINE,KU_LINE,0);
+    if(cols==2)ku_surface(&s->ui,(KuRect){s->w/2,y,1,min((min(per,7-s->app_page*per)+1)/2*72,s->body_h-y-(inline_size?0:72))},0,KU_LINE,KU_LINE,0);
     for(int i=0;i<per&&i+s->app_page*per<7;i++){
         int n=i+s->app_page*per;
         bool enabled=n==5?(s->status_mask&STATUS_BATTERY)!=0:n==6?(s->status_mask&STATUS_WIFI)!=0:true;
@@ -1403,6 +1401,7 @@ static void status_label_settings(Shell *s){
         ku_checkbox(&s->ui,q,labels[n],(enabled?flags(s):KU_UNAVAILABLE)|(on[n]?KU_SELECTED:0));
         target_enabled(s,q,TOGGLE,actions[n],enabled);
     }
+    if(inline_size)range_settings(s,y+((7+cols-1)/cols)*72,STATUS_SIZE,(s->status_position>=2?80:64)+s->status_extra,s->status_position>=2?80:64,s->status_position>=2?112:96,4,_("Panel size: %d px"));
     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 }
 static void tabs_settings(Shell *s){

@@ -59,6 +59,7 @@ with tempfile.TemporaryDirectory() as tmp:
         wid = run("xdotool", "search", "--name", "^Kaarne Lock Settings$").splitlines()[0]
         run("xdotool", "windowfocus", wid)
         time.sleep(.3)
+        subprocess.run(["import","-window",wid,"build/previews/758x1024-lock-settings.png"],env=env,check=True,timeout=10)
         click(500, 64+6*68+20)
         run("xdotool", "key", "1", "2", "3", "4", "5", "6", "Return")
         time.sleep(.4)

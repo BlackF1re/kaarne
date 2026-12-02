@@ -64,4 +64,42 @@ with tempfile.TemporaryDirectory() as tmp:
         assert not errors,errors
     exercise("Icon theme",True)
     exercise("Battery",False)
+    if m["shutil"].which("xrdb"):
+        # A real X resource, not a mock; test both acceptance and expiry.
+        import subprocess
+        original=m["dpi_resource"]()
+        m["apply_dpi"]("96")
+        results=[]
+        def dpi_factory(*args,**kwargs):
+            root=real(*args,**kwargs)
+            def fail(typ,value,tb):
+                import traceback
+                errors.append("".join(traceback.format_exception(typ,value,tb)));root.destroy()
+            root.report_callback_exception=fail
+            def find(w,kind,label=None):
+                for child in w.winfo_children():
+                    if isinstance(child,kind) and (label is None or child.cget("text")==label) and child.winfo_viewable():return child
+                    found=find(child,kind,label)
+                    if found:return found
+            def trial():
+                combo=find(root,ttk.Combobox)
+                assert combo is not None
+                def keep():
+                    button=find(root,ttk.Button,m["tr"]("Keep"))
+                    assert button is not None;button.invoke()
+                root.after(250,keep)
+                combo.set("120");combo.event_generate("<<ComboboxSelected>>")
+                assert m["dpi_resource"]()=="120"
+                assert m["dpi_path"]().read_text().strip()=="120"
+                combo.set("216");combo.event_generate("<<ComboboxSelected>>")
+                assert m["dpi_resource"]()=="120"
+                assert m["dpi_path"]().read_text().strip()=="120"
+                results.append(True);root.destroy()
+            root.after(150,trial)
+            return root
+        tk.Tk=dpi_factory
+        try:m["main"](initial_page="Scaling")
+        finally:
+            tk.Tk=real;m["restore_dpi_resource"](original)
+        assert results==[True] and not errors,errors
 print("Focused sections, localized navigation and persistent icon selection: OK")

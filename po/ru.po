@@ -1181,3 +1181,15 @@ msgstr "Каталог темы пиктограмм уже существует
 
 msgid "Used"
 msgstr "Занято"
+
+msgid "Default"
+msgstr "По умолчанию"
+
+msgid "Light sleep"
+msgstr "Лёгкий сон"
+
+msgid "Charge label"
+msgstr "Процент заряда"
+
+msgid "Wi-Fi signal"
+msgstr "Сигнал Wi-Fi"
