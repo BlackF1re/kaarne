@@ -106,7 +106,7 @@ check-built:
 	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
 	python3 tests/catalog.py $(BUILD)/desktop
-	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/catalog.c src/controls.c src/lock.c
+	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/settings-view.h src/catalog.c src/controls.c src/lock.c
 	msgcmp --no-fuzzy-matching po/ru.po $(BUILD)/messages.pot
 
 install: all
@@ -137,7 +137,7 @@ install: all
 	for lang in $(LANGS); do install -Dm644 $(BUILD)/locale/$$lang/LC_MESSAGES/kaarne.mo $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/kaarne.mo; done
 
 pot:
-	xgettext --language=C --keyword=_ --keyword=N_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/catalog.c src/controls.c src/lock.c
+	xgettext --language=C --keyword=_ --keyword=N_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/settings-view.h src/catalog.c src/controls.c src/lock.c
 
 clean:
 	rm -rf $(BUILD)
