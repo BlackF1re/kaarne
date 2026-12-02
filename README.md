@@ -46,7 +46,7 @@ make -j"$(nproc)"
 
 [Design system](docs/design-system.md) · [Architecture](docs/architecture.md) · [Integration](docs/integration.md) · [Navigation](docs/navigation.md) · [Control API](docs/controls.md) · [Localization](docs/localization.md)
 
-Interface previews are available in the `kaarne-ui-previews` and `kaarne-settings-previews` artifacts of the [Build workflow](https://github.com/BlackF1re/kaarne/actions/workflows/build.yml).
+Interface previews are available in the `kaarne-ui-previews` and editable layout artifacts of the [Build workflow](https://github.com/BlackF1re/kaarne/actions/workflows/build.yml).
 
 Hardware integration and experimental session locking are documented in [Integration](docs/integration.md).
 

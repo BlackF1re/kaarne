@@ -21,7 +21,6 @@ Use `kaarne --external-panels` with an existing panel.
 |---|---|
 | KAARNE_PLATFORM | Distribution adapter executable |
 | KAARNE_WM | Window manager executable for the standalone session |
-| KAARNE_SETTINGS_COMMAND | System settings executable |
 | KAARNE_KEYBOARD_COMMAND | On-screen keyboard executable |
 | KAARNE_REFRESH_COMMAND | Full display refresh executable |
 | KAARNE_LOCK_COMMAND | Session locker executable |
@@ -51,13 +50,11 @@ The default helper and shell select the lexically first usable backlight device;
 
 ## Universal settings and optional extensions
 
-Display settings reuse the same backlight controls as Quick settings. Network settings expose radio control and launch an installed network chooser on demand (KAARNE_NETWORK_COMMAND, iwgtk, or nm-connection-editor). No network daemon is bundled. KAARNE_TETHER_COMMAND is optional and device-neutral: executable receives exactly one argument, status/on/off, and returns exactly on, off, pending, or unknown followed by a newline with exit status zero. Nonzero means failure. No shell expansion is used. The adapter must enforce authorization, preserve other USB modes where possible, and report actual state rather than accepting a request as success. Pending is rechecked on the Network page at most once a second for up to 45 seconds after a request or opening the page. Afterwards the user can refresh explicitly. No periodic network helper runs when the page is closed. Native USB gadget configuration has no desktop-wide standard API, so the adapter is optional; Kaarne does not know gadget names or service units. KAARNE_SETTINGS_COMMAND is an optional board-settings app, not a duplicate general control centre. Renderer profile/waveform settings belong to an independent device utility exposed through a normal XDG desktop entry. No device-specific executable names are embedded in Kaarne.
 
 ## Session visuals
 
 Kaarne owns screen-lock presentation. The XSecureLock saver paints a filtered snapshot (checkerboard lightening and fixed-point 3×3 Gaussian, based on the GPL PB626 implementation) and an original sleeping-book symbol. Authentication draws on the same backdrop. No raw screen capture is saved; the filtered snapshot is private and temporary. The filter is decorative, not privacy protection: set KAARNE_LOCK_BACKGROUND=white for sensitive content. Use `kaarne-lock --cold` for a white-background authentication at startup, optionally via KAARNE_LOCK_ON_START=1. The touch authentication remains opt-in pending qualification. XSecureLock itself owns grabs and authentication.
 
-Appearance → Power-off image stores a user-owned PNG. `kaarne-poweroff-frame WIDTH HEIGHT` writes a bounded PGM to stdout, with a white default. A platform may invoke it as the session user and transfer the final frame to its scanout device before poweroff; Kaarne never opens device nodes or calls a board-specific helper. Pillow/Tk are optional on-demand dependencies. No stock proprietary artwork is redistributed.
 
 `kaarne-lock --request` starts one locker per display in a valid XDG_RUNTIME_DIR and waits for both the secure-grab notification and saver painting. `kaarne-lock --wake` requests authentication without unlocking. These are unprivileged session hooks. A platform must still wait for its own scanout acknowledgement before suspend.
 
@@ -79,21 +76,17 @@ External system suspend or hardware-driven lock while the visual blank owns the 
 
 ## On-demand universal system settings
 
-Kaarne ships kaarne-system-settings, a separate user-session Tk process (uses the already optional Python/Tk dependencies). CPU governor choices are the intersection of available Linux cpufreq policies. Time, NTP and hostname use timedatectl/hostnamectl; an opt-in KAARNE_SYSTEM_SETTINGS_CONTROL=1 platform adapter may authorize governor, timezone, ntp, set-time (one ISO local timestamp) and hostname operations. Removable media uses lsblk and an existing udisksctl if available; an optional KAARNE_STORAGE_COMMAND provides list (JSON array of path,label,size,mountpoints), mount PATH and unmount PATH. The backend must validate that the selected device is removable and authorized. No udisks or other daemon is installed by Kaarne. No new resident memory is required. The companion application still needs native design-system polish and localization.
 
 ## Wi-Fi management
 
-The Kaarne Wi-Fi companion uses a short-lived GIO D-Bus client and credential agent for the existing iwd service, with station discovery, scan, connect and disconnect. No extra network daemon or Python D-Bus package is required. Passwords are sent through stdin, not process arguments, and only the pinned iwd service owner may request the selected network's credential. The UI does not retain passwords or configuration files; iwd owns network persistence. New enterprise and hidden-network provisioning are not yet supported; other backends can provide KAARNE_NETWORK_COMMAND. The network page and rfkill remain in the resident shell. The companion is not a full replacement for every network backend yet.
 
 The session lifecycle hook now uses bounded X11 request/reply messages to release the visual blank's grabs before external lock or suspend, suspend inactivity dispatch during the transition, and restore state on resume. Without opt-in authentication the shell itself paints a visual-only sleep cover using the shared filter and sleeping-book artwork; with enrollment XSecureLock paints it. The DE acknowledges only after X11 has processed the frame. The display backend still owns physical scanout acknowledgement. No separate renderer-side sleep image is required.
 
-Application DPI is a user-session preference in the Kaarne XDG configuration directory. The companion applies Xft.dpi via xrdb and restores it on session startup; it does not change display depth or E Ink profiles. An optional KAARNE_BATTERY_POLICY_CONTROL=1 provider exposes battery-status (two integers) and battery-settings WARNING CRITICAL. Kaarne validates and edits preferences; the OS always owns enforcement and rejects invalid thresholds. No battery supervisor is added to Kaarne.
 
 The standalone kaarne-session owns launch and supervision of the WM, optional on-screen keyboard and shell. KAARNE_WM and KAARNE_KEYBOARD_DAEMON may name executable adapters; the distribution need only select and launch the session. The supervisor sleeps only on a client failure and backs off repeated failures. No polling of a healthy client is needed.
 
 The optional KAARNE_POWER_KEY_CONTROL=1 capability receives validated physical power taps via kaarne-session-event power-tap 1|2. The DE selects single/double actions and timing using its own power-button.conf; the system adapter only executes authorized power operations. An off request is never deferred until an unrelated job completes. The sleep action uses the existing DE sleep mode. A blanked screen consumes the first tap. Other physical buttons use the normalized edge protocol below.
 
-Physical-button support accepts normalized key edges on the root-window _LINUX_DESKTOP_BUTTON ClientMessage (index 0..3 = left/right/home/menu, edge 0..2 = release/press/repeat; -1 cancels pending gestures). Kaarne owns mappings and timers, saved in buttons.conf; changes apply next session. A foreign keyboard grab suppresses action dispatch. _LINUX_EINK_REQUEST requests a full refresh (1) or software pointer overlay (2, axis 1/2). The display provider owns only physical rendering. Pointer fallback is selected by KAARNE_POINTER_FALLBACK, not by the renderer. Keyboard focus policy is in the DE. No additional resident helper is required.
 
 ### Embedded reader integration
 
@@ -110,11 +103,9 @@ Panels → Application tabs and Status labels configure optional tabs, edge, thi
 
 An optional `KAARNE_TOUCH_POWER_STATE` readable file containing 0 or 1 and a platform `touch-toggle` command expose a hardware power switch, not XInput event suppression. Assign the action to a physical key gesture or the power key in System settings. It is not a default binding. Hardware autorepeat cannot toggle the state repeatedly. Re-enabling works even under a foreign keyboard grab without sending synthetic input or unlocking the session. Pending requests wait for existing platform jobs. A session with no provider does not advertise the action.
 
-`status_visible=0` hides the status dock; old configuration defaults to visible. `kaarne-system-settings --bindings` opens only the capability-based physical and power-button pages, using the same code and files as System settings. The installed companion's failure is reported by the shell rather than silently swallowed. `python3-tk` is a package dependency because system settings is a first-class feature.
 
 Companion windows identify themselves through stable ASCII `WM_CLASS` values (KaarneSystemSettings and KaarneKeyBindings), not the localized title or the PID of an inner Tk window. Integration tests independently verify direct installed launch and settings-menu launch and dump the actual X11 window tree on timeout.
 
-When an installed settings companion exits and no other managed client has focus, Kaarne asks the WM to reactivate its desktop. It does not steal focus from a different application or bypass a foreign keyboard grab. Both companion close paths are regression-tested.
 
 ### UI v7 boundary
 
@@ -126,6 +117,9 @@ The short-lived Wi-Fi helper supports `ssid IFACE` through the read-only Network
 
 The shared backdrop filter evaluates the same reflected checkerboard/3×3 integer kernel using cached horizontal rows and a palette; exact output is compared to the original scalar reference in tests/visual.c. X11 strips remain bounded; no renderer-specific code or new dependency.
 
-Optional absolute executable paths `KAARNE_USB_SETTINGS_COMMAND`, `KAARNE_BATTERY_SETTINGS_COMMAND` and `KAARNE_APPLICATION_SETTINGS_COMMAND` expose distro-owned UIs in the relevant settings sections. No arguments or root execution are supplied by the shell. Existing tether/protection adapters remain transitional fallbacks until the distribution switches its session to the new apps. Package management is not simulated using desktop-entry deletion.
 
 Application DPI preview changes only Xft.dpi and requires confirmation in 10 seconds. Cancellation restores the previous actual X resource (including an absent override) without touching unrelated resources. Custom UI fonts are imported from bounded local TTF/OTF files, validated by Fontconfig and stored per user. Native Xft clients load the selected file through Fontconfig; existing shell reloads its font on closing the settings window. Other already-running clients may need reopening. The About section uses the repository banner and `/etc/os-release`, not hard-coded distribution or hardware values. Storage reads all disks and partitions using lsblk, but mounts only validated removable devices via the installed authorized backend.
+
+## Native settings
+
+See [the provider guide](settings-provider.md) for the declarative API. Physical key edges use `_LINUX_DESKTOP_BUTTON` with catalog IDs 0–31 and edge 0/1/2 (release/press/repeat); -1 cancels. `button-bindings.conf` stores `v2 HOLD DOUBLE` followed by `ID SINGLE HOLD DOUBLE` records. There is no legacy loader. `kaarne-poweroff-frame WIDTH HEIGHT` writes a bounded PGM; the platform owns scanout. Wi-Fi uses iwd or NetworkManager via native D-Bus clients.

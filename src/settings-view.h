@@ -44,7 +44,7 @@ static void extension_view(Shell *s){
             ku_option(&s->ui,r,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(f->draft==i?KU_SELECTED:0));
             target_enabled(s,r,EXT_OPTION,i,enabled);y+=72;
         }
-        if(pages>1&&s->body_h-y>=64)pagination(s,s->body_h-68,s->app_page,pages);
+        if(pages>1&&s->body_h>=160)pagination(s,s->body_h-68,s->app_page,pages);
         return;
     }
     if(c->edit_field>=0&&c->edit_field<p->count){
@@ -80,7 +80,7 @@ static void extension_view(Shell *s){
         }
         int i=bindings?3*keys+row-keys:row;
         KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
-        text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_INK,f->label);
+        if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_INK,f->label);
         if(f->type==KS_CHOICE){
             const char *label=p->loaded?f->options[f->draft].label:_("Unknown");
             ku_dropdown(&s->ui,r,label,false,ready?flags(s):KU_UNAVAILABLE);
@@ -97,7 +97,7 @@ static void extension_view(Shell *s){
             ku_icon_button(&s->ui,plus,KU_PLUS,up?flags(s):KU_UNAVAILABLE);
             target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
         }else if(f->type==KS_SWITCH){
-            check_enabled(s,r,f->label,f->draft,EXT_SWITCH,i,ready);
+            check_enabled(s,(KuRect){24,y+16,w,64},f->label,f->draft,EXT_SWITCH,i,ready);
         }else if(f->type==KS_TEXT||f->type==KS_SECRET){
             const char *label=f->type==KS_SECRET?(f->input[0]?"********":""):f->input;
             ku_field(&s->ui,r,ready?label:_("Unknown"),ready?flags(s):KU_UNAVAILABLE);
@@ -105,11 +105,12 @@ static void extension_view(Shell *s){
         }else if(f->type==KS_STATUS){
             text(s,r,KU_BODY,KU_INK,p->loaded?f->status:_("Unknown"));
         }else if(f->type==KS_ACTION){
-            extension_button(s,r,f->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,ready&&!ks_changed(p));
+            extension_button(s,(KuRect){24,y+16,w,64},f->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,ready&&!ks_changed(p));
         }
     }
     int by=s->body_h-144,bw=(w-8)/2;
     extension_button(s,(KuRect){24,by,bw,64},_("Refresh"),KU_SECONDARY_BUTTON,EXT_REFRESH,0,!busy);
-    extension_button(s,(KuRect){32+bw,by,w-bw-8,64},_("Apply"),KU_PRIMARY,EXT_APPLY,0,ready&&ks_changed(p));
+    bool writable=false;for(int i=0;i<p->count;i++)if(p->fields[i].type!=KS_STATUS&&p->fields[i].type!=KS_ACTION)writable=true;
+    if(writable)extension_button(s,(KuRect){32+bw,by,w-bw-8,64},_("Apply"),KU_PRIMARY,EXT_APPLY,0,ready&&ks_changed(p));
     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 }

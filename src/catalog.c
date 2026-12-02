@@ -268,7 +268,7 @@ void job_read(Shell *s){
     Job *j=&s->job;char b[8192];ssize_t n=0;
     if(j->fd<0)return;
     while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
-        if(j->len+(size_t)n>JOB_LIMIT){job_cancel(s);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
+        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)?524288u:JOB_LIMIT)){job_cancel(s);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
         if(j->len+(size_t)n+1>j->cap){
             size_t cap=j->cap?j->cap*2:16384;
             if(cap<j->len+(size_t)n+1)cap=j->len+(size_t)n+1;

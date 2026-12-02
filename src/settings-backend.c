@@ -118,21 +118,7 @@ static bool restore_xkb(void){
         char *v=strchr(saved,'\n');if(!v)return apply_xkb(saved,"");
         *v++=0;return apply_xkb(saved,v);
     }
-    /* Migrate the old JSON array of [layout, variant] pairs; only the
-     * restricted generated grammar is accepted, never executable text. */
-    g_autofree char *old=pref("xkb-layouts.json");if(!*old)return true;
-    GRegex *re=g_regex_new("\\[\\s*\"([A-Za-z0-9_-]+)\"\\s*,\\s*\"([A-Za-z0-9_-]*)\"\\s*\\]",0,0,NULL);
-    if(!re)return false;
-    GMatchInfo *mi=NULL;g_regex_match(re,old,0,&mi);
-    GString *l=g_string_new(""),*v=g_string_new("");int n=0;
-    while(g_match_info_matches(mi)&&n<4){
-        g_autofree char *a=g_match_info_fetch(mi,1),*b=g_match_info_fetch(mi,2);
-        if(n++){g_string_append_c(l,',');g_string_append_c(v,',');}
-        g_string_append(l,a);g_string_append(v,b);g_match_info_next(mi,NULL);
-    }
-    bool ok=n>0&&!g_match_info_matches(mi)&&apply_xkb(l->str,v->str);
-    if(ok){g_autofree char *text=g_strdup_printf("%s\n%s\n",l->str,v->str);ok=save("xkb-layouts.conf",text);}
-    g_match_info_free(mi);g_regex_unref(re);g_string_free(l,TRUE);g_string_free(v,TRUE);return ok;
+    return true;
 }
 static bool keyboard_read(void){
     int a[]={450,320,32,1,6,100};g_autofree char *p=pref("keyboard.conf");
@@ -309,9 +295,7 @@ static void power_options(const char *field){
 static bool power_valid(const char *s){return listed("lock light sleep poweroff none touch-toggle",s);}
 static void read_bindings(KaButtons *b){
     ka_buttons_defaults(b);
-    g_autofree char *path=cfg("buttons.conf");FILE *f=fopen(path,"r");if(f){ka_buttons_load(b,f,KA_LEGACY_KEYS);fclose(f);}
-    g_autofree char *old=cfg("button-bindings.conf");f=fopen(old,"r");if(f){ka_buttons_load(b,f,KA_KEYS);fclose(f);}
-    g_autofree char *newpath=cfg("button-bindings-v2.conf");f=fopen(newpath,"r");if(f){ka_buttons_load_v2(b,f);fclose(f);}
+    g_autofree char *path=cfg("button-bindings.conf");FILE *f=fopen(path,"r");if(f){ka_buttons_load_v2(b,f);fclose(f);}
 }
 static bool buttons_read(bool power_only){
     if(power_only){
@@ -350,7 +334,7 @@ static bool buttons_write(int n,char **v,bool power_only){
     }
     GString *out=g_string_new("");g_string_append_printf(out,"v2 %d %d\n",hold,twice);
     for(int i=0;i<KA_MAX_KEYS;i++)g_string_append_printf(out,"%d %s %s %s\n",i,b.action[i][0],b.action[i][1],b.action[i][2]);
-    bool ok=save("button-bindings-v2.conf",out->str);g_string_free(out,TRUE);return ok;
+    bool ok=save("button-bindings.conf",out->str);g_string_free(out,TRUE);return ok;
 }
 static bool storage_read(void){
     option("device","none","Select a device");

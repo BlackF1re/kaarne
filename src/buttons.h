@@ -59,17 +59,6 @@ static inline void ka_buttons_defaults(KaButtons *b){
     const char *a[KA_KEYS][KA_GESTURES]={{"Left","none","none"},{"Right","none","none"},{"keyboard","recent-apps","none"},{"Menu","refresh","none"},{"lock","none","light-toggle"}};
     for(int k=0;k<KA_KEYS;k++)for(int j=0;j<KA_GESTURES;j++)strcpy(b->action[k][j],a[k][j]);
 }
-static inline bool ka_buttons_load(KaButtons *b,FILE *f,int key_count){
-    KaButtons next;ka_buttons_defaults(&next);
-    if(key_count<0||key_count>KA_KEYS)return false;
-    if(fscanf(f,"%u %u",&next.hold,&next.twice)!=2||next.hold<300||next.hold>2000||next.twice<200||next.twice>750)return false;
-    for(int k=0;k<key_count;k++)for(int j=0;j<KA_GESTURES;j++){
-        int got=fscanf(f,"%23s",next.action[k][j]);
-        if(got!=1||!ka_button_valid(next.action[k][j]))return false;
-    }
-    char extra[2];if(fscanf(f,"%1s",extra)!=EOF||ferror(f))return false;
-    *b=next;return true;
-}
 static inline bool ka_buttons_load_v2(KaButtons *b,FILE *f){
     KaButtons next=*b;memset(next.keys,0,sizeof next.keys);
     char version[8];uint32_t seen=0;
