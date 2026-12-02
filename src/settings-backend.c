@@ -392,8 +392,121 @@ static bool storage_write(const char *path,const char *op){
     if(!out||sscanf(out,"%15s %7s %7s",type,rm,hot)!=3||(strcmp(type,"part")&&strcmp(type,"disk"))||(strcmp(rm,"1")&&strcmp(hot,"1")))return false;
     return DO("udisksctl",op,"-b",path,"--no-user-interaction");
 }
+/* The desktop supports NetworkManager as well as direct iwd. Pin the
+ * unique D-Bus owner and do not activate a dormant service merely to read UI. */
+#define NM "org.freedesktop.NetworkManager"
+#define NM_PATH "/org/freedesktop/NetworkManager"
+#define NM_SETTINGS NM ".Settings"
+#define NM_DEVICE NM ".Device"
+#define NM_WIRELESS NM_DEVICE ".Wireless"
+#define NM_AP NM ".AccessPoint"
+static GVariant *nm_call(GDBusConnection *bus,const char *owner,const char *path,const char *iface,const char *method,GVariant *args,const GVariantType *type,int timeout){
+    return g_dbus_connection_call_sync(bus,owner,path,iface,method,args,type,G_DBUS_CALL_FLAGS_NO_AUTO_START,timeout,NULL,NULL);
+}
+static char *nm_owner(GDBusConnection *bus){
+    if(!bus)return NULL;
+    g_autoptr(GVariant) ret=nm_call(bus,"org.freedesktop.DBus","/org/freedesktop/DBus","org.freedesktop.DBus","GetNameOwner",g_variant_new("(s)",NM),G_VARIANT_TYPE("(s)"),2000);
+    char *owner=NULL;if(ret)g_variant_get(ret,"(s)",&owner);return owner;
+}
+static GVariant *nm_props(GDBusConnection *bus,const char *owner,const char *path,const char *iface){
+    g_autoptr(GVariant) ret=nm_call(bus,owner,path,"org.freedesktop.DBus.Properties","GetAll",g_variant_new("(s)",iface),G_VARIANT_TYPE("(a{sv})"),4000);
+    return ret?g_variant_get_child_value(ret,0):NULL;
+}
+static char **nm_paths(GDBusConnection *bus,const char *owner,const char *path,const char *iface,const char *method){
+    g_autoptr(GVariant) ret=nm_call(bus,owner,path,iface,method,NULL,G_VARIANT_TYPE("(ao)"),5000);
+    if(!ret)return NULL;
+    g_autoptr(GVariant) arr=g_variant_get_child_value(ret,0);
+    return g_variant_dup_objv(arr,NULL);
+}
+static bool nm_wifi_device(GDBusConnection *bus,const char *owner,const char *path){
+    g_autoptr(GVariant) p=nm_props(bus,owner,path,NM_DEVICE);guint32 type=0;
+    return p&&g_variant_lookup(p,"DeviceType","u",&type)&&type==2;
+}
+static GVariant *nm_ssid(GVariant *p){return p?g_variant_lookup_value(p,"Ssid",G_VARIANT_TYPE("ay")):NULL;}
+static bool nm_wifi_read(GDBusConnection *bus,const char *owner){
+    g_auto(GStrv) devices=nm_paths(bus,owner,NM_PATH,NM,"GetDevices");
+    if(!devices)return false;
+    char *selected=NULL;int total=0;
+    for(int i=0;devices[i]&&i<64;i++){
+        if(!nm_wifi_device(bus,owner,devices[i]))continue;
+        g_autoptr(GVariant) p=nm_props(bus,owner,devices[i],NM_DEVICE);
+        const char *name=devices[i];if(p)g_variant_lookup(p,"Interface","&s",&name);
+        g_autofree char *id=g_strconcat("nm:",devices[i],NULL);option("station",id,name);
+        if(!selected)selected=g_strdup(id);
+        g_autoptr(GVariant) w=nm_props(bus,owner,devices[i],NM_WIRELESS);
+        const char *active="/";if(w)g_variant_lookup(w,"ActiveAccessPoint","&o",&active);
+        g_auto(GStrv) aps=nm_paths(bus,owner,devices[i],NM_WIRELESS,"GetAccessPoints");
+        for(int j=0;aps&&aps[j]&&total<900;j++){
+            g_autoptr(GVariant) ap=nm_props(bus,owner,aps[j],NM_AP);
+            g_autoptr(GVariant) ssid=nm_ssid(ap);if(!ssid)continue;
+            gsize n=0;const guint8 *bytes=g_variant_get_fixed_array(ssid,&n,1);if(!bytes||!n||n>32)continue;
+            g_autofree char *label=g_utf8_make_valid((const char *)bytes,(gssize)n);
+            guint32 flags=0,wpa=0,rsn=0;g_variant_lookup(ap,"Flags","u",&flags);g_variant_lookup(ap,"WpaFlags","u",&wpa);g_variant_lookup(ap,"RsnFlags","u",&rsn);
+            const char *kind=(wpa|rsn)&0x100?"WPA-PSK":rsn&0x400?"SAE":flags&1?"secured":"open";
+            g_autofree char *desc=g_strdup_printf("%s: %s (%s%s)",name,label,kind,!strcmp(active,aps[j])?", connected":"");
+            g_autofree char *aid=g_strconcat("nm:",aps[j],NULL);option("network",aid,desc);total++;
+        }
+    }
+    value("station",selected?selected:"none");g_free(selected);value("network","none");value("operation","none");return true;
+}
+static bool nm_activate_saved(GDBusConnection *bus,const char *owner,const char *device,const char *ap,GVariant *ssid){
+    g_auto(GStrv) profiles=nm_paths(bus,owner,NM_PATH "/Settings",NM_SETTINGS,"ListConnections");
+    for(int i=0;profiles&&profiles[i]&&i<1024;i++){
+        g_autoptr(GVariant) ret=nm_call(bus,owner,profiles[i],NM_SETTINGS ".Connection","GetSettings",NULL,G_VARIANT_TYPE("(a{sa{sv}})"),4000);
+        if(!ret)continue;
+        g_autoptr(GVariant) dict=g_variant_get_child_value(ret,0);
+        g_autoptr(GVariant) wireless=g_variant_lookup_value(dict,"802-11-wireless",G_VARIANT_TYPE("a{sv}"));
+        g_autoptr(GVariant) saved=wireless?g_variant_lookup_value(wireless,"ssid",G_VARIANT_TYPE("ay")):NULL;
+        if(!saved||!g_variant_equal(ssid,saved))continue;
+        g_autoptr(GVariant) result=nm_call(bus,owner,NM_PATH,NM,"ActivateConnection",g_variant_new("(ooo)",profiles[i],device,ap),G_VARIANT_TYPE("(o)"),30000);
+        if(result)return true;
+    }
+    return false;
+}
+static bool nm_wifi_write(GDBusConnection *bus,const char *owner,const char *station,const char *network,const char *operation){
+    if(!g_str_has_prefix(station,"nm:")||!g_variant_is_object_path(station+3)||!nm_wifi_device(bus,owner,station+3))return false;
+    const char *device=station+3;
+    if(!strcmp(operation,"scan")){
+        GVariantBuilder opts;g_variant_builder_init(&opts,G_VARIANT_TYPE("a{sv}"));
+        g_autoptr(GVariant) ret=nm_call(bus,owner,device,NM_WIRELESS,"RequestScan",g_variant_new("(@a{sv})",g_variant_builder_end(&opts)),G_VARIANT_TYPE("()"),10000);return ret!=NULL;
+    }
+    if(!strcmp(operation,"disconnect")){
+        g_autoptr(GVariant) ret=nm_call(bus,owner,device,NM_DEVICE,"Disconnect",NULL,G_VARIANT_TYPE("()"),10000);return ret!=NULL;
+    }
+    if(strcmp(operation,"connect")||!g_str_has_prefix(network,"nm:")||!g_variant_is_object_path(network+3))return false;
+    const char *ap=network+3;g_auto(GStrv) aps=nm_paths(bus,owner,device,NM_WIRELESS,"GetAccessPoints");
+    if(!aps||!g_strv_contains((const gchar *const *)aps,ap))return false;
+    g_autoptr(GVariant) p=nm_props(bus,owner,ap,NM_AP);g_autoptr(GVariant) ssid=nm_ssid(p);if(!ssid)return false;
+    char pass[256]={0};if(!fgets(pass,sizeof pass,stdin))return false;size_t len=strlen(pass);
+    if(!len||pass[len-1]!='\n'){explicit_bzero(pass,sizeof pass);return false;}pass[--len]=0;
+    if(!len&&nm_activate_saved(bus,owner,device,ap,ssid))return true;
+    guint32 flags=0,wpa=0,rsn=0;g_variant_lookup(p,"Flags","u",&flags);g_variant_lookup(p,"WpaFlags","u",&wpa);g_variant_lookup(p,"RsnFlags","u",&rsn);
+    const char *key=(wpa|rsn)&0x100?"wpa-psk":rsn&0x400?"sae":NULL;
+    if((flags&1)&&(!key||!len||len>64)){explicit_bzero(pass,sizeof pass);return false;}
+    if(key&&!strcmp(key,"wpa-psk")&&(len<8||(len==64&&strspn(pass,"0123456789abcdefABCDEF")!=64))){explicit_bzero(pass,sizeof pass);return false;}
+    if(!key&&len){explicit_bzero(pass,sizeof pass);return false;}
+    GVariantBuilder settings,section;g_variant_builder_init(&settings,G_VARIANT_TYPE("a{sa{sv}}"));
+    g_variant_builder_init(&section,G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&section,"{sv}","type",g_variant_new_string("802-11-wireless"));
+    g_variant_builder_add(&settings,"{s@a{sv}}","connection",g_variant_builder_end(&section));
+    g_variant_builder_init(&section,G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&section,"{sv}","ssid",ssid);
+    g_variant_builder_add(&section,"{sv}","mode",g_variant_new_string("infrastructure"));
+    g_variant_builder_add(&settings,"{s@a{sv}}","802-11-wireless",g_variant_builder_end(&section));
+    if(key){
+        g_variant_builder_init(&section,G_VARIANT_TYPE("a{sv}"));
+        g_variant_builder_add(&section,"{sv}","key-mgmt",g_variant_new_string(key));
+        g_variant_builder_add(&section,"{sv}","psk",g_variant_new_string(pass));
+        g_variant_builder_add(&settings,"{s@a{sv}}","802-11-wireless-security",g_variant_builder_end(&section));
+    }
+    explicit_bzero(pass,sizeof pass);
+    g_autoptr(GVariant) ret=nm_call(bus,owner,NM_PATH,NM,"AddAndActivateConnection",g_variant_new("(@a{sa{sv}}oo)",g_variant_builder_end(&settings),device,ap),G_VARIANT_TYPE("(oo)"),30000);
+    return ret!=NULL;
+}
 static bool wifi_read(void){
     option("station","none","Select adapter");option("network","none","Select network");
+    g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);g_autofree char *owner=nm_owner(bus);
+    if(owner)return nm_wifi_read(bus,owner);
     g_autofree char *out=RUN(KAARNE_WIFI_HELPER,"list");if(!out)return false;
     g_auto(GStrv) rows=g_strsplit(out,"\n",-1);
     char *station=NULL;
@@ -412,6 +525,8 @@ static bool wifi_read(void){
 }
 static bool wifi_write(int n,char **v){
     if(!EXACT("station","network","password","operation")||strcmp(v[5],"-"))return false;
+    g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);g_autofree char *owner=nm_owner(bus);
+    if(owner)return nm_wifi_write(bus,owner,v[1],v[3],v[7]);
     if(!strcmp(v[7],"scan")||!strcmp(v[7],"disconnect"))return DO(KAARNE_WIFI_HELPER,v[7],v[1]);
     if(strcmp(v[7],"connect"))return false;
     /* The existing C iwd client consumes the credential directly on stdin;
