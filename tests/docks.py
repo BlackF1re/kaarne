@@ -64,12 +64,12 @@ try:
                 state=p/"state";state.write_text("0\n")
                 log=p/"provider.log"
                 provider=p/"provider"
-                provider.write_text("""#!/bin/sh
+                provider.write_text(r"""#!/bin/sh
 set -eu
-printf '%s\\\n' "$*" >> "$TEST_PROVIDER_LOG"
+printf '%s\n' "$*" >> "$TEST_PROVIDER_LOG"
 case "$*" in
-  'settings-read test.panel') printf 'value\\\tenabled\\\t%s\\\n' "$(cat "$TEST_PROVIDER_STATE")" ;;
-  'settings-write test.panel enabled 1') printf '1\\\n' > "$TEST_PROVIDER_STATE" ;;
+  'settings-read test.panel') printf 'value\tenabled\t%s\n' "$(cat "$TEST_PROVIDER_STATE")" ;;
+  'settings-write test.panel enabled 1') printf '1\n' > "$TEST_PROVIDER_STATE" ;;
   *) exit 2 ;;
 esac
 """)
