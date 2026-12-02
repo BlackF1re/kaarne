@@ -99,7 +99,7 @@ static int dropdown, menu_app=-1, editing, config_changed, snapshot_count;
 static uint32_t dropdown_focus;
 static char picker_saved_query[256],category_saved_query[256];
 static int picker_saved_category,category_saved_category,category_saved_page;
-static bool category_origin_saved;
+static bool category_origin_saved,navigating_back;
 static int selected_page,current_folder,rename_kind,rename_target,keyboard;
 static int widget_index;
 static char memory_text[64],storage_text[64];
@@ -2153,7 +2153,7 @@ static void go(Shell *s,int view){
             s->query[0]=0;s->category=0;ku_edit_init(&s->edit,s->query,sizeof s->query);
             view_pages[FOLDER_PICK]=0;view_focus[FOLDER_PICK]=0;
         }
-        if(s->view==APPS&&view==CATEGORIES){
+        if(!navigating_back&&s->view==APPS&&view==CATEGORIES){
             bool has_parent=false;for(int i=0;i<history_count;i++)if(history[i]==CATEGORIES)has_parent=true;
             if(!has_parent){
                 memcpy(category_saved_query,s->query,sizeof category_saved_query);
@@ -2184,7 +2184,7 @@ static void back_to(Shell *s,int fallback){
     if(navigation_busy(s))return;
     int origin=s->view,v=history_count?history[--history_count]:fallback;
     int n=history_count,selected=selected_page;
-    go(s,v);history_count=n;
+    navigating_back=true;go(s,v);navigating_back=false;history_count=n;
     if(v==PAGES)selected_page=selected;
     if(v==APPS&&origin==CATEGORIES&&category_origin_saved){
         memcpy(s->query,category_saved_query,sizeof s->query);s->category=category_saved_category;
