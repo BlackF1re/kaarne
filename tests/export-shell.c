@@ -70,8 +70,8 @@ static void audit_provider(Shell *s){
     int oldw=s->w,oldh=s->h,oldbody=s->body_h;
     s->w=max(500,root_w-192);s->h=s->body_h=root_h-256;
     s->font_percent=120;ku_font_scale(&s->ui,120);
-    const char *path="/tmp/kaarne-provider-layout.tsv";
-    FILE *f=fopen(path,"w");assert(f);
+    char path[]="/tmp/kaarne-provider-layout-XXXXXX";
+    int fd=mkstemp(path);assert(fd>=0);FILE *f=fdopen(fd,"w");assert(f);
     fputs("version\t2\nsection\ttest.device\t0\t-\tdisplay\tvideo-display\tDevice\tУстройство\t\t\nend\n"
           "page\ttest.panel\t0\t-\ttest.device\tbattery\tPanel\tПанель\t\t\n"
           "field\tmode\tchoice\tMode\tРежим\noption\tone\tOne\tОдин\noption\ttwo\tTwo\tДва\n"
@@ -102,7 +102,7 @@ static void audit_provider(Shell *s){
         audit_targets(s,"provider text",s->targets,s->target_count,s->w,s->body_h);s->extensions->edit_field=-1;
     }
     s->view=EXT_SETTINGS_VIEW;s->extensions->current=page;back_to(s,SETTINGS);assert(s->extensions->current==group);
-    ks_free(s->extensions);s->extensions=old;s->w=oldw;s->h=oldh;s->body_h=oldbody;
+    ui_wanted_count=0;ks_free(s->extensions);s->extensions=old;s->w=oldw;s->h=oldh;s->body_h=oldbody;
     s->theme=0;apply_theme(s);s->font_percent=100;ku_font_scale(&s->ui,100);
     fprintf(stderr,"UX audit: provider icon tags, nested sections, native controls, portrait/landscape bounds and back navigation OK\n");
 }

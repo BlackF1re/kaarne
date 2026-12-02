@@ -46,7 +46,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
-    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE, EXT_FILTER, EXT_GESTURE, EXT_GESTURE_PICK, EXT_FILE
+    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, TETHER_ACTION, NETWORK_REFRESH, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE, EXT_FILTER, EXT_GESTURE, EXT_GESTURE_PICK, EXT_FILE
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
@@ -2336,12 +2336,6 @@ static void open_slot(Shell *s,const char *slot){
     if(page>=0)open_extension(s,page);
     else {snprintf(s->message,sizeof s->message,"%s",_("System action unavailable"));s->dirty=1;s->damage=(KuRect){0};}
 }
-static void open_settings(Shell *s,bool bindings,int section){
-    static const char *slots[]={NULL,NULL,"keyboard","clock","identity","cpu","storage","dpi","battery","icons","font","about","actions"};
-    if(bindings)open_slot(s,physical_enabled?"buttons":"powerkey");
-    else if(section>0&&section<(int)(sizeof slots/sizeof slots[0])&&slots[section])open_slot(s,slots[section]);
-    else go(s,SETTINGS);
-}
 static void platform(Shell *s,const char *op,const char *value){
     const char *helper=getenv("KAARNE_PLATFORM");
     if(custom_platform&&!provider_supports(op)&&strcmp(op,"button-action"))
@@ -2485,7 +2479,6 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],ar
     case QUICK_OPEN:show_quick(s);break;
     case DISMISS:s->confirm=0;s->message[0]=0;break;
     case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
-    case POWEROFF_IMAGE:open_slot(s,"poweroff");break;
     case POWER_ACTION:if(arg==1){if(s->quick)show_quick(s);const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else if(arg==7){request_sleep(s,false);}else s->confirm=arg-1;break;
     case IDLE_MINUTES:case IDLE_DIM_MINUTES:case IDLE_BLANK_MINUTES:case IDLE_OFF_MINUTES:idle_set_minutes(s,a,arg);break;
     case SLEEP_MODE:if(arg>=0&&arg<=2&&(!arg||(sleep_modes()&(1u<<arg)))){s->sleep_mode=arg;config_save(s);}break;
@@ -2638,7 +2631,6 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],ar
         else snprintf(s->message,sizeof s->message,"%s",_("At least one page is required"));
         break;
     case WIFI:if(s->wifi_enabled>=0&&s->job.kind!=4&&s->job.kind!=7)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
-    case NETWORK_CHOOSE:if(s->wifi_enabled!=0)open_slot(s,"wifi");break;
     case TETHER_ACTION:if(s->tether_state==0||s->tether_state==1)query_tether(s,s->tether_state?"off":"on");break;
     case NETWORK_REFRESH:sample(s);if(s->view==USB_SETTINGS){tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}break;
     case LIGHT:{
@@ -2649,7 +2641,6 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],ar
         int level=s->light_enabled>=0?s->light_level:s->light;
         int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
         commit_slider(s,LIGHT,value);break;}
-    case GENERIC_SYSTEM_SETTINGS:case KEY_BINDINGS:open_settings(s,a==KEY_BINDINGS,a==GENERIC_SYSTEM_SETTINGS?arg:0);break;
     case SYSTEM_SETTINGS:go(s,SETTINGS);break;
     case KEYBOARD:keyboard_message(s,1);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
@@ -2715,8 +2706,8 @@ static bool quick_hold(Shell *s,int a,int arg){
     else if(a==GO&&arg==SETTINGS)view=SETTINGS;
     else if(a==KEYBOARD){
         go(s,SETTINGS);
-        if(native_settings_available()&&has_program("kaarne-keyboard"))open_settings(s,false,2);
-        else go(s,INPUT);
+        go(s,INPUT);
+        if(native_settings_available()&&has_program("kaarne-keyboard"))open_slot(s,"keyboard");
         return true;
     }
     else if(a==GO&&arg==DISPLAY_SETTINGS)view=DISPLAY_SETTINGS;

@@ -28,15 +28,14 @@ static inline bool ka_button_catalog(KaButtonCatalog *c,const char *path,bool ru
         if(strncmp(line,"button\t",7))continue;
         char *id=line+7,*en=strchr(id,'\t');if(!en){ok=false;break;}*en++=0;
         char *ru=strchr(en,'\t');if(!ru){ok=false;break;}*ru++=0;
-        char *mode=strchr(ru,'\t');if(mode)*mode++=0;
+        char *mode=strchr(ru,'\t');if(!mode){ok=false;break;}*mode++=0;
         if(!*id||strspn(id,"0123456789")!=strlen(id)||strlen(id)>2){ok=false;break;}
         int k=atoi(id);const char *name=russian?ru:en;
         if(k>=KA_MAX_KEYS||!*name||strlen(name)>=sizeof c->names[k]){ok=false;break;}
         uint32_t bit=UINT32_C(1)<<k;
         if(c->active&bit){ok=false;break;}
         c->active|=bit;
-        if(mode){if(!strcmp(mode,"release"))c->release|=bit;else if(strcmp(mode,"press")){ok=false;break;}}
-        else if(k==KA_LEGACY_KEYS)c->release|=bit;
+        if(!strcmp(mode,"release"))c->release|=bit;else if(strcmp(mode,"press")){ok=false;break;}
         strcpy(c->names[k],name);
     }
     if(ferror(f))ok=false;
