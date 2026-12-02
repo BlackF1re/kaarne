@@ -2069,19 +2069,7 @@ static void quick_draw(Shell *s){
     noverlay=min(s->target_count,32);memcpy(overlay_targets,s->targets,(size_t)noverlay*sizeof(Target));
     s->target_count=saved;memcpy(s->targets,old,(size_t)saved*sizeof(Target));
 }
-static void apply_theme(Shell *s){
-    KuCanvas *c=&s->ui;
-    /* Colors retain their allocated pixel identities on TrueColor visuals. */
-    static const int light[]={15,14,12,7,5,9,2,0};
-    static const int dark[]={0,2,4,8,11,6,13,15};
-    for(int i=0;i<KU_COLOR_COUNT;i++){
-        int n=(s->theme==1?dark:light)[i];
-        if(s->theme==2)n=n>=8?15:0;
-        XftColorFree(c->display,c->visual,c->colormap,&c->colors[i]);
-        unsigned short g=(unsigned short)(n*4369u);XRenderColor color={g,g,g,65535};
-        if(!XftColorAllocValue(c->display,c->visual,c->colormap,&color,&c->colors[i]))abort();
-    }
-}
+static void apply_theme(Shell *s){ku_theme(&s->ui,s->theme);}
 /* Stacked edge reservations use the distance from the physical edge. */
 static void dock(Shell *s,Window win,int edge,int thickness,int enabled){
     int x=margins[2],y=margins[1],w=max(1,root_w-margins[2]-margins[3]),h=max(1,root_h-margins[0]-margins[1]);

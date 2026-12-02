@@ -50,6 +50,7 @@ bool ku_open(KuCanvas *, Display *, Drawable, Visual *, Colormap);
 void ku_close(KuCanvas *);
 void ku_target(KuCanvas *, Drawable);
 void ku_font_scale(KuCanvas *, int percent);
+void ku_theme(KuCanvas *, int theme);
 void ku_reload_font(KuCanvas *);
 void ku_clip(KuCanvas *, KuRect);
 void ku_unclip(KuCanvas *);

@@ -552,7 +552,9 @@ def main(bindings=False, initial_page=None):
         for name,value in ((tr("Kaarne UI"),"0.2.0"),(tr("Operating system"),release.get("PRETTY_NAME",release.get("NAME",""))),
                            (tr("Kernel"),os.uname().release),(tr("Session"),"X11")):
             if value:
-                label(p,name);ttk.Label(p,text=value,wraplength=520).pack(fill="x",pady=(0,8))
+                row=ttk.Frame(p);row.pack(fill="x",pady=4)
+                ttk.Label(row,text=name,font=colors["secondary"],foreground=muted).pack(anchor="w")
+                ttk.Label(row,text=value,wraplength=520).pack(anchor="w")
         p=page("Icon theme")
         label(p,"Icon theme")
         names=installed_icon_themes()
@@ -718,6 +720,7 @@ def main(bindings=False, initial_page=None):
             meter.set(used)
             mount_button.state(["!disabled" if allowed and not points else "disabled"])
             unmount_button.state(["!disabled" if allowed and points else "disabled"])
+            pages["Storage"].schedule()
         listing.bind("<<ListboxSelect>>",show_device)
         def refresh_storage():
             work(list_devices,show_devices)

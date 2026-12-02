@@ -53,6 +53,18 @@ bool ku_open(KuCanvas *c,Display *d,Drawable target,Visual *v,Colormap map) {
 fail:
     ku_close(c);return false;
 }
+void ku_theme(KuCanvas *c,int theme){
+    static const int light[]={15,14,12,7,5,9,2,0};
+    static const int dark[]={0,2,4,8,11,6,13,15};
+    for(int i=0;i<KU_COLOR_COUNT;i++){
+        int n=(theme==1?dark:light)[i];if(theme==2)n=n>=8?15:0;
+        XRenderColor color={(unsigned short)(n*4369u),(unsigned short)(n*4369u),(unsigned short)(n*4369u),65535};
+        XftColor next;
+        if(XftColorAllocValue(c->display,c->visual,c->colormap,&color,&next)){
+            XftColorFree(c->display,c->visual,c->colormap,&c->colors[i]);c->colors[i]=next;
+        }
+    }
+}
 void ku_close(KuCanvas *c) {
     if(!c||!c->display)return;
     for(unsigned i=0;i<KU_FONT_COUNT;i++){

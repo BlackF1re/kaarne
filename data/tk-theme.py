@@ -126,7 +126,7 @@ def install_controls(root,c):
         focus=rounded(root,size,size,r,fill,ink,3)
         down=rounded(root,size,size,r,action,ink,2)
         off=rounded(root,size,size,r,paper,line,stroke)
-        style.element_create(name,"image",normal,("disabled",off),("pressed",down),("focus",focus),border=r,sticky="nsew")
+        style.element_create(name,"image",normal,("disabled",off),("pressed",down),("focus",focus),border=r,padding=0,sticky="nsew")
     face("Kaarne.Button",surface)
     face("Kaarne.Primary",action,edge=action)
     face("Kaarne.Quiet",paper,stroke=0)
@@ -143,9 +143,13 @@ def install_controls(root,c):
     style.configure("Primary.TButton",foreground=paper)
     style.map("Primary.TButton",foreground=[("disabled",disabled),("pressed",paper),("!disabled",paper)])
     style.configure("Icon.TButton",padding=(16,16))
+    # Label images on the X11 Tk button use a disabled stipple. Keep the
+    # disabled icon visually quiet without Tk adding a white checkerboard.
+    style.layout("Inactive.Icon.TButton",style.layout("Icon.TButton"))
+    style.configure("Inactive.Icon.TButton",padding=(16,16),foreground=disabled)
     style.configure("Primary.TButton",anchor="center")
     for name in ("Row.TButton","Selected.Row.TButton"):
-        style.configure(name,anchor="w",padding=(16,pad))
+        style.configure(name,anchor="w",padding=(16,0))
     style.layout("TEntry",[("Kaarne.Field",{"sticky":"nsew","children":[("Entry.padding",{"sticky":"nsew","children":[("Entry.textarea",{"sticky":"nsew"})]})]})])
     style.configure("TEntry",padding=(16,pad),insertcolor=ink,selectbackground=action,selectforeground=paper)
     style.map("TEntry",foreground=[("disabled",disabled),("!disabled",ink)])
@@ -167,7 +171,7 @@ def install_controls(root,c):
         indicator="Kaarne."+name+".indicator"
         style.element_create(indicator,"image",off,("selected",on),sticky="w")
         style.layout(name,[("Kaarne.Quiet",{"sticky":"nsew","children":[(name[1:]+".padding",{"sticky":"nsew","children":[(indicator,{"side":"left","sticky":"w"}),(name[1:]+".label",{"side":"left","sticky":"w"})]})]})])
-        style.configure(name,padding=(16,16))
+        style.configure(name,padding=(16, max(0,(64-max(32,tkfont.Font(root=root,font=c["body"]).metrics("linespace")))//2)))
         style.map(name,foreground=[("disabled",disabled)])
     style.configure("TLabel",font=c["body"],anchor="w",justify="left")
     style.configure("TFrame",background=paper)
@@ -175,13 +179,14 @@ def install_controls(root,c):
 def icon_button(parent,kind,command):
     root=parent._root()
     b=ttk.Button(parent,image=root._kaarne_glyphs[kind],style="Icon.TButton",command=command,takefocus=True)
-    b._kaarne_kind=kind
+    b._kaarne_kind=kind;b._kaarne_command=command;b._kaarne_enabled=True
     return b
 
 def set_icon_enabled(b,enabled):
+    b._kaarne_enabled=enabled
     b.state(["!disabled" if enabled else "disabled"])
     root=b._root()
-    b.configure(image=(root._kaarne_glyphs if enabled else root._kaarne_disabled)[b._kaarne_kind])
+    b.configure(image=(root._kaarne_glyphs[b._kaarne_kind],"disabled",root._kaarne_disabled[b._kaarne_kind]),takefocus=enabled)
 
 def header(parent,title,back):
     row=ttk.Frame(parent)
@@ -283,8 +288,8 @@ class PagedList(ttk.Frame):
         self.values=[];self.selected=None;self.index=0;self.rows=rows;self.command=command
         self.pending=None;self.buttons=[]
         self.bar=PageBar(self,self.move)
-        self.bar.pack(side="bottom",fill="x",pady=(8,0))
-        body=ttk.Frame(self);body.pack(fill="both",expand=True)
+        self.body=ttk.Frame(self);self.body.pack(fill="both",expand=True)
+        body=self.body
         for i in range(rows):
             b=ttk.Button(body,style="Row.TButton",compound="right",command=lambda i=i:self.pick(i))
             b.place(x=0,y=i*64,relwidth=1,height=64)
@@ -309,6 +314,12 @@ class PagedList(ttk.Frame):
         self.pending=None
         pages=max(1,(len(self.values)+self.rows-1)//self.rows)
         self.index=max(0,min(self.index,pages-1))
+        if pages>1:self.bar.pack(side="bottom",fill="x",pady=(8,0),before=self.body)
+        else:self.bar.pack_forget()
+        if isinstance(self.master.master,PagedForm):
+            height=max(64,min(self.rows,len(self.values))*64)+(72 if pages>1 else 0)
+            if int(self.cget("height"))!=height:
+                self.configure(height=height);self.master.master.schedule()
         root=self._root();font=tkfont.Font(root=root,font=root._kaarne_colors["body"])
         for i,b in enumerate(self.buttons):
             n=self.index*self.rows+i
