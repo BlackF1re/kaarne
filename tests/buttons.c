@@ -24,5 +24,19 @@ int main(void){
     ka_buttons_edge(&b,0,2,8100,emit,NULL);ka_buttons_edge(&b,0,2,8200,emit,NULL);assert(n==6);
     ka_buttons_edge(&b,0,0,8300,emit,NULL);
     ka_buttons_edge(&b,0,1,8400,emit,NULL);assert(n==7&&!strcmp(last,"touch-toggle"));
+    assert(ka_button_valid("sys-reboot")&&!ka_button_valid("sys-../../sh"));
+    ka_buttons_defaults(&b);n=0;
+    strcpy(b.action[4][1],"sys-reboot");
+    ka_buttons_edge(&b,4,1,9000,emit,NULL);
+    ka_buttons_edge(&b,4,0,9100,emit,NULL);
+    ka_buttons_tick(&b,9450,emit,NULL);assert(n==1&&!strcmp(last,"lock"));
+    ka_buttons_edge(&b,4,1,9500,emit,NULL);
+    ka_buttons_edge(&b,4,0,9600,emit,NULL);
+    ka_buttons_edge(&b,4,1,9700,emit,NULL);
+    ka_buttons_edge(&b,4,0,9800,emit,NULL);assert(n==2&&!strcmp(last,"light-toggle"));
+    ka_buttons_edge(&b,4,1,9900,emit,NULL);
+    ka_buttons_tick(&b,10900,emit,NULL);assert(n==3&&!strcmp(last,"sys-reboot"));
+    ka_buttons_edge(&b,4,2,11000,emit,NULL);
+    ka_buttons_edge(&b,4,0,11100,emit,NULL);assert(n==3);
     puts("Physical button gestures: OK");
 }

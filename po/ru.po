@@ -951,6 +951,9 @@ msgstr "Интервал повтора Backspace (мс)"
 msgid "Keyboard layouts (up to four, in switching order)"
 msgstr "Раскладки клавиатуры (до четырёх, в порядке переключения)"
 
+msgid "Hold interval (ms)"
+msgstr "Интервал удержания (мс)"
+
 msgid "Hold / double interval (ms)"
 msgstr "Интервалы удержания и двойного нажатия (мс)"
 

@@ -651,7 +651,7 @@ static void home_tools(Shell *s,int x,int y,int width,int height,int landscape){
     char battery[32],frontlight[32],clock[32],windows_count[32];
     time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);
     battery_label(s->battery_state,battery);
-    snprintf(frontlight,sizeof frontlight,s->light>=0?"%d%%":"—",s->light);
+    snprintf(frontlight,sizeof frontlight,s->light>=0?"%d%%":"вЂ”",s->light);
     if(s->widget_mask&32)read_windows(s);
     snprintf(windows_count,sizeof windows_count,"%d",s->window_count);
     const char *names[]={_("Memory"),_("Storage"),_("Battery"),_("Clock"),_("Frontlight"),_("Open windows")};
@@ -758,7 +758,7 @@ static void applications(Shell *s){
     }
     if(!count){
         ku_icon(&s->ui,(KuRect){(s->w-40)/2,y+4,40,40},KU_SEARCH,KU_MUTED);
-        ku_text(&s->ui,(KuRect){24,y+48,s->w-48,56},KU_BODY,KU_INK,s->job.kind==1?_("Loading applications…"):_("No matching applications"),true);
+        ku_text(&s->ui,(KuRect){24,y+48,s->w-48,56},KU_BODY,KU_INK,s->job.kind==1?_("Loading applicationsвЂ¦"):_("No matching applications"),true);
         if(*s->query&&bottom-y>=192)button(s,(KuRect){(s->w-240)/2,y+112,240,64},_("Clear search"),KU_SECONDARY_BUTTON,QUERY,-1);
     }
     pagination(s,bottom-68,s->app_page,pages);
@@ -874,7 +874,8 @@ static bool show_sleep_cover(Shell *s){
 static bool valid_power_key_action(const char *a){
     return !strcmp(a,"lock")||!strcmp(a,"light")||!strcmp(a,"sleep")||!strcmp(a,"poweroff")||!strcmp(a,"none")||!strcmp(a,"touch-toggle");
 }
-static int read_power_key(Shell *s){
+static int read_power_key(Shell *s, bool *configured){
+    if(configured)*configured=false;
     strcpy(power_key_single,"lock");strcpy(power_key_double,"light");
     char path[sizeof s->config];size_t n=strlen(s->config);
     if(n<strlen("/desktop.conf")||n>=sizeof path)return 350;
@@ -886,7 +887,7 @@ static int read_power_key(Shell *s){
     char a[16],b[16],extra[2];int ms;
     int got=fscanf(f,"%15s %15s %d %1s",a,b,&ms,extra);fclose(f);
     if(got==3&&valid_power_key_action(a)&&valid_power_key_action(b)&&ms>=200&&ms<=750){
-        strcpy(power_key_single,a);strcpy(power_key_double,b);return ms;
+        strcpy(power_key_single,a);strcpy(power_key_double,b);if(configured)*configured=true;return ms;
     }
     return 350;
 }
@@ -897,10 +898,10 @@ static void queue_power_key(Shell *s,long count){
     if(s->blank.window){idle_blank_close(s);power_key_deadline=0;return;}
     if(session_suspending)return;
     if(count==2||(power_key_deadline&&(long)(power_key_deadline-now)>=0)){
-        if(!power_key_deadline)read_power_key(s);
+        if(!power_key_deadline)read_power_key(s,NULL);
         power_key_deadline=0;strcpy(power_key_pending,power_key_double);
     }else{
-        int delay=read_power_key(s);
+        int delay=read_power_key(s,NULL);
         power_key_deadline=now+(unsigned long)delay;
     }
 }
@@ -1109,7 +1110,7 @@ static void usb_settings(Shell *s){
     int y=heading(s,_("USB"),1);
     bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;
     if(getenv("KAARNE_TETHER_COMMAND")){
-        const char *state=s->tether_state==1?_("Enabled"):s->tether_state==0?_("Disabled"):s->tether_state==2?_("Applying…"):_("Unknown");
+        const char *state=s->tether_state==1?_("Enabled"):s->tether_state==0?_("Disabled"):s->tether_state==2?_("ApplyingвЂ¦"):_("Unknown");
         if(s->body_h-y<232&&s->w>=440){
             int half=(s->w-56)/2;
             text(s,(KuRect){24,y,half,40},KU_BODY,KU_INK,_("USB tethering"));
@@ -1253,12 +1254,12 @@ static void desktop_settings(Shell *s){
     if(s->app_page>0){settings_row(s,(KuRect){24,y,s->w-48,64},_("Widgets"),"@view-grid",KU_GRID,GO,WIDGETS);button(s,(KuRect){24,y+72,(s->w-56)/2,64},_("New folder"),KU_SECONDARY_BUTTON,FOLDER_NEW,0);button(s,(KuRect){32+(s->w-56)/2,y+72,(s->w-56)/2,64},_("New shortcut"),KU_SECONDARY_BUTTON,SHORTCUT_NEW,0);pagination(s,s->body_h-68,1,2);return;}
     check(s,(KuRect){24,y,s->w-48,64},_("Add new applications automatically"),s->auto_add,TOGGLE,CFG_AUTO);y+=72;
     check(s,(KuRect){24,y,s->w-48,64},_("Show application labels"),s->show_labels,TOGGLE,CFG_LABELS);y+=72;
-    char value[64];snprintf(value,sizeof value,"%d × %d",s->columns,s->rows);
+    char value[64];snprintf(value,sizeof value,"%d Г— %d",s->columns,s->rows);
     text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,_("Grid"));y+=32;
     KuRect r={24,y,s->w-48,64};ku_dropdown(&s->ui,r,value,dropdown,flags(s));target(s,r,GRID,-1);y+=72;
     int compact=s->body_h-y<328&&s->w>=440,half=(s->w-56)/2;
     if(dropdown){
-        const char *names[]={"3 × 4","4 × 5","5 × 6","4 × 3"};
+        const char *names[]={"3 Г— 4","4 Г— 5","5 Г— 6","4 Г— 3"};
         const int c[]={3,4,5,4},rr[]={4,5,6,3};
         int cols=(s->body_h-y<264&&s->w>=440)?2:1,w=(s->w-48)/cols;
         ku_surface(&s->ui,(KuRect){24,y,s->w-48,(4/cols)*64},12,KU_PAPER,KU_LINE,1);
@@ -1463,7 +1464,7 @@ static void input_settings(Shell *s){
     int y=heading(s,_("Input and language"),1);
     if(system_capability("KAARNE_SYSTEM_LOCALE_CONTROL")){
         char language[128];configured_locale(language);
-        const char *choices[]={"English","Русский"};
+        const char *choices[]={"English","Р СѓСЃСЃРєРёР№"};
         for(int i=0;i<2;i++){
             KuRect r={24,y,s->w-48,64};
             bool selected=i==1?!strncmp(language,"ru",2):!strncmp(language,"en",2);
@@ -1488,7 +1489,7 @@ static void widgets(Shell *s){
     battery_label(s->battery_state,battery);snprintf(light,sizeof light,"%d%%",max(0,s->light));
     time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);
     snprintf(windows,sizeof windows,"%d",s->window_count);
-    const char *values[]={memory_text,storage_text,battery,clock,s->light>=0?light:"—",windows};
+    const char *values[]={memory_text,storage_text,battery,clock,s->light>=0?light:"вЂ”",windows};
     int per=max(1,(s->body_h-y)/104)*cols;
     if(per<6)per=max(1,(s->body_h-y-72)/104)*cols;
     int pages=(6+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
@@ -1592,7 +1593,7 @@ static void select_field(Shell *s,int i){
 static void form_view(Shell *s){
     int rename=s->view==RENAME;
     int y=heading(s,rename?_("Name"):_("Shortcut properties"),1);
-    if(!rename&&!s->form_ready){text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,s->job.kind==6?_("Saving…"):_("Loading…"));return;}
+    if(!rename&&!s->form_ready){text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,s->job.kind==6?_("SavingвЂ¦"):_("LoadingвЂ¦"));return;}
     const char *labels[]={_("Name"),_("Command"),_("Working directory"),_("Icon name or path")};
     int end=rename?1:4;
     int columns=!rename&&s->body_h<700&&s->w>=440?2:1;
@@ -1685,7 +1686,7 @@ static void modal_draw(Shell *s){
     int extra=(shown-1)*lh,h=240+extra,y=max(0,(modal_h-h)/2);
     s->target_count=0;
     ku_dialog(&s->ui,(KuRect){x,y,w,h},s->confirm?_("Confirm action"):_("Operation failed"),"");
-    for(int i=0;i<shown;i++)text(s,(KuRect){x+24,y+80+i*lh,w-48,lh},KU_SECONDARY,KU_INK,i==shown-1&&shown<count?"…":lines[i]);
+    for(int i=0;i<shown;i++)text(s,(KuRect){x+24,y+80+i*lh,w-48,lh},KU_SECONDARY,KU_INK,i==shown-1&&shown<count?"вЂ¦":lines[i]);
     if(s->confirm){
         button(s,(KuRect){x+24,y+152+extra,(w-56)/2,64},_("Cancel"),KU_SECONDARY_BUTTON,DISMISS,0);
         button(s,(KuRect){x+32+(w-56)/2,y+152+extra,(w-56)/2,64},_("Confirm"),KU_PRIMARY,CONFIRM,0);
@@ -1920,7 +1921,7 @@ static void draw_tabs(Shell *s){
             int shown=min(lines,max(1,(r.h-44)/line_height));
             window_icon(s,s->windows[i],(KuRect){r.x+(r.w-24)/2,r.y+8,24,24},app,bg,true);
             int y=r.y+36;
-            for(int line=0;line<shown;line++)ku_text(&s->ui,(KuRect){r.x+6,y+line*line_height,r.w-12,line_height},KU_SECONDARY,KU_INK,shown<lines&&line==shown-1?"…":wrapped[line],true);
+            for(int line=0;line<shown;line++)ku_text(&s->ui,(KuRect){r.x+6,y+line*line_height,r.w-12,line_height},KU_SECONDARY,KU_INK,shown<lines&&line==shown-1?"вЂ¦":wrapped[line],true);
         }else{
             window_icon(s,s->windows[i],(KuRect){r.x+12,r.y+(r.h-28)/2,28,28},app,bg,true);
             ku_text(&s->ui,(KuRect){r.x+48,r.y+4,r.w-60,r.h-8},KU_SECONDARY,KU_INK,label,false);
@@ -2817,13 +2818,20 @@ static Window create_window(Shell *s,int override,int w,int h){
 static void physical_action(void *ctx,const char *a){
     Shell *s=ctx;
     if(session_suspending||s->blank.window||!strcmp(a,"none"))return;
-    if(!strcmp(a,"touch-toggle")){request_touch(s);return;}
+    if(!strcmp(a,"touch-toggle")||(!strcmp(a,"sys-touch-power")&&getenv("KAARNE_BUTTON_CATALOG"))){
+        if(!pointer_fallback)request_touch(s);
+        return;
+    }
+    if(!strcmp(a,"lock")){spawn_command(s,"kaarne-session-event","toggle");return;}
     if((modal||s->confirm||*s->message)&&(!strcmp(a,"recent-apps")||!strcmp(a,"desktop-home")||!strcmp(a,"applications")))return;
     if(s->job.kind==10||s->job.kind==11)job_cancel(s);
     /* A foreign keyboard grab (including a locker) must not be bypassed. */
     if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
     XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
-    if(!strcmp(a,"keyboard"))keyboard_message(s,1);
+    if(ka_system_button_action(a)){if(getenv("KAARNE_BUTTON_CATALOG"))platform(s,"button-action",a);}
+    else if(!strcmp(a,"sleep"))request_sleep(s,false);
+    else if(!strcmp(a,"poweroff"))platform(s,"poweroff",NULL);
+    else if(!strcmp(a,"keyboard"))keyboard_message(s,1);
     else if(!strcmp(a,"recent-apps"))go(s,WINDOWS);
     else if(!strcmp(a,"desktop-home"))go(s,HOME);
     else if(!strcmp(a,"applications"))open_catalog(s);
@@ -2842,22 +2850,39 @@ static void physical_pointer(Shell *s){
     e.xclient.data.l[0]=2;e.xclient.data.l[1]=pointer_vertical?2:1;XSendEvent(s->d,s->root,False,StructureNotifyMask,&e);XFlush(s->d);
 }
 static void reload_buttons(Shell *s){
+    ka_buttons_defaults(&physical_keys);
     if(!*s->config)return;
     char path[sizeof s->config];memcpy(path,s->config,strlen(s->config)+1);
     char *slash=strrchr(path,'/');
-    if(slash&&(size_t)(slash-path)+sizeof "/buttons.conf"<=sizeof path){
-        strcpy(slash,"/buttons.conf");FILE *f=fopen(path,"r");if(f){(void)ka_buttons_load(&physical_keys,f);fclose(f);}
+    if(slash&&(size_t)(slash-path)+sizeof "/button-bindings.conf"<=sizeof path){
+        strcpy(slash,"/buttons.conf");
+        FILE *f=fopen(path,"r");
+        if(f){(void)ka_buttons_load(&physical_keys,f,KA_LEGACY_KEYS);fclose(f);}
+        if(getenv("KAARNE_BUTTON_CATALOG")){
+            strcpy(slash,"/button-bindings.conf");
+            f=fopen(path,"r");
+            bool loaded=f&&ka_buttons_load(&physical_keys,f,KA_KEYS);
+            if(f)fclose(f);
+            if(!loaded){
+                bool configured;
+                read_power_key(s,&configured);
+                if(configured){
+                    strcpy(physical_keys.action[4][0],!strcmp(power_key_single,"light")?"light-toggle":power_key_single);
+                    strcpy(physical_keys.action[4][2],!strcmp(power_key_double,"light")?"light-toggle":power_key_double);
+                }
+            }
+        }
     }
 }
 static void physical_edge(Shell *s,const XClientMessageEvent *e){
     if(!physical_enabled)return;
     long k=e->data.l[0],v=e->data.l[1];
     if(k==-1){ka_buttons_cancel(&physical_keys);return;}
-    if(k<0||k>=KA_KEYS||v<0||v>2)return;
+    if(k<0||k>=KA_KEYS||v<0||v>2||(k==KA_LEGACY_KEYS&&!getenv("KAARNE_BUTTON_CATALOG")))return;
     if(session_suspending){ka_buttons_cancel(&physical_keys);return;}
     XResetScreenSaver(s->d);
     if(s->blank.window){if(v==0){idle_blank_close(s);ka_buttons_cancel(&physical_keys);}return;}
-    if(pointer_fallback){
+    if(pointer_fallback&&k<KA_LEGACY_KEYS){
         if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
         XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
         if(k==2&&v==1){pointer_vertical=!pointer_vertical;physical_pointer(s);}
@@ -3001,7 +3026,7 @@ int main(int argc,char **argv){
     if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
        (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne UI 0.2.0");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
@@ -3053,7 +3078,13 @@ int main(int argc,char **argv){
         }
         if(touch_pending&&!session_suspending){
             if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
-            if(s->job.fd<0){touch_pending=false;if(touch_allowed(s))platform(s,"touch-toggle",NULL);}
+            if(s->job.fd<0){
+                touch_pending=false;
+                if(touch_allowed(s)){
+                    if(getenv("KAARNE_BUTTON_CATALOG"))platform(s,"button-action","sys-touch-power");
+                    else platform(s,"touch-toggle",NULL);
+                }
+            }
         }
         if(!session_suspending&&!slider.drag.active&&s->job.fd<0){
             const char *helper=getenv("KAARNE_PLATFORM");

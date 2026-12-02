@@ -5,6 +5,7 @@ import gettext
 import glob
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -382,6 +383,67 @@ def save_power_key(single,double,interval):
         os.replace(tmp,path)
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
+
+def button_catalog():
+    path=os.environ.get("KAARNE_BUTTON_CATALOG")
+    if not path:
+        return [], {}
+    keys={}
+    actions={}
+    russian=tr("Apply")=="Применить"
+    for row in read(Path(path)).splitlines():
+        fields=row.split("\t")
+        if len(fields)!=4:
+            continue
+        kind,key,en,ru=fields
+        if kind=="button" and key in ("0","1","2","3","4"):
+            keys[int(key)]=ru if russian else en
+        if kind=="action" and re.fullmatch(r"sys-[a-z0-9-]{1,19}",key):
+            if key!="sys-touch-power" or (touch_power_available() and not os.environ.get("KAARNE_POINTER_FALLBACK")):
+                actions[key]=ru if russian else en
+    return [keys[i] for i in range(5)] if len(keys)==5 else [], actions
+
+
+def read_button_bindings():
+    def valid_timers(raw):
+        try:
+            return 300<=int(raw[0])<=2000 and 200<=int(raw[1])<=750
+        except (ValueError, IndexError):
+            return False
+
+    raw=read(dpi_path().with_name("button-bindings.conf")).split()
+    if len(raw)==17 and valid_timers(raw) and all(
+            a in (*BUTTON_ACTIONS,"lock","sleep","poweroff") or re.fullmatch(r"sys-[a-z0-9-]{1,19}",a)
+            for a in raw[2:]):
+        return raw
+    raw=read(dpi_path().with_name("buttons.conf")).split()
+    if len(raw)!=14 or not valid_timers(raw) or not all(a in BUTTON_ACTIONS for a in raw[2:]):
+        raw=["1000","350",*BUTTON_DEFAULTS]
+    try:
+        single,double,interval=(read(power_key_path()) or "lock light 350").split()
+        power_key_policy(single,double,interval)
+    except ValueError:
+        single,double="lock","light"
+    return [*raw, "light-toggle" if single=="light" else single, "none",
+            "light-toggle" if double=="light" else double]
+
+
+def save_button_bindings(hold,double,actions,allowed):
+    if not (300<=int(hold)<=2000 and 200<=int(double)<=750 and
+            len(actions)==15 and all(a in allowed for a in actions)):
+        raise ValueError(tr("Invalid button bindings"))
+    import tempfile
+    path=dpi_path().with_name("button-bindings.conf")
+    path.parent.mkdir(parents=True,exist_ok=True)
+    fd,tmp=tempfile.mkstemp(prefix=".buttons-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"w") as out:
+            out.write(" ".join((str(int(hold)),str(int(double)),*actions))+"\n")
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
 
 def battery_thresholds(warning,critical):
     w,c=int(warning),int(critical)
@@ -858,7 +920,58 @@ def main(bindings=False, initial_page=None):
                 numbers.get(),key_gap.get(),layouts,repeat.get())
         button(p,"Apply",lambda:validated(apply_keyboard)).pack(fill="x",pady=8)
 
-    if os.environ.get("KAARNE_PHYSICAL_BUTTONS")=="1":
+    keys,system_actions=button_catalog()
+    if keys:
+        p=page("Buttons")
+        raw=read_button_bindings()
+        builtin=tuple(a for a in BUTTON_ACTIONS if a!="touch-toggle")+("lock","sleep","poweroff")
+        display_action,_=action_labels(builtin)
+        names={a:display_action(a) for a in builtin}
+        names.update(system_actions)
+        aliases={"touch-toggle":"sys-touch-power"}
+        for action_id in raw[2:]:
+            if action_id.startswith("sys-") and action_id not in names:
+                names[action_id]=action_id
+
+        # A separate gesture selector per row preserves all three bindings while editing.
+        actions=[aliases.get(a,a) for a in raw[2:]]
+        available=tuple(a for a in (*builtin,*system_actions) if a in names)
+        table=ttk.Frame(p)
+        table.pack(fill="x")
+        table.columnconfigure(2,weight=1)
+        for index,name in enumerate(keys):
+            ttk.Label(table,text=name).grid(row=index,column=0,sticky="w",padx=(0,8),pady=5)
+            gesture=Choice(table,values=(tr("Short"),tr("Double"),tr("Hold")),state="readonly",width=9)
+            gesture.grid(row=index,column=1,sticky="ew",padx=(0,8),pady=5)
+            action=Choice(table,state="readonly",width=12)
+            action.grid(row=index,column=2,sticky="ew",pady=5)
+            gesture.current(0)
+            def update(_=None,index=index,gesture=gesture,action=action):
+                offset=index*3+(0,2,1)[gesture.current()]
+                selected=actions[offset]
+                options=available if selected in available else (*available,selected)
+                action["values"]=tuple(names.get(a,a) for a in options)
+                action.current(options.index(selected))
+            def assign(_=None,index=index,gesture=gesture,action=action):
+                offset=index*3+(0,2,1)[gesture.current()]
+                choice=action.current()
+                if 0<=choice<len(available):
+                    actions[offset]=available[choice]
+            gesture.bind("<<ComboboxSelected>>",update)
+            action.bind("<<ComboboxSelected>>",assign)
+            update()
+        hold=tk.StringVar(value=raw[0]);double=tk.StringVar(value=raw[1])
+        label(p,"Hold interval (ms)")
+        Choice(p,textvariable=hold,values=sorted({300,500,750,1000,1500,2000,int(raw[0])}),
+               state="readonly",width=6).pack(anchor="w")
+        label(p,"Double-press interval (ms)")
+        Choice(p,textvariable=double,values=sorted({200,250,300,350,400,450,500,600,750,int(raw[1])}),
+               state="readonly",width=6).pack(anchor="w")
+        button(p,"Apply",lambda:act(save_button_bindings,hold.get(),double.get(),actions,
+                                   {*names,"sys-touch-power"})).pack(fill="x",pady=8)
+        if "sys-touch-power" in system_actions:
+            label(p,"Touchscreen power: repeat the same physical gesture to restore touch. Reboot also restores it.")
+    elif os.environ.get("KAARNE_PHYSICAL_BUTTONS")=="1":
         p=page("Buttons")
         raw=read(dpi_path().with_name("buttons.conf")).split()
         if len(raw)!=14 or not all(a in BUTTON_ACTIONS for a in raw[2:]):
@@ -879,7 +992,7 @@ def main(bindings=False, initial_page=None):
                 ttk.Label(line,text=gesture,width=9).pack(side="left")
                 Choice(line,textvariable=entries[k*3+j],values=tuple(map(display_action,available)),state="readonly",width=10).pack(side="left",expand=True,fill="x")
         button(p,"Apply",lambda:act(save_buttons,hold.get(),double.get(),[stored_action(v.get()) for v in entries])).pack(fill="x",pady=8)
-    if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
+    if not keys and os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
         p=page("Power button")
         try:
             single,power_double,interval=(read(power_key_path()) or "lock light 350").split()
