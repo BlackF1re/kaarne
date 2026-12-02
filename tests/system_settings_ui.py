@@ -1,5 +1,5 @@
 """Launch the real companion under Xvfb with all capability pages present."""
-import os, runpy, tempfile, time
+import os, runpy, tempfile, time, subprocess
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
@@ -101,9 +101,28 @@ with tempfile.TemporaryDirectory() as directory:
             wait(lambda:not button("Apply thresholds").instate(["disabled"]))
             button("Apply thresholds").invoke()
             wait(lambda:("/mock/provider","battery-settings","10","3") in requests)
+            wait(lambda:not button("Apply thresholds").instate(["disabled"]))
+            previews=Path("build/settings-previews");previews.mkdir(parents=True,exist_ok=True)
+            screen=f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}"
+            for name in selector.cget("values"):
+                choose(name)
+                form=next(w for w in descendants(root) if hasattr(w,"groups") and hasattr(w,"bar") and w.winfo_viewable())
+                root.update_idletasks();form.reflow();root.update()
+                seen=set()
+                for page in range(len(form.groups)):
+                    root.update()
+                    for w in form.content.pack_slaves():
+                        assert w.winfo_viewable(),(name,page,"invisible",str(w))
+                        assert w.winfo_y()+w.winfo_height()<=form.content.winfo_height(),(name,page,"clipped",str(w))
+                        seen.add(w)
+                    # Capture the actual Tk/X11 window, not a mock.
+                    if os.environ.get("KAARNE_CAPTURE_SETTINGS")=="1":
+                        subprocess.run(["import","-window",hex(root.winfo_id()),str(previews/f"{screen}-{name.replace(' ','-')}-{page+1}.png")],check=True,timeout=8)
+                    if page+1<len(form.groups):form.bar.next.invoke()
+                assert len(seen)==len(form.items),(name,"inaccessible widgets")
             root.quit()
         root.after(100,check)
-        root.after(20000,lambda:(errors.append("UI timeout"),root.quit()))
+        root.after(35000,lambda:(errors.append("UI timeout"),root.quit()))
         return root
     tk.Tk=new_root
     try:g["main"]()

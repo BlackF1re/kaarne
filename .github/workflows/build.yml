@@ -87,7 +87,7 @@ jobs:
               localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
               ;;
             controls)
-              apt-get install -y --no-install-recommends make gettext python3-gi gir1.2-gtk-3.0 dbus-daemon openbox procps locales
+              apt-get install -y --no-install-recommends make gettext python3-gi gir1.2-gtk-3.0 dbus-daemon openbox procps locales imagemagick
               localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
               chmod +x build/test-* build/auth_kaarne build/desktop build/wifi
               ;;
@@ -144,7 +144,8 @@ jobs:
           set -eux
           make check-built PKG_CONFIG=true
           dbus-run-session -- xvfb-run -a -s "-noreset -screen 0 760x1024x16" python3 tests/keyboard.py /usr/bin/kaarne-keyboard
-          xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/system_settings_ui.py
+          KAARNE_CAPTURE_SETTINGS=1 xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/system_settings_ui.py
+          KAARNE_CAPTURE_SETTINGS=1 xvfb-run -a -s "-noreset -screen 0 1024x758x16" python3 tests/system_settings_ui.py
           xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/system_settings_sections.py
           xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/companion_controls.py
           xvfb-run -a -s "-noreset -screen 0 1024x758x16" python3 tests/companion_controls.py
@@ -160,6 +161,13 @@ jobs:
           path: |
             build/previews/*.png
             build/ui-*.log
+          if-no-files-found: warn
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'controls'
+        with:
+          name: kaarne-settings-previews
+          path: build/settings-previews/*.png
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4

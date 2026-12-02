@@ -44,7 +44,7 @@ with tempfile.TemporaryDirectory() as tmp:
     index=listing.index*listing.rows
     listing.buttons[0].invoke();root.update()
     assert combo.popup is None and combo.get()==f"Value {index}"
-    combo.open();root.update();combo.popup.event_generate("<Escape>");root.update()
+    combo.open();root.update();combo.popup.focus_force();combo.popup.event_generate("<Escape>");root.update()
     assert combo.popup is None
     assert not any(isinstance(w,(tk.Scrollbar,ttk.Scrollbar,tk.Listbox)) for w in root.winfo_children())
     root.destroy()

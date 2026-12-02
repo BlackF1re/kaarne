@@ -37,6 +37,9 @@ with tempfile.TemporaryDirectory() as tmp:
                 # The standalone selector is deliberately not mapped on deep links.
                 assert not any(isinstance(w,ttk.Combobox) and w.winfo_viewable() for w in root.winfo_children())
                 if available:
+                    root.update_idletasks()
+                    form=next(w for w in descendants(root) if hasattr(w,"groups") and hasattr(w,"bar"))
+                    assert form.groups, "Focused section did not lay out"
                     combo=next(w for w in descendants(root) if isinstance(w,ttk.Combobox) and "TestIcons" in w.cget("values"))
                     combo.set("TestIcons")
                     apply=next(w for w in descendants(root) if isinstance(w,ttk.Button) and w.cget("text")==m["tr"]("Apply"))

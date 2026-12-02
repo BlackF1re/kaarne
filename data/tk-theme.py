@@ -217,11 +217,12 @@ class PagedForm(ttk.Frame):
         self.index=0;self.groups=[];self.items=None;self.pending=None;self.running=False
         self.bind("<Configure>",self.schedule)
         self.bind("<Map>",self.schedule)
+        self.content.bind("<Map>",lambda e:self.schedule())
     def schedule(self,event=None):
         if self.pending is None and not self.running:self.pending=self.after_idle(self.reflow)
     def reflow(self):
         self.pending=None
-        if self.running or not self.winfo_ismapped():return
+        if self.running or not self.winfo_viewable():return
         width,height=self.winfo_width(),self.winfo_height()
         if width<160 or height<100:return
         self.running=True
@@ -265,7 +266,9 @@ class PagedForm(ttk.Frame):
         index=max(0,min(self.index+delta,len(self.groups)-1))
         if index!=self.index:self.index=index;self.render()
     def reset(self):
-        self.index=0;self.schedule()
+        self.index=0
+        if self.winfo_viewable():self.reflow()
+        else:self.schedule()
 
 class PagedList(ttk.Frame):
     """A single selection list with fixed 64px rows and discrete pages."""
@@ -383,7 +386,7 @@ class Choice(ttk.Combobox):
         def outside(e):
             if not (x<=e.x_root<x+width and y<=e.y_root<y+height):
                 self.dismiss();self.focus_set();return "break"
-        popup.bind("<ButtonPress-1>",outside)
+        popup.bind("<ButtonRelease-1>",outside)
         popup.bind("<Escape>",lambda e:(self.dismiss(),self.focus_set(),"break")[-1])
         popup.bind("<Page_Up>",lambda e:listing.move(-1))
         popup.bind("<Page_Down>",lambda e:listing.move(1))
@@ -429,10 +432,14 @@ def dialog(parent,title,*,editable=False):
                 child.state(["disabled"]);enabled.append(child)
             disable(child)
     disable(parent)
-    heading=tk.StringVar(master=win,value=title)
-    header(win,heading,win.destroy)
+    win._kaarne_heading=tk.StringVar(master=win,value=title)
+    header(win,win._kaarne_heading,win.destroy)
     win.protocol("WM_DELETE_WINDOW",win.destroy)
     win.bind("<Escape>",lambda e:(win.destroy(),"break")[-1])
+    previous_escape=parent.bind("<Escape>")
+    previous_close=parent.protocol("WM_DELETE_WINDOW")
+    parent.bind("<Escape>",lambda e:(win.destroy(),"break")[-1])
+    parent.protocol("WM_DELETE_WINDOW",win.destroy)
     result=[None]
     def finish(value):
         result[0]=value;win.destroy()
@@ -440,6 +447,9 @@ def dialog(parent,title,*,editable=False):
         win.update_idletasks()
         if not editable:win.grab_set()
         parent.wait_window(win)
+        if parent.winfo_exists():
+            parent.tk.call("bind",str(parent),"<Escape>",previous_escape)
+            parent.protocol("WM_DELETE_WINDOW",previous_close)
         for child in enabled:
             if child.winfo_exists():child.state(["!disabled"])
         if previous and previous.winfo_exists():previous.focus_set()
