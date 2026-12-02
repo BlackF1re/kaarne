@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as tmp:
             raise
         return lock
     try:
-        start("Xvfb", ":95", "-screen", "0", "758x1024x16", "-extension", "Composite", "-nolisten", "tcp")
+        start("Xvfb","-noreset", ":95", "-screen", "0", "758x1024x16", "-extension", "Composite", "-nolisten", "tcp")
         wait(lambda: run("xdpyinfo"), "X server")
         setup = start("kaarne-lock-settings")
         wait(lambda: run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Lock Settings$"), "Settings")

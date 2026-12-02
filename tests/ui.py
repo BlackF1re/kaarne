@@ -47,7 +47,10 @@ def check_ui(size, display, language):
                           "case \"$1\" in status) cat \"$KAARNE_TETHER_STATE\";; "
                           "on|off) echo \"$1\" > \"$KAARNE_TETHER_STATE\"; echo pending;; *) exit 2;; esac\n")
         tether.chmod(0o755)
-        env = dict(os.environ, DISPLAY=display, XDG_DATA_HOME=str(root / "data"),
+        runtime = root / "runtime"
+        runtime.mkdir(mode=0o700)
+        env = dict(os.environ, DISPLAY=display, HOME=tmp, XDG_RUNTIME_DIR=str(runtime),
+                   XDG_DATA_HOME=str(root / "data"), XDG_CACHE_HOME=str(root / "cache"),
                    KAARNE_TETHER_COMMAND=str(tether), KAARNE_TETHER_LOG=str(tether_log), KAARNE_TETHER_STATE=str(tether_state),
                    KAARNE_SYSFS_ROOT=str(root / "sys"), KAARNE_PLATFORM=str(helper), KAARNE_TEST_LOG=str(log), KAARNE_SLEEP_MODE_CONTROL="1", KAARNE_IDLE_LIGHT_CONTROL="1",
                    XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
@@ -84,7 +87,7 @@ def check_ui(size, display, language):
         def key(k):
             run("xdotool", "key", "--clearmodifiers", k)
             time.sleep(.2)
-        x = subprocess.Popen(["Xvfb", display, "-screen", "0", size + "x16", "-nolisten", "tcp"])
+        x = subprocess.Popen(["Xvfb","-noreset", display, "-screen", "0", size + "x16", "-nolisten", "tcp"])
         children = [x]
         try:
             wait(lambda: run("xdpyinfo"), "Xvfb")
@@ -93,7 +96,11 @@ def check_ui(size, display, language):
             rc.write_text('<openbox_config xmlns="http://openbox.org/3.4/rc"><focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus><keyboard></keyboard></openbox_config>')
             wm = subprocess.Popen(["openbox", "--config-file", str(rc)], env=wm_env)
             children.append(wm)
-            wait(lambda: "(WINDOW)" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "EWMH window manager")
+            def wm_ready():
+                if wm.poll() is not None:
+                    raise RuntimeError(f"Openbox exited during startup on {display}: {wm.returncode}")
+                return "(WINDOW)" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK")
+            wait(wm_ready, "EWMH window manager")
             shell = subprocess.Popen(["kaarne"], env=env)
             children.append(shell)
             wait(lambda: visible("Kaarne"), "Shell window")

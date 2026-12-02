@@ -3,7 +3,8 @@ def check(position, display):
     with tempfile.TemporaryDirectory() as tmp:
         p=pathlib.Path(tmp); cfg=p/"config/kaarne";cfg.mkdir(parents=True)
         (cfg/"desktop.conf").write_text(f"version=1\ntabs=1\ntabs_position={position}\ntabs_hold=300\nposition=0\n")
-        env=dict(os.environ,DISPLAY=display,XDG_CONFIG_HOME=str(p/"config"),XDG_DATA_HOME=str(p/"data"),XDG_DATA_DIRS="/usr/share",LC_ALL="C.UTF-8")
+        runtime=p/"runtime";runtime.mkdir(mode=0o700)
+        env=dict(os.environ,DISPLAY=display,HOME=str(p),XDG_RUNTIME_DIR=str(runtime),XDG_CACHE_HOME=str(p/"cache"),XDG_CONFIG_HOME=str(p/"config"),XDG_DATA_HOME=str(p/"data"),XDG_DATA_DIRS="/usr/share",LC_ALL="C.UTF-8")
         children=[]
         def run(*args): return subprocess.check_output(args,env=env,stderr=subprocess.DEVNULL,text=True,timeout=8).strip()
         def wait(fn,label):
@@ -23,7 +24,7 @@ def check(position, display):
         def spawn(*args):
             child=subprocess.Popen(args,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);children.append(child);return child
         try:
-            spawn("Xvfb",display,"-screen","0","758x1024x16","-nolisten","tcp")
+            spawn("Xvfb","-noreset",display,"-screen","0","758x1024x16","-nolisten","tcp")
             wait(lambda:run("xdpyinfo"),"X server")
             spawn("openbox")
             wait(lambda:"(WINDOW)" in run("xprop","-root","_NET_SUPPORTING_WM_CHECK"),"WM")

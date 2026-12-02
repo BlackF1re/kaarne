@@ -42,7 +42,7 @@ with tempfile.TemporaryDirectory() as tmp:
         raise AssertionError(f"{label}: {commands()}")
     def input_event():
         subprocess.run(["xdotool","mousemove","1","1","mousemove","3","3","key","Shift_L"],env=env,check=True,timeout=5)
-    x=subprocess.Popen(["Xvfb",display,"-screen","0","758x1024x16","-nolisten","tcp"])
+    x=subprocess.Popen(["Xvfb","-noreset",display,"-screen","0","758x1024x16","-nolisten","tcp"])
     shell=None
     try:
         wait(lambda: subprocess.run(["xdpyinfo"],env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0,"X server")

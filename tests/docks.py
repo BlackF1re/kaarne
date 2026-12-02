@@ -4,6 +4,7 @@ Run with xvfb-run and the path to openbox or the patched Matchbox binary.
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,6 +13,9 @@ from settings_geometry import settings_location
 
 W,H=760,1024
 wm=sys.argv[1]
+# The synthetic capability layout below includes Display through xrdb.
+# Missing prerequisites must fail here, rather than clicking another row.
+assert shutil.which("xrdb"), "Install x11-xserver-utils for the Display capability fixture"
 env=dict(os.environ,LC_ALL="C.UTF-8")
 def run(*args, e=env):
     return subprocess.check_output(args,env=e,text=True,stderr=subprocess.DEVNULL,timeout=10).strip()

@@ -78,12 +78,12 @@ jobs:
         run: |
           set -eux
           apt-get update
-          apt-get install -y --no-install-recommends ./dist/*.deb python3 xvfb xauth xdotool x11-utils
+          apt-get install -y --no-install-recommends ./dist/*.deb python3 xvfb xauth xdotool x11-utils x11-xserver-utils
           case '${{ matrix.suite }}' in
             session) ;;
             idle) chmod +x build/test-idle-shell ;;
             interface)
-              apt-get install -y --no-install-recommends locales openbox xsecurelock xterm wmctrl imagemagick
+              apt-get install -y --no-install-recommends locales openbox xsecurelock xterm xfonts-base wmctrl imagemagick
               localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
               ;;
             controls)
@@ -94,6 +94,7 @@ jobs:
           esac
           kaarne --version
           kaarne --features | grep -Fxq idle-suspend-v1
+          command -v xrdb
           mkdir -p build/previews
       - name: Session startup, catalog and resident memory
         if: matrix.suite == 'session'
@@ -142,10 +143,10 @@ jobs:
         run: |
           set -eux
           make check-built PKG_CONFIG=true
-          dbus-run-session -- xvfb-run -a -s "-screen 0 760x1024x16" python3 tests/keyboard.py /usr/bin/kaarne-keyboard
-          xvfb-run -a -s "-screen 0 758x1024x16" python3 tests/system_settings_ui.py
-          xvfb-run -a -s "-screen 0 758x1024x16" python3 tests/system_settings_sections.py
-          xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" python3 tests/docks.py openbox
+          dbus-run-session -- xvfb-run -a -s "-noreset -screen 0 760x1024x16" python3 tests/keyboard.py /usr/bin/kaarne-keyboard
+          xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/system_settings_ui.py
+          xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/system_settings_sections.py
+          xvfb-run -a -s "-noreset -screen 0 760x1024x16 -nolisten tcp" python3 tests/docks.py openbox
           python3 tests/touch_power.py
           python3 tests/system_settings.py
           python3 tests/wifi_settings.py
@@ -154,7 +155,9 @@ jobs:
         if: always() && matrix.suite == 'interface'
         with:
           name: kaarne-ui-previews
-          path: build/previews/*.png
+          path: |
+            build/previews/*.png
+            build/ui-*.log
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4

@@ -33,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp:
             f"[Desktop Entry]\nType=Application\nName=Application {i:04d}\nExec=/bin/true\nCategories=Utility;\n")
     env = dict(os.environ, DISPLAY=":91", XDG_DATA_HOME=str(root / "data"),
                XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"), LC_ALL="C.UTF-8")
-    x = subprocess.Popen(["Xvfb", ":91", "-screen", "0", "760x1024x16", "-nolisten", "tcp"])
+    x = subprocess.Popen(["Xvfb","-noreset", ":91", "-screen", "0", "760x1024x16", "-nolisten", "tcp"])
     shell = None
     try:
         for i in range(100):
