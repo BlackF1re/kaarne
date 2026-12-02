@@ -3,28 +3,32 @@
 #define KAARNE_SETTINGS_PROVIDER_H
 #include <stdbool.h>
 #include <stddef.h>
-enum { KS_PAGES=24, KS_FIELDS=12, KS_OPTIONS=24, KS_VALUE=128 };
+enum { KS_PAGES=48, KS_FIELDS=24, KS_OPTIONS=1024, KS_VALUE=256 };
 enum { KS_READ_JOB=12, KS_WRITE_JOB=13 };
-typedef enum { KS_CHOICE, KS_NUMBER, KS_SWITCH, KS_STATUS, KS_ACTION } KsType;
+typedef enum { KS_CHOICE, KS_NUMBER, KS_SWITCH, KS_STATUS, KS_ACTION, KS_TEXT, KS_SECRET } KsType;
 typedef struct { char *id,*label; bool disabled; } KsOption;
 typedef struct {
     char *id,*label; KsType type;
     int min,max,step,option_count,actual,draft;
-    KsOption options[KS_OPTIONS];
-    char status[KS_VALUE];
+    KsOption *options;
+    bool dynamic;
+    char status[KS_VALUE], input[KS_VALUE];
 } KsField;
 typedef struct {
     char *id,*label,*slot,*confirm;
     int group,count;
-    bool loaded,refresh,failed;
+    bool loaded,refresh,failed,builtin;
     KsField fields[KS_FIELDS];
 } KsPage;
 typedef struct {
     KsPage *pages[KS_PAGES]; int count,current,choice,return_page,job_page;
-    int confirm_field;
+    int confirm_field,edit_field;
 } KsCatalog;
 KsCatalog *ks_load(const char *path,bool russian);
 void ks_free(KsCatalog *);
+int ks_find(const KsCatalog *,const char *);
+KsCatalog *ks_merge(KsCatalog *,KsCatalog *);
+void ks_clear_input(KsPage *);
 int ks_slot(const KsCatalog *,const char *);
 bool ks_state(KsPage *,const char *,size_t);
 bool ks_changed(const KsPage *);

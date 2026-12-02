@@ -46,7 +46,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
-    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, EXTERNAL_SETTINGS, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE
+    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, EXTERNAL_SETTINGS, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
@@ -2276,6 +2276,7 @@ static void go(Shell *s,int view){
             else history_push(s->view);
         }
     }
+    if(!same&&s->view==EXT_SETTINGS_VIEW&&s->extensions){ks_clear_input(extension_page(s));s->extensions->edit_field=-1;}
     edit_keyboard(s,0);s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;
     if(!same){s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};}
     dropdown=0;ku_cancel(&s->input);
@@ -2290,6 +2291,7 @@ static void go(Shell *s,int view){
 }
 static void back_to(Shell *s,int fallback){
     if(navigation_busy(s))return;
+    if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->edit_field>=0){s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->choice>=0){s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
     int origin=s->view,v=history_count?history[--history_count]:fallback;
     int n=history_count,selected=selected_page;
@@ -2418,9 +2420,15 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     switch(a){
     case EXT_OPEN:
         if(s->extensions&&arg>=0&&arg<s->extensions->count&&!navigation_busy(s)){
-            s->extensions->current=arg;s->extensions->choice=-1;s->extensions->pages[arg]->refresh=true;
+            ks_clear_input(extension_page(s));s->extensions->current=arg;s->extensions->choice=s->extensions->edit_field=-1;s->extensions->pages[arg]->refresh=true;
             go(s,EXT_SETTINGS_VIEW);s->app_page=0;s->input=(KuInput){0};
         }break;
+    case EXT_TEXT:{
+        KsPage *p=extension_page(s);if(!p||!p->loaded||p->refresh||extension_busy(s)||arg<0||arg>=p->count)break;
+        KsField *f=&p->fields[arg];if(f->type!=KS_TEXT&&f->type!=KS_SECRET)break;
+        if(!ku_edit_init(&s->form_edit,f->input,sizeof f->input))break;
+        s->extensions->edit_field=arg;edit_keyboard(s,1);if(s->ic)XSetICFocus(s->ic);break;}
+    case EXT_TEXT_DONE:if(s->extensions){s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};}break;
     case EXT_REFRESH:{KsPage *p=extension_page(s);if(p&&!extension_busy(s))p->refresh=true;break;}
     case EXT_CHOICE:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>=0&&arg<p->count&&p->fields[arg].type==KS_CHOICE){s->extensions->choice=arg;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};}break;}
     case EXT_OPTION:{KsPage *p=extension_page(s);int i=s->extensions?s->extensions->choice:-1;if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],arg)){p->fields[i].draft=arg;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};}break;}
@@ -2729,7 +2737,7 @@ static void click(Shell *s,XButtonEvent *e,int press){
     if(keyboard&&!press&&e->button==Button1){
         bool text_field=false;
         if(e->window==s->win&&!s->quick&&!modal)
-            for(int i=0;i<n;i++)if((t[i].action==QUERY||t[i].action==FORM_FIELD)&&
+            for(int i=0;i<n;i++)if((t[i].action==QUERY||t[i].action==FORM_FIELD||t[i].action==EXT_TEXT)&&
                 ku_contains(t[i].rect,e->x,e->y)){text_field=true;break;}
         if(!text_field&&pressed_target.action!=KEY_DONE)edit_keyboard(s,0);
     }
@@ -2818,9 +2826,24 @@ static void key(Shell *s,XKeyEvent *e){
         if(s->quick)show_quick(s);
         else if(s->confirm||*s->message)action(s,DISMISS,0,(KuRect){0},0);
         else if(dropdown)close_dropdown(s);
-        else if(keyboard){edit_keyboard(s,0);}
+        else if(keyboard){if(s->view==EXT_SETTINGS_VIEW&&s->extensions)s->extensions->edit_field=-1;edit_keyboard(s,0);}
         else if(s->view!=HOME)action(s,BACK,0,(KuRect){0},0);
         return;
+    }
+    if(!s->quick&&s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->edit_field>=0){
+        KuEdit *edit=&s->form_edit;
+        if(sym==XK_Return){action(s,EXT_TEXT_DONE,0,(KuRect){0},0);return;}
+        if(sym==XK_BackSpace)ku_edit_backspace(edit);
+        else if(sym==XK_Delete)ku_edit_delete(edit);
+        else if(sym==XK_Left)ku_edit_move(edit,false);
+        else if(sym==XK_Right)ku_edit_move(edit,true);
+        else if(sym==XK_Home)ku_edit_edge(edit,false);
+        else if(sym==XK_End)ku_edit_edge(edit,true);
+        else if(n>0&&n<(int)sizeof buf&&!(e->state&ControlMask)){
+            bool valid=true;for(int i=0;i<n;i++)if((unsigned char)buf[i]<32||buf[i]==127)valid=false;
+            if(valid)ku_edit_insert(edit,buf,(size_t)n);
+        }
+        s->dirty=1;s->damage=(KuRect){0};return;
     }
     Target *t=s->quick?overlay_targets:s->targets;int count=s->quick?noverlay:s->target_count;
     if(sym==XK_Tab||sym==XK_ISO_Left_Tab||sym==XK_Up||sym==XK_Down){

@@ -71,21 +71,31 @@ static int parse_catalog(Shell *s,char *data){
     slots_reconcile(s);return 1;
 }
 static uint64_t now_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+(uint64_t)t.tv_nsec/1000000;}
-static int start(Shell *s,int kind,char **args){
+static int start_input(Shell *s,int kind,char **args,const char *input){
     if(s->job.fd>=0)return 0;
-    int p[2];if(pipe2(p,O_CLOEXEC)<0)return 0;
+    int p[2],in[2]={-1,-1};if(pipe2(p,O_CLOEXEC)<0)return 0;
+    if(input){
+        if(pipe2(in,O_CLOEXEC)<0){close(p[0]);close(p[1]);return 0;}
+        size_t n=strlen(input);
+        if(n>=KS_VALUE||write(in[1],input,n)!=(ssize_t)n||write(in[1],"\n",1)!=1){
+            close(in[0]);close(in[1]);close(p[0]);close(p[1]);return 0;
+        }
+        close(in[1]);
+    }
     pid_t pid=fork();
     if(pid==0){
         sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
         close(p[0]);if(dup2(p[1],STDOUT_FILENO)<0)_exit(126);close(p[1]);
+        if(in[0]>=0){if(dup2(in[0],STDIN_FILENO)<0)_exit(126);close(in[0]);}
         execvp(args[0],args);_exit(127);
     }
-    close(p[1]);
+    close(p[1]);if(in[0]>=0)close(in[0]);
     if(pid<0){close(p[0]);return 0;}
     if(fcntl(p[0],F_SETFL,O_NONBLOCK)<0){close(p[0]);kill(pid,SIGTERM);return 0;}
     s->job=(Job){.fd=p[0],.pid=pid,.kind=kind,.deadline=now_ms()+30000};
     return 1;
 }
+static int start(Shell *s,int kind,char **args){return start_input(s,kind,args,NULL);}
 int catalog_start(Shell *s){
     char *args[]={KAARNE_HELPER,"catalog",NULL};
     if(!start(s,1,args))return 0;
@@ -134,11 +144,11 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
 }
 int extension_command(Shell *s,int kind,int page,int field){
     if(!s->extensions||page<0||page>=s->extensions->count)return 0;
-    const char *helper=getenv("KAARNE_PLATFORM");
-    if(!helper||helper[0]!='/')return 0;
     KsPage *p=s->extensions->pages[page];
+    const char *helper=p->builtin?"/usr/libexec/kaarne/settings-backend":getenv("KAARNE_PLATFORM");
+    if(!helper||helper[0]!='/')return 0;
     char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
-    char values[KS_FIELDS][32];int n=3;
+    char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
     if(kind==KS_WRITE_JOB){
         if(field>=0){
             if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
@@ -146,12 +156,13 @@ int extension_command(Shell *s,int kind,int page,int field){
         }else for(int i=0;i<p->count;i++){
             KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
             const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
+            if(f->type==KS_SECRET)secret=f->input;
             args[n++]=f->id;args[n++]=(char *)v;
         }
     }else if(kind!=KS_READ_JOB)return 0;
     args[n]=NULL;
-    if(!start(s,kind,args))return 0;
-    s->extensions->job_page=page;
+    if(!start_input(s,kind,args,secret))return 0;
+    ks_clear_input(p);s->extensions->job_page=page;
     if(kind==KS_WRITE_JOB)s->job.deadline=now_ms()+120000;
     return 1;
 }

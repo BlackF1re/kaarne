@@ -30,6 +30,16 @@ static void extension_view(Shell *s){
         if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
         return;
     }
+    if(c->edit_field>=0&&c->edit_field<p->count){
+        KsField *f=&p->fields[c->edit_field];int y=heading(s,f->label,1);
+        KuRect r={24,y,w,64};
+        char masked[KS_VALUE];const char *shown=f->input;
+        if(f->type==KS_SECRET){size_t n=strlen(f->input);memset(masked,'*',n);masked[n]=0;shown=masked;}
+        ku_edit_field(&s->ui,r,shown,s->form_edit.cursor,KU_FOCUSED);
+        target(s,r,EXT_TEXT,c->edit_field);
+        button(s,(KuRect){24,y+72,w,64},_("Apply"),KU_PRIMARY,EXT_TEXT_DONE,0);
+        return;
+    }
     int y=heading(s,p->label,1);
     if(!p->loaded||busy||p->failed){
         const char *msg=busy?(s->job.kind==KS_WRITE_JOB?_("Applying…"):_("Loading…")):
@@ -57,6 +67,10 @@ static void extension_view(Shell *s){
             target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
         }else if(f->type==KS_SWITCH){
             check_enabled(s,r,f->label,f->draft,EXT_SWITCH,i,ready);
+        }else if(f->type==KS_TEXT||f->type==KS_SECRET){
+            const char *label=f->type==KS_SECRET?(f->input[0]?"********":""):f->input;
+            ku_field(&s->ui,r,ready?label:_("Unknown"),ready?flags(s):KU_UNAVAILABLE);
+            target_enabled(s,r,EXT_TEXT,i,ready);
         }else if(f->type==KS_STATUS){
             text(s,r,KU_BODY,KU_INK,p->loaded?f->status:_("Unknown"));
         }else if(f->type==KS_ACTION){

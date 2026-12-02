@@ -24,6 +24,15 @@ int main(void){
     assert(!ks_state(p,"value\tmode\ta\n",13)&&!p->loaded);
     assert(ks_state(p,state,strlen(state)));assert(!ks_changed(p));
     ks_free(c);
+    f=fopen(path,"w");assert(f);
+    fputs("version\t1\npage\tvendor.dynamic\t0\t-\tDynamic\tDynamic\t\t\nfield\tnet\tchoices\tNetwork\tNetwork\nfield\tname\ttext\tName\tName\nfield\tpassword\tsecret\tPassword\tPassword\nend\n",f);assert(!fclose(f));
+    c=ks_load(path,false);assert(c);p=c->pages[0];
+    state="option\tnet\t/a/b\tNetwork\nvalue\tnet\t/a/b\nvalue\tname\tExample\n";
+    assert(ks_state(p,state,strlen(state)));assert(!ks_changed(p));
+    strcpy(p->fields[2].input,"secret");assert(ks_changed(p));
+    assert(!strcmp(ks_value(&p->fields[2],val,sizeof val),"-"));
+    ks_clear_input(p);assert(!ks_changed(p));
+    ks_free(c);
     f=fopen(path,"w");assert(f);fputs("version\t2\n",f);assert(!fclose(f));
     assert(!ks_load(path,false));unlink(path);
     puts("Native settings schema, localization, state and validation: OK");return 0;
