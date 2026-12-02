@@ -75,6 +75,10 @@ def apply(root):
 # are tiny and are created only in this short-lived process.
 def rounded(root,w,h,r,fill,outline=None,stroke=0):
     image=tk.PhotoImage(master=root,width=w,height=h)
+    # The X11 ttk image element can composite transparent nine-slice corners
+    # against its default light background in dark/disabled states. Our
+    # controls are always on the configured paper surface; make it explicit.
+    image.put(root._kaarne_colors["paper"],to=(0,0,w,h))
     def inside(x,y,inset):
         rr=max(0,r-inset)
         l,t=inset,inset
@@ -143,10 +147,6 @@ def install_controls(root,c):
     style.configure("Primary.TButton",foreground=paper)
     style.map("Primary.TButton",foreground=[("disabled",disabled),("pressed",paper),("!disabled",paper)])
     style.configure("Icon.TButton",padding=(16,16))
-    # Label images on the X11 Tk button use a disabled stipple. Keep the
-    # disabled icon visually quiet without Tk adding a white checkerboard.
-    style.layout("Inactive.Icon.TButton",style.layout("Icon.TButton"))
-    style.configure("Inactive.Icon.TButton",padding=(16,16),foreground=disabled)
     style.configure("Primary.TButton",anchor="center")
     for name in ("Row.TButton","Selected.Row.TButton"):
         style.configure(name,anchor="w",padding=(16,0))

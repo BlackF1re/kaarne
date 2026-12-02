@@ -585,13 +585,11 @@ def main(bindings=False, initial_page=None):
         def refresh_cpu():
             _,actual=governors()
             value.set(actual[0] if actual and len(set(actual))==1 else "")
-        b=button(p,"Apply",lambda:work(lambda:platform("governor",requested[0]),lambda _:refresh_cpu(),mutation=True,on_error=refresh_cpu));b.pack(fill="x",pady=8)
-        requested=[""]
         def apply_governor():
-            requested[0]=value.get()
-            if requested[0] not in choices:return
-            work(lambda:platform("governor",requested[0]),lambda _:refresh_cpu(),mutation=True,on_error=refresh_cpu)
-        b.configure(command=apply_governor)
+            requested=value.get()
+            if requested not in choices:return
+            work(lambda:platform("governor",requested),lambda _:refresh_cpu(),mutation=True,on_error=refresh_cpu)
+        b=button(p,"Apply",apply_governor);b.pack(fill="x",pady=8)
         if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")):
             b.state(["disabled"])
             for radio in radios:radio.state(["disabled"])
@@ -620,7 +618,6 @@ def main(bindings=False, initial_page=None):
                 zones[:]=values;combo.configure(values=zones);refresh_time()
             work(fetch,loaded)
         refreshers["Date & time"]=load_time
-        button(p,"Refresh",load_time).pack(fill="x",pady=4)
         def filter_zones(_):
             combo["values"]=[x for x in zones if zone.get().casefold() in x.casefold()]
         combo.bind("<KeyRelease>",filter_zones)
@@ -639,13 +636,7 @@ def main(bindings=False, initial_page=None):
             work(lambda:platform("ntp","true" if requested else "false"),success,mutation=True,on_error=finished)
         ntp_button=ttk.Checkbutton(p,text=tr("Automatic time (NTP)"),variable=ntp,command=toggle_ntp)
         ntp_button.pack(fill="x",pady=8);ntp_button.state(["disabled"])
-        now=datetime.datetime.now()
-        date=tk.StringVar(value=now.strftime("%Y-%m-%d"));clock=tk.StringVar(value=now.strftime("%H:%M:%S"))
-        label(p,"Local date and time (automatic time must be off)")
-        row=ttk.Frame(p);row.pack(fill="x")
-        ttk.Entry(row,textvariable=date,width=12).pack(side="left",fill="x",expand=True)
-        ttk.Entry(row,textvariable=clock,width=10).pack(side="left",fill="x",expand=True)
-        button(p,"Set date and time",lambda:validated(lambda:act(platform,"set-time",local_time(date.get(),clock.get()),refresh=refresh_time))).pack(fill="x",pady=4)
+
     if not bindings and shutil.which("hostnamectl"):
         p=page("Identity");label(p,"Computer name")
         hostname=tk.StringVar(value=os.uname().nodename)

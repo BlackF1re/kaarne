@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as directory:
         requests.append(args)
         if args[:2]==("timedatectl","list-timezones"):
             time.sleep(.35);return "Etc/UTC\nAsia/Tomsk"
-        if args[:2]==("timedatectl","show"):return "Timezone=Etc/UTC"
+        if args[:2]==("timedatectl","show"):return "Timezone=Etc/UTC\nNTP=yes\nCanNTP=yes\nNTPSynchronized=yes"
         if args==("setxkbmap","-query"):return "layout: us,ru"
         if args[:2]==("/mock/storage","list"):return '[{"path":"/dev/mock","label":"Card","size":"8G","mountpoints":[]}]'
         if args[:2]==("/mock/provider","battery-status"):return "10 3"
