@@ -119,3 +119,5 @@ When an installed settings companion exits and no other managed client has focus
 ### UI v7 boundary
 
 Kaarne UI does not identify the board. The USB page is offered only with the existing neutral tether provider; hardware gadget configuration remains external. Device-specific tools belong in the XDG application catalog (the old adapter contract remains available for compatibility). The public session name is Kaarne UI; executable names, configuration and XDG desktop identifiers remain compatible. Settings authorization and critical power policies remain with the OS. The named icon lookup uses the same helper and theme selection as application icons; no SVG engine is added to the resident shell.
+
+The optional `KAARNE_ICON_THEME` environment override takes precedence over `$XDG_CONFIG_HOME/kaarne/icon-theme` and GTK's icon theme. Unresolved named UI icons fall back to the installed `KaarneUI` symbolic theme, then the native fallback. Assets are decoded only by the disposable helper.

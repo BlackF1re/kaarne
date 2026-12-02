@@ -737,3 +737,6 @@ msgstr "Ввод"
 
 msgid "Application DPI"
 msgstr "DPI приложений"
+
+msgid "Icon theme"
+msgstr "Тема пиктограмм"

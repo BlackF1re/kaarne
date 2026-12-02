@@ -2,9 +2,9 @@ CC ?= cc
 AR ?= ar
 PKG_CONFIG ?= pkg-config
 CFLAGS ?= -Os
-CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig xext xtst)
+CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig xext xtst xrender)
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections
-UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig xext xtst)
+UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig xext xtst xrender)
 DESKTOP_FLAGS := $(shell $(PKG_CONFIG) --cflags gio-unix-2.0 gdk-pixbuf-2.0)
 DESKTOP_LIBS := $(shell $(PKG_CONFIG) --libs gio-unix-2.0 gdk-pixbuf-2.0)
 LDFLAGS += -Wl,--gc-sections
@@ -41,7 +41,7 @@ $(BUILD)/kaarne-keyboard: src/keyboard.c $(BUILD)/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags atspi-2 gio-2.0 xi xkbcommon) $(LDFLAGS) $^ $(UI_LIBS) $(shell $(PKG_CONFIG) --libs atspi-2 gio-2.0 xi xkbcommon) -o $@
 
 $(BUILD)/desktop: src/desktop.c | $(BUILD)
-	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
+	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) -DKAARNE_UI_ICON_DIR=\"$(PREFIX)/share/icons/KaarneUI/scalable/actions\" $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
 
 $(BUILD)/wifi: src/wifi.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
@@ -108,6 +108,11 @@ install: all
 	install -Dm755 data/lock $(DESTDIR)$(PREFIX)/bin/kaarne-lock
 	install -Dm755 data/session-event $(DESTDIR)$(PREFIX)/bin/kaarne-session-event
 	install -Dm644 assets/kaarne.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/kaarne.png
+	install -Dm644 data/icons/KaarneUI/index.theme $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/index.theme
+	install -Dm644 data/icons/KaarneUI/LICENSE $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/LICENSE
+	install -Dm644 data/icons/KaarneUI/README.md $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/README.md
+	install -d $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/scalable/actions
+	install -m644 data/icons/KaarneUI/scalable/actions/*.svg $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/scalable/actions/
 	install -Dm644 data/kaarne.desktop $(DESTDIR)$(PREFIX)/share/xsessions/kaarne.desktop
 	install -Dm755 data/kaarne-session $(DESTDIR)$(PREFIX)/bin/kaarne-session
 	install -Dm755 data/platform $(DESTDIR)$(LIBEXECDIR)/platform

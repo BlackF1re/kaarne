@@ -164,9 +164,22 @@ static Window active_window(Shell *s){
 /* A companion can be the last normal application. Some WMs do not
  * focus a desktop-type window on close and leave a stale active XID.
  * Restore via the WM only if no other managed client owns focus. */
+static void reload_icon_theme(Shell *s){
+    if(!*s->config)return;
+    char path[4096],name[128]={0};const char *end=strrchr(s->config,'/');
+    if(!end)return;
+    int n=snprintf(path,sizeof path,"%.*s/icon-theme",(int)(end-s->config),s->config);
+    if(n<=0||n>=(int)sizeof path)return;
+    FILE *f=fopen(path,"r");
+    if(f){if(fgets(name,sizeof name,f))name[strcspn(name,"\r\n")]=0;fclose(f);}
+    if(!strcmp(name,s->icon_theme))return;
+    memcpy(s->icon_theme,name,sizeof name);
+    if(s->job.kind==2)job_cancel(s);
+    icon_cache_clear(s);s->dirty=1;s->damage=(KuRect){0};draw_panels(s,1,1);
+}
 static void restore_settings_focus(Shell *s){
     if(!s->settings_return)return;
-    s->settings_return=false;
+    s->settings_return=false;reload_icon_theme(s);
     if(session_suspending||s->blank.window||modal||s->quick)return;
     Window active=active_window(s);XWindowAttributes a;
     if(active==s->win)return;
@@ -476,27 +489,51 @@ static void draw_icon_bg(Shell *s,KuRect r,int app,KuColor background){
 static void draw_icon(Shell *s,KuRect r,int app){draw_icon_bg(s,r,app,KU_PAPER);}
 /* The cache stores 48x48 grayscale/alpha pixels, shared with application
  * icons. No theme loader or SVG library is linked into the shell. */
-static void themed_icon(Shell *s,KuRect r,const char *name,KuIcon fallback,KuColor bg,KuColor ink){
+/* Four-bit coverage composited into the existing Xft target. No additional pixmap. */
+static bool themed_render(Shell *s,KuRect r,const char *name,KuColor ink){
     Icon *icon=icon_get(s,name);
     if(!icon){
         int seen=0;for(int i=0;i<ui_wanted_count;i++)if(!strcmp(ui_wanted[i],name))seen=1;
         if(!seen&&ui_wanted_count<32)ui_wanted[ui_wanted_count++]=name;
+        return false;
     }
-    int side=min(ICON_SIZE,min(r.w,r.h));if(side<=0)return;
-    if(!icon||!icon->found||!icon_image||ink==KU_DISABLED){
-        ku_icon(&s->ui,r,fallback,ink);return;
+    int side=min(ICON_SIZE,min(r.w,r.h));
+    if(side<=0||!icon->found||!icon->data||!s->ui.draw)return false;
+    Picture picture=XftDrawPicture(s->ui.draw);if(!picture)return false;
+    int ox=r.x+(r.w-side)/2,oy=r.y+(r.h-side)/2;
+    XRectangle spans[ICON_SIZE*ICON_SIZE];XRenderColor fg=s->ui.colors[ink].color;
+    for(unsigned level=1;level<=15;level++){
+        int n=0;
+        for(int y=0;y<side;y++)for(int x=0;x<side;){
+            unsigned a=icon->data[(y*ICON_SIZE/side)*ICON_SIZE+x*ICON_SIZE/side]>>4;
+            if(a!=level){x++;continue;}
+            int start=x++;
+            while(x<side&&(icon->data[(y*ICON_SIZE/side)*ICON_SIZE+x*ICON_SIZE/side]>>4)==level)x++;
+            spans[n++]=(XRectangle){(short)(ox+start),(short)(oy+y),(unsigned short)(x-start),1};
+        }
+        if(n){
+            XRenderColor c={(unsigned short)((unsigned)fg.red*level/15u),(unsigned short)((unsigned)fg.green*level/15u),(unsigned short)((unsigned)fg.blue*level/15u),(unsigned short)(level*4369u)};
+            XRenderFillRectangles(s->d,PictOpOver,picture,&c,spans,n);
+        }
     }
-    unsigned back=bg==KU_SURFACE?14u:15u;
-    if(s->theme==1)back=bg==KU_SURFACE?2u:0u;
-    else if(s->theme==2)back=15u;
-    unsigned fore=s->theme==1?15u:0u;
-    for(int y=0;y<side;y++)for(int x=0;x<side;x++){
-        unsigned pixel=icon->data[(y*ICON_SIZE/side)*ICON_SIZE+x*ICON_SIZE/side];
-        unsigned a=pixel>>4;
-        unsigned n=(fore*a+back*(15-a)+7)/15;
-        XPutPixel(icon_image,x,y,gray[n]);
-    }
-    XPutImage(s->d,s->ui.drawable,s->ui.gc,icon_image,0,0,r.x+(r.w-side)/2,r.y+(r.h-side)/2,(unsigned)side,(unsigned)side);
+    return true;
+}
+static void themed_icon(Shell *s,KuRect r,const char *name,KuIcon fallback,KuColor bg,KuColor ink){
+    (void)bg;
+    if(!themed_render(s,r,name,ink))ku_icon_native(&s->ui,r,fallback,ink);
+}
+static bool themed_control(void *ctx,KuRect r,KuIcon icon,KuColor ink){
+    static const char *const names[]={
+        [KU_HOME]="@go-home",[KU_GRID]="@view-app-grid",[KU_WINDOWS]="@preferences-system-windows",
+        [KU_SETTINGS]="@preferences-system",[KU_WIFI]="@network-wireless",[KU_BATTERY]="@battery",
+        [KU_SUN]="@display-brightness",[KU_KEYBOARD]="@input-keyboard",[KU_REFRESH]="@view-refresh",
+        [KU_POWER]="@system-shutdown",[KU_FOLDER]="@folder",[KU_TERMINAL]="@utilities-terminal",
+        [KU_CLOSE]="@window-close",[KU_CHECK]="@emblem-ok",[KU_PLUS]="@list-add",[KU_MINUS]="@list-remove",
+        [KU_SEARCH]="@system-search",[KU_MOON]="@weather-clear-night",[KU_LOCK]="@system-lock-screen",
+        [KU_WIFI_OFF]="@network-wireless-offline"
+    };
+    if((unsigned)icon>=sizeof names/sizeof names[0]||!names[icon])return false;
+    return themed_render(ctx,r,names[icon],ink);
 }
 static void tile(Shell *s,KuRect r,int app,int action,int arg,int selected){
     unsigned f=flags(s);
@@ -534,14 +571,7 @@ static int heading(Shell *s,const char *name,int back){
     else text(s,(KuRect){24,12,s->w-48,64},KU_TITLE,KU_INK,name);
     return 88;
 }
-static void quick_tile(Shell *s,KuRect r,KuIcon icon,const char *label,const char *value,int action,int arg){
-    ku_surface(&s->ui,r,16,KU_PAPER,KU_CONTROL,2);
-    if(flags(s))ku_surface(&s->ui,r,16,KU_PAPER,KU_INK,3);
-    ku_icon(&s->ui,(KuRect){r.x+12,r.y+10,28,28},icon,KU_INK);
-    text(s,(KuRect){r.x+12,r.y+40,r.w-24,26},KU_SECONDARY,KU_INK,label);
-    if(value)text(s,(KuRect){r.x+12,r.y+66,r.w-24,24},KU_META,KU_MUTED,value);
-    target(s,r,action,arg);
-}
+/* Home contains user shortcuts and opt-in resource widgets, not a second shutter. */
 static void resource_tile(Shell *s,KuRect r,const char *label,const char *value,int percent){
     ku_surface(&s->ui,r,16,KU_PAPER,flags(s)?KU_INK:KU_CONTROL,flags(s)?3:2);
     text(s,(KuRect){r.x+12,r.y+6,r.w-24,28},KU_SECONDARY,KU_MUTED,label);
@@ -550,22 +580,7 @@ static void resource_tile(Shell *s,KuRect r,const char *label,const char *value,
     target(s,r,GO,STATUS);
 }
 static void home_tools(Shell *s,int x,int y,int width,int height,int landscape){
-    int n=0;char light[32],wifi[32];
-    const char *labels[4],*values[4];KuIcon icons[4];int actions[4];
-    if(s->wifi>=0||s->wifi_enabled>=0){
-        snprintf(wifi,sizeof wifi,"%s",s->wifi==1?_("Connected"):_("Disconnected"));
-        labels[n]=_("Wi-Fi");values[n]=wifi;icons[n]=KU_WIFI;actions[n++]=QUICK_OPEN;
-    }
-    if(s->light>=0){snprintf(light,sizeof light,"%d%%",s->light);labels[n]=_("Frontlight");values[n]=light;icons[n]=KU_SUN;actions[n++]=QUICK_OPEN;}
-    labels[n]=_("Keyboard");values[n]=NULL;icons[n]=KU_KEYBOARD;actions[n++]=KEYBOARD;
-    if(getenv("KAARNE_REFRESH_COMMAND")){labels[n]=_("Full refresh");values[n]=NULL;icons[n]=KU_REFRESH;actions[n++]=REFRESH;}
-    if(!s->status_visible&&n==4){labels[3]=_("Quick settings");values[3]=NULL;icons[3]=KU_SETTINGS;actions[3]=QUICK_OPEN;}
-    if(n<4){labels[n]=_("Quick settings");values[n]=NULL;icons[n]=KU_SETTINGS;actions[n++]=QUICK_OPEN;}
-    if(n<4){labels[n]=_("Settings");values[n]=NULL;icons[n]=KU_SETTINGS;actions[n++]=GO;}
-    int columns=landscape?2:n,step=(width-(columns-1)*8)/columns;
-    if(height<96)return;
-    for(int i=0;i<n;i++)quick_tile(s,(KuRect){x+(i%columns)*(step+8),y+(i/columns)*104,step,96},icons[i],labels[i],values[i],actions[i],actions[i]==GO?SETTINGS:0);
-    int top=y+((n+columns-1)/columns)*104;
+    int top=y;
     int count=0;
     char battery[32],frontlight[32],clock[32],windows_count[32];
     time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);
@@ -903,9 +918,9 @@ static void settings(Shell *s){
         {_("Display"),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,0,s->light_level>=0||capability("KAARNE_REFRESH_COMMAND")||(companion&&has_program("xrdb"))},
         {_("USB"),"@drive-removable-media",KU_FOLDER,GO,USB_SETTINGS,0,capability("KAARNE_TETHER_COMMAND")},
         {_("Personalization"),"@preferences-desktop-theme",KU_SETTINGS,GO,APPEARANCE,1,true},
-        {_("Screen lock"),"@system-lock-screen",KU_POWER,GO,LOCK_VIEW,1,has_program("kaarne-lock-settings")},
+        {_("Screen lock"),"@system-lock-screen",KU_LOCK,GO,LOCK_VIEW,1,has_program("kaarne-lock-settings")},
         {_("Home screen"),"@user-desktop",KU_HOME,GO,DESKTOP,1,true},
-        {_("Application tabs"),"@preferences-system-windows",KU_WINDOWS,GO,TABS_SETTINGS,1,true},
+        {_("Application tabs"),"@kaarne-application-tabs",KU_WINDOWS,GO,TABS_SETTINGS,1,true},
         {_("Status bar"),"@view-top-panel",KU_WINDOWS,GO,STATUS_LABEL_SETTINGS,1,true},
         {_("Navigation panel"),"@view-bottom-panel",KU_WINDOWS,GO,NAV_SETTINGS,1,true},
         {_("Panels"),"@preferences-desktop",KU_SETTINGS,GO,PANELS,1,true},
@@ -1196,6 +1211,9 @@ static void appearance(Shell *s){
     target(s,(KuRect){96,y,s->w-192,64},FONT_SCALE,0);
     icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,FONT_SCALE,5);y+=72;
 
+    if(companion_available()){
+        settings_row(s,(KuRect){24,y,s->w-48,64},_("Icon theme"),"@preferences-desktop-theme",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,9);y+=72;
+    }
     const char *poweroff_image=getenv("KAARNE_POWEROFF_IMAGE");
     if((!poweroff_image||strcmp(poweroff_image,"0"))&&access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
         row(s,(KuRect){24,y,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
@@ -1527,6 +1545,19 @@ static void modal_close(Shell *s){
 static Target panel_targets[16],overlay_targets[32];
 static int npanel,noverlay;
 static int status_thickness(Shell *s){return s->status_position>=2?80:64;}
+static int quick_edge(Shell *s);
+static void draw_status_separator(Shell *s,KuRect r,int offset,bool vertical){
+    if(!s->quick){ku_surface(&s->ui,r,0,KU_LINE,KU_LINE,0);return;}
+    int length=vertical?r.h:r.w,begin=clamp((vertical?overlay_y:overlay_x)-offset,0,length);
+    int end=clamp((vertical?overlay_y+overlay_h:overlay_x+overlay_w)-offset,0,length);
+    if(vertical){
+        ku_surface(&s->ui,(KuRect){r.x,r.y,r.w,begin},0,KU_LINE,KU_LINE,0);
+        ku_surface(&s->ui,(KuRect){r.x,r.y+end,r.w,length-end},0,KU_LINE,KU_LINE,0);
+    }else{
+        ku_surface(&s->ui,(KuRect){r.x,r.y,begin,r.h},0,KU_LINE,KU_LINE,0);
+        ku_surface(&s->ui,(KuRect){r.x+end,r.y,length-end,r.h},0,KU_LINE,KU_LINE,0);
+    }
+}
 static bool status_battery(Shell *s){return (s->status_mask&STATUS_BATTERY)&&s->battery>=0;}
 static void draw_battery(Shell *s){
     if(panel_mode||fullscreen_active||!s->status_visible||!status_battery(s))return;
@@ -1572,7 +1603,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
                 ku_text(&s->ui,(KuRect){0,y,a.width,44},KU_META,KU_INK,clock,true);y+=44;
             }
             if((s->status_mask&STATUS_LIGHT)&&s->light>=0){
-                ku_light_status(&s->ui,(KuRect){0,y,a.width,56},s->light>0,KU_ACTION);y+=56;
+                ku_icon(&s->ui,(KuRect){(a.width-40)/2,y+8,40,40},s->light>0?KU_SUN:KU_MOON,KU_ACTION);y+=56;
             }
             if((s->status_mask&STATUS_WIFI)&&s->wifi_enabled!=0&&(s->wifi>=0||s->wifi_enabled>0||s->wifi_monitor)){
                 int bars=!s->wifi_dbm?0:s->wifi_dbm>=-55?4:s->wifi_dbm>=-67?3:s->wifi_dbm>=-80?2:1;
@@ -1582,7 +1613,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
             if(status_battery(s))
                 ku_battery(&s->ui,(a.width-74)/2,y+4,s->battery,s->battery_state.status==BAT_CHARGING,
                            s->battery_state.status==BAT_FULL,"");
-            ku_surface(&s->ui,(KuRect){s->status_position==2?a.width-2:0,0,2,a.height},0,KU_LINE,KU_LINE,0);
+            draw_status_separator(s,(KuRect){s->status_position==2?a.width-2:0,0,2,a.height},a.y,true);
         }
     }else{
     ku_target(&s->ui,s->top);ku_clear(&s->ui,(KuRect){0,0,root_w,64});
@@ -1605,7 +1636,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     }
     if((s->status_mask&STATUS_LIGHT)&&s->light>=0){
         right-=56;
-        ku_light_status(&s->ui,(KuRect){right,0,56,64},s->light>0,KU_ACTION);
+        ku_icon(&s->ui,(KuRect){right+8,12,40,40},s->light>0?KU_SUN:KU_MOON,KU_ACTION);
         right-=8;
     }
     if(s->status_mask&STATUS_CLOCK){
@@ -1615,7 +1646,7 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
     if(s->status_mask&STATUS_DATE)text(s,(KuRect){left,0,max(0,right-left),62},KU_SECONDARY,KU_MUTED,date);
     if(!(s->status_mask&(STATUS_CLOCK|STATUS_DATE))&&right==root_w-24)
         text(s,(KuRect){24,0,root_w-48,62},KU_SECONDARY,KU_MUTED,_("Quick settings"));
-    ku_surface(&s->ui,(KuRect){0,(s->status_position<0?(s->panel_position==1?0:1):s->status_position)==0?0:62,root_w,2},0,KU_LINE,KU_LINE,0);
+    draw_status_separator(s,(KuRect){0,quick_edge(s)==0?0:62,root_w,2},0,false);
     }
     }
     if(redraw_bottom&&s->panel_visible){
@@ -1720,10 +1751,10 @@ typedef struct {const char *label,*tag;KuIcon icon;int action,arg;bool on,enable
 static int quick_items(Shell *s,QuickItem out[12]){
     int n=0;bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;
     if(s->wifi_enabled>=0&&(custom_platform||has_program("rfkill")))
-        out[n++]=(QuickItem){s->wifi_enabled&&*s->wifi_ssid?s->wifi_ssid:_("Wi-Fi"),s->wifi_enabled?"@network-wireless":"@network-wireless-offline",KU_WIFI,WIFI,0,s->wifi_enabled!=0,!busy};
+        out[n++]=(QuickItem){s->wifi_enabled&&*s->wifi_ssid?s->wifi_ssid:_("Wi-Fi"),s->wifi_enabled?"@network-wireless":"@network-wireless-offline",s->wifi_enabled?KU_WIFI:KU_WIFI_OFF,WIFI,0,s->wifi_enabled!=0,!busy};
     if(s->light_enabled>=0&&s->light_can_toggle)
-        out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@display-brightness":"@weather-clear-night",KU_SUN,LIGHT,101,s->light_enabled!=0,!busy};
-    if(lock_command())out[n++]=(QuickItem){_("Lock"),"@system-lock-screen",KU_POWER,POWER_ACTION,1,false,true};
+        out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@display-brightness":"@weather-clear-night",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!busy};
+    if(lock_command())out[n++]=(QuickItem){_("Lock"),"@system-lock-screen",KU_LOCK,POWER_ACTION,1,false,true};
     if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
     out[n++]=(QuickItem){_("Power"),"@system-shutdown",KU_POWER,GO,POWER,false,true};
     if(!s->status_visible||panel_mode)out[n++]=(QuickItem){_("Settings"),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true};
@@ -1746,7 +1777,7 @@ static void quick_geometry(Shell *s){
     int edge=quick_edge(s),w=max(1,root_w-margins[2]-margins[3]);
     int available=max(1,root_h-margins[0]-margins[1]);
     int x=margins[2],y=margins[1],thick=s->status_visible&&!panel_mode?status_thickness(s):0;
-    if(edge>=2)w=min(w,408);
+    if(edge>=2)w=min(w,480);
     int h=min(available,quick_height(s,w,n));
     if(edge==0)y=root_h-thick-h;
     else if(edge==1)y=thick;
@@ -1782,7 +1813,7 @@ static void quick_draw(Shell *s){
         target_enabled(s,r,q->action,q->arg,q->enabled);
     }
     y+=rows*step;
-    if(s->light_level>=0&&y+104<=overlay_h){
+    if(s->light_level>=0&&y+108<=overlay_h){
         bool enabled=s->light_can_set&&s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=8&&s->job.kind!=9;
         int value=slider_value(overlay,LIGHT,s->light_enabled>=0?s->light_level:s->light);
         char label[16];snprintf(label,sizeof label,"%d%%",value);
@@ -1859,8 +1890,8 @@ static void show_quick(Shell *s){
     s->quick=!s->quick;
     if(s->quick){
         s->message[0]=0;s->input.focus=0;
-        sample(s);draw_panels(s,1,0);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
-    }else {XUnmapWindow(s->d,overlay);s->message[0]=0;s->input.focus=0;Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
+        sample(s);quick_geometry(s);draw_panels(s,1,0);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
+    }else {XUnmapWindow(s->d,overlay);draw_panels(s,1,0);s->message[0]=0;s->input.focus=0;Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
     ku_cancel(&s->input);
 }
 static void snapshot_clear(void){
@@ -1944,7 +1975,7 @@ static void spawn_settings(Shell *s,bool bindings,int section){
     pid_t child=fork();
     if(child==0){
         sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
-        static const char *sections[]={NULL,"System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery"};
+        static const char *sections[]={NULL,"System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme"};
         if(bindings)execl(file,file,"--bindings",(char *)NULL);
         else if(section>0&&section<(int)(sizeof sections/sizeof sections[0]))execl(file,file,"--section",sections[section],(char *)NULL);
         else execl(file,file,(char *)NULL);
@@ -2466,6 +2497,7 @@ static int setup(Shell *s){
     }
     icon_image=XCreateImage(s->d,s->ui.visual,(unsigned)DefaultDepth(s->d,sc),ZPixmap,0,NULL,ICON_SIZE,ICON_SIZE,32,0);
     if(icon_image){icon_image->data=calloc(ICON_SIZE,(size_t)icon_image->bytes_per_line);if(!icon_image->data){XDestroyImage(icon_image);icon_image=NULL;}}
+    s->ui.icon_renderer=themed_control;s->ui.icon_context=s;
     apply_theme(s);ku_font_scale(&s->ui,s->font_percent);
     XSetLocaleModifiers("");s->im=XOpenIM(s->d,NULL,NULL,NULL);
     if(s->im)s->ic=XCreateIC(s->im,XNInputStyle,XIMPreeditNothing|XIMStatusNothing,XNClientWindow,s->win,XNFocusWindow,s->win,NULL);
@@ -2501,7 +2533,7 @@ static void event(Shell *s,XEvent *e){
     case UnmapNotify:if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
     case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible){s->dirty=1;s->damage=(KuRect){0};}draw_panels(s,0,1);}break;
     case FocusIn:if(e->xfocus.window==s->win&&s->ic)XSetICFocus(s->ic);break;
-    case FocusOut:if(e->xfocus.window==overlay&&s->quick&&!modal&&e->xfocus.mode==NotifyNormal&&e->xfocus.detail!=NotifyInferior){slider_cancel(s);s->quick=0;XUnmapWindow(s->d,overlay);ku_cancel(&s->input);s->input.focus=0;s->dirty=1;s->damage=(KuRect){0};}
+    case FocusOut:if(e->xfocus.window==overlay&&s->quick&&!modal&&e->xfocus.mode==NotifyNormal&&e->xfocus.detail!=NotifyInferior){slider_cancel(s);s->quick=0;XUnmapWindow(s->d,overlay);draw_panels(s,1,0);ku_cancel(&s->input);s->input.focus=0;s->dirty=1;s->damage=(KuRect){0};}
         if(slider.drag.active&&e->xfocus.window==slider.window&&e->xfocus.mode==NotifyNormal)slider_cancel(s);
         if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);
         ku_cancel(&s->input);break;
@@ -2564,7 +2596,7 @@ int main(int argc,char **argv){
     if(signal_fd<0||!setup(s)){fprintf(stderr,"Kaarne: unable to initialize X11\n");return 1;}
     fcntl(ConnectionNumber(s->d),F_SETFD,FD_CLOEXEC);
     s->battery_state=(Battery){-1,BAT_UNKNOWN};battery_fd=battery_watch();
-    sample(s);sample_resources();s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
+    sample(s);sample_resources();reload_icon_theme(s);s->watch=watch_apps();s->need_catalog=1;clock_minute=(int)(time(NULL)/60);
     panels(s);idle_init(s);
     unsigned long battery_last=monotonic_ms();
     while(s->running){
@@ -2684,7 +2716,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;uint64_t epoch=s->catalog_epoch;job_read(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
         }
         job_timeout(s);
         if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}

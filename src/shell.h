@@ -51,7 +51,7 @@ typedef struct {
     char form_name[160],form_exec[768],form_path[512],form_icon[512];
     int form_terminal,form_field,form_ready;KuEdit form_edit;
     Window windows[256];Target targets[TARGET_LIMIT];int target_count;
-    KuInput input;KuEdit edit;char query[256];char message[256];char config[4096];
+    KuInput input;KuEdit edit;char query[256];char message[256];char config[4096];char icon_theme[128];
     Job job;
     pid_t launch_pid;
     pid_t settings_pid[2];bool settings_return;

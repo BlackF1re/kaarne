@@ -289,6 +289,12 @@ static void path(KuCanvas *c,KuRect r,const Point *p,size_t n,KuColor col){
 void ku_icon(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
     if(!good(r))return;
     if(c->clipped){KuRect q=ku_intersect(r,c->clip);if(!q.w||!q.h)return;}
+    if(c->icon_renderer&&c->icon_renderer(c->icon_context,r,icon,col))return;
+    ku_icon_native(c,r,icon,col);
+}
+void ku_icon_native(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
+    if(!good(r))return;
+    if(c->clipped){KuRect q=ku_intersect(r,c->clip);if(!q.w||!q.h)return;}
     int side=min(r.w,r.h);
     r=(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side};
     bool clipped=c->clipped;KuRect old=c->clip;
@@ -320,6 +326,9 @@ void ku_icon(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
     case KU_PLUS:P({12,4},{12,20});P({4,12},{20,12});break;
     case KU_MINUS:P({4,12},{20,12});break;
     case KU_SEARCH:P({5,5},{10,3},{15,5},{17,10},{15,15},{10,17},{5,15},{3,10},{5,5});P({15,15},{21,21});break;
+    case KU_MOON:P({13,3},{8,4},{4,8},{3,13},{5,18},{9,21},{14,21},{19,18},{21,14},{16,15},{12,12},{11,8},{13,3});break;
+    case KU_LOCK:P({5,11},{19,11},{19,21},{5,21},{5,11});P({8,11},{8,6},{10,3},{14,3},{16,6},{16,11});P({12,15},{12,18});break;
+    case KU_WIFI_OFF:P({2,8},{7,5},{12,4},{17,5},{22,8});P({5,12},{9,10},{15,10},{19,12});P({9,16},{12,14},{15,16});P({12,19},{12,20});P({3,3},{21,21});break;
     }
     restore_clip(c,clipped,old);
 }

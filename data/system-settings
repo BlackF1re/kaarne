@@ -75,6 +75,37 @@ def save_dpi(value):
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
 
+def icon_theme_path():
+    return dpi_path().with_name("icon-theme")
+
+def installed_icon_themes():
+    roots=[Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"icons", Path.home()/".icons"]
+    roots += [Path(p)/"icons" for p in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if p.startswith("/")]
+    roots.append(Path("/usr/share/icons"))
+    names=set()
+    for root in roots:
+        try:
+            for child in root.iterdir():
+                if child.is_dir() and (child/"index.theme").is_file() and len(child.name.encode())<128 and not any(c in child.name for c in "\r\n/"):
+                    names.add(child.name)
+        except OSError:
+            pass
+    return tuple(sorted(names,key=str.casefold))
+
+def save_icon_theme(value):
+    if value and value not in installed_icon_themes():
+        raise ValueError("Select an installed icon theme")
+    path=icon_theme_path()
+    path.parent.mkdir(parents=True,exist_ok=True)
+    import tempfile
+    fd,tmp=tempfile.mkstemp(prefix=".icon-theme-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"w") as out:
+            out.write(value+"\n")
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
 KEYBOARD_DEFAULTS = (450, 320, 32, 1, 6, 100)
 KEYBOARD_MIN_GAP, KEYBOARD_MAX_GAP = 2, 14
 KEYBOARD_HOLD = (200, 250, 300, 350, 400, 450, 500, 600, 750, 900, 1050, 1200)
@@ -352,6 +383,21 @@ def main(bindings=False, initial_page=None):
             ttk.Radiobutton(p,text=name,value=name,variable=language).pack(anchor="w",pady=8)
         label(p,"Applies at the next sign-in. Applications need their own translations.")
         button(p,"Apply",lambda:act(platform,"locale",locales[language.get()])).pack(fill="x",pady=8)
+    if not bindings:
+        p=page("Icon theme")
+        label(p,"Icon theme")
+        names=installed_icon_themes()
+        default="System default"
+        icon_choice=tk.StringVar(value=read(icon_theme_path()) or default)
+        selection=ttk.Combobox(p,textvariable=icon_choice,values=(default,*names),state="readonly")
+        selection.pack(fill="x",pady=8)
+        b=button(p,"Apply",lambda:act(save_icon_theme,"" if icon_choice.get()==default else icon_choice.get()))
+        b.pack(fill="x",pady=8)
+        if os.environ.get("KAARNE_ICON_THEME"):
+            b.state(["disabled"]);selection.state(["disabled"])
+            label(p,"The session environment overrides this setting.")
+        else:
+            label(p,"Applied when this window closes. Missing symbols use the Kaarne UI fallback.")
     # CPU: intersection of available governors; no guessing hardware or frequency.
     choices,current=governors() if not bindings else ([],[])
     if choices:
@@ -596,7 +642,7 @@ if __name__=="__main__":
         main(True)
     elif sys.argv[1:]==["--locale"]:
         main(initial_page="System language")
-    elif len(sys.argv)==3 and sys.argv[1]=="--section" and sys.argv[2] in ("System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery"):
+    elif len(sys.argv)==3 and sys.argv[1]=="--section" and sys.argv[2] in ("System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme"):
         main(initial_page=sys.argv[2])
     elif len(sys.argv)==1:
         main()
