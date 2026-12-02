@@ -140,7 +140,67 @@ static void audit_navigation(Shell *s){
     action(s,BACK,0,(KuRect){0},0);assert(s->view==CATEGORIES&&history_count==2);
     action(s,BACK,0,(KuRect){0},0);assert(s->view==SETTINGS&&history_count==1);
     open_catalog(s);assert(s->view==APPS&&!s->category&&!history_count);
-    fprintf(stderr,"UX audit: back stack, form cancellation, grid dismissal and category navigation OK\n");
+    strcpy(s->query,"reader");ku_edit_init(&s->edit,s->query,sizeof s->query);
+    s->app_page=1;go(s,CATEGORIES);action(s,CATEGORY,2,(KuRect){0},0);
+    assert(!*s->query&&s->category==2);
+    action(s,BACK,0,(KuRect){0},0);action(s,BACK,0,(KuRect){0},0);
+    assert(s->view==APPS&&!s->category&&!strcmp(s->query,"reader")&&s->app_page==1);
+    go(s,FOLDER);go(s,FOLDER_PICK);assert(!*s->query&&!s->category);
+    strcpy(s->query,"folder search");action(s,BACK,0,(KuRect){0},0);
+    assert(s->view==FOLDER&&!strcmp(s->query,"reader"));
+    go(s,HOME);assert(quick_hold(s,GO,POWER));
+    assert(s->view==POWER_SETTINGS&&history_count==2);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==SETTINGS);
+    fprintf(stderr,"UX audit: back stack, form cancellation, grid dismissal, search context and category navigation OK\n");
+}
+static unsigned long sample_pixel(Display *d,Drawable w,int x,int y){
+    XImage *im=XGetImage(d,w,x,y,1,1,AllPlanes,ZPixmap);assert(im);
+    unsigned long pixel=XGetPixel(im,0,0);XDestroyImage(im);return pixel;
+}
+static void audit_transients(Shell *s){
+    /* Real X11 icon data, including alpha and a rejected malformed record. */
+    s->theme=0;apply_theme(s);
+    Window probe=XCreateSimpleWindow(s->d,s->root,0,0,64,64,0,0,0);
+    unsigned long pixels[]={2,2,0xff000000ul,0xfffffffful,0x00000000ul,0xff000000ul};
+    XChangeProperty(s->d,probe,window_icon_atom,XA_CARDINAL,32,PropModeReplace,(unsigned char *)pixels,6);
+    Pixmap scratch=XCreatePixmap(s->d,s->root,32,32,(unsigned)DefaultDepth(s->d,DefaultScreen(s->d)));
+    ku_target(&s->ui,scratch);ku_clear(&s->ui,(KuRect){0,0,32,32});
+    assert(live_window_icon(s,probe,(KuRect){0,0,32,32},KU_PAPER));
+    assert(sample_pixel(s->d,scratch,4,4)==gray[0]);
+    assert(sample_pixel(s->d,scratch,24,4)==gray[15]);
+    assert(sample_pixel(s->d,scratch,4,24)==gray[15]);
+    pixels[0]=0xfffffffful;
+    XChangeProperty(s->d,probe,window_icon_atom,XA_CARDINAL,32,PropModeReplace,(unsigned char *)pixels,6);
+    assert(!live_window_icon(s,probe,(KuRect){0,0,32,32},KU_PAPER));
+    ku_target(&s->ui,s->win);XFreePixmap(s->d,scratch);XDestroyWindow(s->d,probe);
+    /* The blurred surface must intercept BOTH button edges. A real
+       underlying window, not a mock hit target, receives no pointer event. */
+    s->view=HOME;s->status_position=1;s->status_visible=1;s->quick=0;
+    s->confirm=0;s->message[0]=0;geometry(s);
+    int px=root_w/2-32,py=root_h-160;
+    probe=create_window(s,1,64,64);
+    XMoveWindow(s->d,probe,px,py);XSetWindowBackground(s->d,probe,gray[0]);
+    XMapRaised(s->d,probe);XClearWindow(s->d,probe);XSetInputFocus(s->d,probe,RevertToPointerRoot,CurrentTime);
+    XSync(s->d,False);
+    assert(sample_pixel(s->d,s->root,px+32,py+32)==gray[0]);
+    show_quick(s);assert(s->quick&&quick_backdrop);
+    XSync(s->d,False);
+    assert(!ku_contains((KuRect){overlay_x,overlay_y,overlay_w,overlay_h},px+32,py+32));
+    unsigned long blurred=sample_pixel(s->d,s->root,px+32,py+32);
+    assert(blurred!=gray[0]&&blurred!=gray[15]);
+    Window backdrop=quick_backdrop;
+    XTestFakeMotionEvent(s->d,DefaultScreen(s->d),px+32,py+32,CurrentTime);
+    XTestFakeButtonEvent(s->d,1,True,CurrentTime);
+    XTestFakeButtonEvent(s->d,1,False,CurrentTime);XSync(s->d,False);
+    XEvent e;
+    assert(XCheckWindowEvent(s->d,backdrop,ButtonPressMask,&e));click(s,&e.xbutton,1);
+    assert(XCheckWindowEvent(s->d,backdrop,ButtonReleaseMask,&e));click(s,&e.xbutton,0);
+    XSync(s->d,False);
+    assert(!s->quick&&!quick_backdrop);
+    assert(!XCheckWindowEvent(s->d,probe,ButtonPressMask|ButtonReleaseMask,&e));
+    Window focus;int revert;XGetInputFocus(s->d,&focus,&revert);assert(focus==probe);
+    XDestroyWindow(s->d,probe);
+    fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
 }
 int main(int argc,char **argv){
     if(argc!=3)return 2;
@@ -206,6 +266,6 @@ int main(int argc,char **argv){
     render(s,"Быстрые настройки",HOME,1);
     s->wifi=s->wifi_enabled=s->light=s->light_level=s->light_enabled=-1;unsetenv("KAARNE_REFRESH_COMMAND");render(s,"Быстрые настройки — без аппаратных функций",HOME,1);
     s->theme=1;apply_theme(s);render(s,"Тёмная тема",HOME,0);s->theme=2;apply_theme(s);render(s,"Монохромная тема",HOME,0);
-    audit_compact(s);audit_navigation(s);
+    audit_compact(s);audit_navigation(s);audit_transients(s);
     XCloseDisplay(s->d);return 0;
 }

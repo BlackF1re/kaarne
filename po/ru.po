@@ -1076,3 +1076,6 @@ msgstr "Заменить сохранённое изображение выкл�
 
 msgid "White power-off screen selected"
 msgstr "Выбран белый экран выключения"
+
+msgid "Saving…"
+msgstr "Сохранение…"

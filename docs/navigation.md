@@ -80,3 +80,5 @@ Global Home, Applications and Windows are root entry points. Category results re
 ## Automated verification
 
 `tests/export-shell.c` uses the actual rendering and transition code in portrait and landscape. Its compact audit verifies non-overlapping in-bounds hit targets; navigation checks cover category drill-down and return, edit/rename/shortcut cancellation, selected-page preservation, and dropdown dismissal. `tests/ui.py` and `tests/tabs.py` exercise X11 events. The map is a review aid, not a claim of complete device qualification.
+
+Long presses on quick controls enter the corresponding section via Settings, so Back returns to the settings index rather than an unrelated workspace. Category browsing and folder picking preserve the previous catalog search context. The X11 transient fixture verifies real filtered pixels, both consumed pointer edges, restored focus, and live window-icon alpha/bounds.

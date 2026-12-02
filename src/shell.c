@@ -97,6 +97,9 @@ static uint64_t filtered_epoch=UINT64_MAX;
 static char filtered_query[256];
 static int dropdown, menu_app=-1, editing, config_changed, snapshot_count;
 static uint32_t dropdown_focus;
+static char picker_saved_query[256],category_saved_query[256];
+static int picker_saved_category,category_saved_category,category_saved_page;
+static bool category_origin_saved;
 static int selected_page,current_folder,rename_kind,rename_target,keyboard;
 static int widget_index;
 static char memory_text[64],storage_text[64];
@@ -1497,7 +1500,7 @@ static void select_field(Shell *s,int i){
 static void form_view(Shell *s){
     int rename=s->view==RENAME;
     int y=heading(s,rename?_("Name"):_("Shortcut properties"),1);
-    if(!rename&&!s->form_ready){text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("Loading…"));return;}
+    if(!rename&&!s->form_ready){text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,s->job.kind==6?_("Saving…"):_("Loading…"));return;}
     const char *labels[]={_("Name"),_("Command"),_("Working directory"),_("Icon name or path")};
     int end=rename?1:4;
     int columns=!rename&&s->body_h<700&&s->w>=440?2:1;
@@ -1854,7 +1857,7 @@ static void tab_tick(Shell *s){
     Window w=tab_press;tab_cancel(); /* one close request per gesture */
     XWindowAttributes a;
     if(XQueryPointer(s->d,tabs_dock,&root,&child,&rx,&ry,&x,&y,&mask)&&
-       (mask&Button1Mask)&&tab_at(x,y)==w&&XGetWindowAttributes(s->d,w,&a)&&a.map_state==IsViewable)
+       (mask&Button1Mask)&&tab_at(x,y)==w&&XGetWindowAttributes(s->d,w,&a)&&a.class==InputOutput)
         close_window(s,w);
 }
 static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
@@ -2141,6 +2144,22 @@ static void go(Shell *s,int view){
     bool same=view==s->view,returning=false;
     if(view<=WINDOWS)history_count=0;
     if(!same){
+        if(s->view==FOLDER_PICK){
+            memcpy(s->query,picker_saved_query,sizeof s->query);s->category=picker_saved_category;
+            ku_edit_init(&s->edit,s->query,sizeof s->query);
+        }
+        if(view==FOLDER_PICK){
+            memcpy(picker_saved_query,s->query,sizeof picker_saved_query);picker_saved_category=s->category;
+            s->query[0]=0;s->category=0;ku_edit_init(&s->edit,s->query,sizeof s->query);
+            view_pages[FOLDER_PICK]=0;view_focus[FOLDER_PICK]=0;
+        }
+        if(s->view==APPS&&view==CATEGORIES){
+            bool has_parent=false;for(int i=0;i<history_count;i++)if(history[i]==CATEGORIES)has_parent=true;
+            if(!has_parent){
+                memcpy(category_saved_query,s->query,sizeof category_saved_query);
+                category_saved_category=s->category;category_saved_page=s->app_page;category_origin_saved=true;
+            }
+        }
         if(s->view==SHORTCUT&&s->job.kind==5)job_cancel(s);
         view_pages[s->view]=s->app_page;view_focus[s->view]=s->input.focus;
         if(view>WINDOWS){
@@ -2163,15 +2182,21 @@ static void go(Shell *s,int view){
 }
 static void back_to(Shell *s,int fallback){
     if(navigation_busy(s))return;
-    int v=history_count?history[--history_count]:fallback;
+    int origin=s->view,v=history_count?history[--history_count]:fallback;
     int n=history_count,selected=selected_page;
     go(s,v);history_count=n;
     if(v==PAGES)selected_page=selected;
+    if(v==APPS&&origin==CATEGORIES&&category_origin_saved){
+        memcpy(s->query,category_saved_query,sizeof s->query);s->category=category_saved_category;
+        ku_edit_init(&s->edit,s->query,sizeof s->query);s->app_page=category_saved_page;
+        category_origin_saved=false;
+    }
 }
 static void open_catalog(Shell *s){
     if(navigation_busy(s))return;
+    view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);
     s->category=0;s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);
-    view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);s->app_page=0;s->input.focus=0;
+    s->app_page=0;s->input.focus=0;
 }
 static void close_dropdown(Shell *s){
     dropdown=0;ku_cancel(&s->input);s->input.focus=dropdown_focus;
@@ -2487,6 +2512,7 @@ static void slider_motion(Shell *s,XMotionEvent *e){
 }
 static bool quick_hold(Shell *s,int a,int arg){
     int view=-1;
+    if(navigation_busy(s))return true;
     if(a==WIFI)view=NETWORK_SETTINGS;
     else if(a==LIGHT&&arg==101)view=DISPLAY_SETTINGS;
     else if(a==POWER_ACTION&&arg==1)view=LOCK_VIEW;
@@ -2496,8 +2522,17 @@ static bool quick_hold(Shell *s,int a,int arg){
     else if(a==GO&&arg==APPS)view=CATEGORIES;
     else if(a==GO&&arg==WINDOWS)view=TABS_SETTINGS;
     else if(a==GO&&arg==SETTINGS)view=SETTINGS;
-    else if(a==KEYBOARD){show_quick(s);spawn_settings(s,false,2);return true;}
+    else if(a==KEYBOARD){
+        go(s,SETTINGS);
+        if(companion_available()&&has_program("kaarne-keyboard"))spawn_settings(s,false,2);
+        else go(s,INPUT);
+        return true;
+    }
+    else if(a==GO&&arg==DISPLAY_SETTINGS)view=DISPLAY_SETTINGS;
     if(view<0)return false;
+    /* Long press enters a settings section through its canonical parent,
+       not through a synthetic back link to an unrelated workspace. */
+    if(view!=SETTINGS&&s->view!=view)go(s,SETTINGS);
     go(s,view);return true;
 }
 static void click(Shell *s,XButtonEvent *e,int press){
