@@ -25,7 +25,8 @@ static void extension_view(Shell *s){
     }
     if(c->choice>=0&&c->choice<p->count){
         KsField *f=&p->fields[c->choice];int y=heading(s,f->label,1);
-        if(f->dynamic&&f->option_count>8){
+        if(f->type==KS_FILE){text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,c->directory);y+=40;}
+        if((f->dynamic||f->type==KS_FILE)&&f->option_count>8){
             KuRect search={24,y,w,64};
             if(c->edit_field==-2)ku_edit_field(&s->ui,search,c->filter,s->form_edit.cursor,KU_FOCUSED);
             else ku_field(&s->ui,search,*c->filter?c->filter:_("Search"),flags(s));
@@ -40,8 +41,9 @@ static void extension_view(Shell *s){
         for(int j=s->app_page*per;j<count&&j<(s->app_page+1)*per;j++){
             int i=indices[j];
             KuRect r={24,y,w,64};
-            bool enabled=ready&&ks_valid(f,i)&&!f->options[i].disabled;
-            ku_option(&s->ui,r,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(f->draft==i?KU_SELECTED:0));
+            bool enabled=ready&&(f->type==KS_FILE||ks_valid(f,i))&&!f->options[i].disabled;
+            if(f->type==KS_FILE){themed_icon(s,(KuRect){r.x+12,r.y+16,32,32},f->options[i].directory?"@folder":"@document-open",f->options[i].directory?KU_FOLDER:KU_SETTINGS,KU_PAPER,KU_INK);text(s,(KuRect){r.x+60,r.y,r.w-72,r.h},KU_BODY,KU_INK,f->options[i].label);}
+            else ku_option(&s->ui,r,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(f->draft==i?KU_SELECTED:0));
             target_enabled(s,r,EXT_OPTION,i,enabled);y+=72;
         }
         if(pages>1&&s->body_h>=160)pagination(s,s->body_h-68,s->app_page,pages);
@@ -98,6 +100,10 @@ static void extension_view(Shell *s){
             target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
         }else if(f->type==KS_SWITCH){
             check_enabled(s,(KuRect){24,y+16,w,64},f->label,f->draft,EXT_SWITCH,i,ready);
+        }else if(f->type==KS_FILE){
+            KuRect entry={r.x,r.y,r.w-72,r.h},browse={r.x+r.w-64,r.y,64,64};
+            ku_field(&s->ui,entry,ready?f->input:_("Unknown"),ready?flags(s):KU_UNAVAILABLE);target_enabled(s,entry,EXT_TEXT,i,ready);
+            ku_icon_button(&s->ui,browse,KU_FOLDER,ready?flags(s):KU_UNAVAILABLE);target_enabled(s,browse,EXT_FILE,i,ready);
         }else if(f->type==KS_TEXT||f->type==KS_SECRET){
             const char *label=f->type==KS_SECRET?(f->input[0]?"********":""):f->input;
             ku_field(&s->ui,r,ready?label:_("Unknown"),ready?flags(s):KU_UNAVAILABLE);

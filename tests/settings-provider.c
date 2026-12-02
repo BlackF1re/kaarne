@@ -36,6 +36,10 @@ int main(void){
     f=fopen(path,"w");assert(f);fputs("version\t2\nsection\tvendor.menu\t0\t-\tdisplay\tvideo-display\tMenu\tMenu\t\t\nend\npage\tvendor.child\t0\t-\tvendor.menu\tbattery\tChild\tChild\t\t\nfield\tstatus\tstatus\tState\tState\nend\n",f);assert(!fclose(f));
     c=ks_load(path,false);assert(c&&c->count==2&&c->pages[0]->section&&ks_has_children(c,"vendor.menu"));ks_free(c);
     f=fopen(path,"w");assert(f);fputs("version\t2\nsection\tvendor.cycle\t0\t-\tvendor.cycle\tbattery\tCycle\tCycle\t\t\nend\n",f);assert(!fclose(f));assert(!ks_load(path,false));
+    f=fopen(path,"w");assert(f);fputs("version\t2\npage\tvendor.file\t0\t-\troot\tfolder\tFile\tFile\t\t\nfield\tpath\tfile\tPath\tPath\tttf,otf\nend\n",f);assert(!fclose(f));
+    c=ks_load(path,false);assert(c);p=c->pages[0];
+    state="value\tpath\t\n";assert(ks_state(p,state,strlen(state)));
+    assert(ks_file_list(&p->fields[0],"/tmp"));ks_file_close(&p->fields[0]);assert(!p->fields[0].options);ks_free(c);
     f=fopen(path,"w");assert(f);fputs("version\t1\n",f);assert(!fclose(f));
     assert(!ks_load(path,false));unlink(path);
     puts("Native settings schema, localization, state and validation: OK");return 0;

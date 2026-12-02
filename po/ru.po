@@ -1208,3 +1208,6 @@ msgstr "Поиск"
 
 msgid "Invalid value"
 msgstr "Недопустимое значение"
+
+msgid "Unable to open directory"
+msgstr "Не удалось открыть каталог"

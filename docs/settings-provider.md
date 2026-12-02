@@ -23,7 +23,7 @@ end
 
 Page/section columns: record, unique ID, group (0 connection/device, 1 interface, 2 input, 3 system), slot (`-` normally; `usb` replaces built-in USB), parent (`root`, `display`, `power`, `network`, `personalization`, `input` or an ID of a declared section), icon tag (Freedesktop symbolic name without @, suffix or extension), English label, Russian label, English/Russian confirmation (both empty for no confirmation). Sections contain no fields and only group children. All IDs/tags are ASCII letters, digits, dot, underscore, hyphen; max 63 bytes. Duplicate IDs/slots and cyclic/missing parents reject the manifest.
 
-Field columns: `field ID TYPE EN RU`; for `number` append minimum, maximum, step. Types: `choice` + following `option ID EN RU` records; `choices` (dynamic), `number`, `switch` (0/1), `text`, `secret` (one per page), `status` (read-only), `action`.
+Field columns: `field ID TYPE EN RU`; for `number` append minimum, maximum, step. Types: `choice` + following `option ID EN RU` records; `choices` (dynamic), `number`, `switch` (0/1), `text`, `file` (append comma-separated lowercase extensions, e.g. `ttf,otf`), `secret` (one per page), `status` (read-only), `action`.
 
 ## Calls
 

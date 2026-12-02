@@ -6,6 +6,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <dirent.h>
+#include <sys/stat.h>
+#include <strings.h>
 
 static bool ident(const char *s){
     size_t n=strlen(s);
@@ -44,6 +47,48 @@ static bool options_add(KsField *f,const char *id,const char *label){
     *o=(KsOption){.id=strdup(id),.label=strdup(label)};
     return o->id&&o->label;
 }
+static bool file_suffix(const KsField *f,const char *name){
+    if(!f->suffixes)return false;
+    const char *dot=strrchr(name,'.');if(!dot||!dot[1])return false;dot++;
+    for(const char *p=f->suffixes;*p;){
+        size_t n=strcspn(p,",");
+        if(strlen(dot)==n&&!strncasecmp(dot,p,n))return true;
+        p+=n;if(*p)p++;
+    }return false;
+}
+static int compare_files(const void *a,const void *b){
+    const KsOption *x=a,*y=b;
+    if(x->directory!=y->directory)return x->directory?-1:1;
+    return strcasecmp(x->label,y->label);
+}
+void ks_file_close(KsField *f){if(f&&f->type==KS_FILE)options_clear(f);}
+bool ks_file_list(KsField *f,const char *dir){
+    if(!f||f->type!=KS_FILE||!dir||dir[0]!='/'||!plain(dir,KS_VALUE))return false;
+    DIR *d=opendir(dir);if(!d)return false;
+    options_clear(f);
+    if(strcmp(dir,"/")){
+        char parent[KS_VALUE];strcpy(parent,dir);
+        char *slash=strrchr(parent,'/');if(slash==parent)slash[1]=0;else *slash=0;
+        if(!options_add(f,parent,"..")){closedir(d);options_clear(f);return false;}
+        f->options[0].directory=true;
+    }
+    int visited=0,first=f->option_count;struct dirent *entry;
+    while(f->option_count<KS_OPTIONS&&visited++<8192&&(entry=readdir(d))){
+        if(entry->d_name[0]=='.'||!plain(entry->d_name,KS_VALUE))continue;
+        char path[KS_VALUE],label[KS_VALUE];int n=snprintf(path,sizeof path,"%s%s%s",dir,!strcmp(dir,"/")?"":"/",entry->d_name);
+        if(n<0||n>=(int)sizeof path)continue;
+        struct stat st;if(stat(path,&st))continue;
+        bool folder=S_ISDIR(st.st_mode);
+        if(!folder&&(!S_ISREG(st.st_mode)||!file_suffix(f,entry->d_name)))continue;
+        n=snprintf(label,sizeof label,"%s%s",entry->d_name,folder?"/":"");
+        if(n<0||n>=(int)sizeof label)continue;
+        if(!options_add(f,path,label)){closedir(d);options_clear(f);return false;}
+        f->options[f->option_count-1].directory=folder;
+    }
+    closedir(d);
+    if(f->option_count>first)qsort(f->options+first,(size_t)(f->option_count-first),sizeof(KsOption),compare_files);
+    return true;
+}
 static void wipe(char *s,size_t n){volatile char *p=s;while(n--)*p++=0;}
 void ks_clear_input(KsPage *p){
     if(!p)return;
@@ -52,7 +97,7 @@ void ks_clear_input(KsPage *p){
 void ks_unload(KsPage *p){
     if(!p)return;
     ks_clear_input(p);p->loaded=false;p->refresh=false;p->failed=false;
-    for(int i=0;i<p->count;i++)if(p->fields[i].dynamic)options_clear(&p->fields[i]);
+    for(int i=0;i<p->count;i++)if(p->fields[i].dynamic||p->fields[i].type==KS_FILE)options_clear(&p->fields[i]);
 }
 static int field_index(const KsPage *p,const char *id){
     for(int i=0;i<p->count;i++)if(!strcmp(p->fields[i].id,id))return i;
@@ -69,7 +114,7 @@ void ks_free(KsCatalog *c){
         for(int j=0;j<p->count;j++){
             KsField *f=&p->fields[j];
             options_clear(f);wipe(f->input,sizeof f->input);
-            free(f->id);free(f->label);
+            free(f->id);free(f->label);free(f->suffixes);
         }
         free(p->fields);free(p->id);free(p->label);free(p->slot);free(p->parent);free(p->icon);free(p->confirm);free(p);
     }
@@ -187,6 +232,9 @@ KsCatalog *ks_load(const char *path,bool russian){
                 f->type=KS_NUMBER;
                 if(n!=8||!integer(v[5],0,1000000,&f->min)||!integer(v[6],0,1000000,&f->max)||
                    !integer(v[7],1,1000000,&f->step)||f->max<f->min||(f->max-f->min)%f->step)goto bad;
+            }else if(!strcmp(v[2],"file")){
+                if(n!=6||!*v[5]||strlen(v[5])>63||strspn(v[5],"abcdefghijklmnopqrstuvwxyz0123456789,")!=strlen(v[5]))goto bad;
+                f->type=KS_FILE;f->suffixes=strdup(v[5]);if(!f->suffixes)goto bad;
             }else{
                 if(n!=5)goto bad;
                 if(!strcmp(v[2],"choice"))f->type=KS_CHOICE;
@@ -224,13 +272,13 @@ bool ks_changed(const KsPage *p){
     if(!p||!p->loaded)return false;
     for(int i=0;i<p->count;i++){
         const KsField *f=&p->fields[i];
-        if(f->type==KS_TEXT||f->type==KS_SECRET){if(strcmp(f->input,f->status))return true;}
+        if(f->type==KS_TEXT||f->type==KS_FILE||f->type==KS_SECRET){if(strcmp(f->input,f->status))return true;}
         else if(f->type!=KS_ACTION&&f->type!=KS_STATUS&&f->actual!=f->draft)return true;
     }
     return false;
 }
 const char *ks_value(const KsField *f,char *buf,size_t n){
-    if(f->type==KS_TEXT)return plain(f->input,KS_VALUE)?f->input:NULL;
+    if(f->type==KS_TEXT||f->type==KS_FILE)return plain(f->input,KS_VALUE)?f->input:NULL;
     if(f->type==KS_SECRET)return plain(f->input,KS_VALUE)?"-":NULL;
     if(!ks_valid(f,f->draft))return NULL;
     if(f->type==KS_CHOICE)return f->options[f->draft].id;
@@ -244,7 +292,7 @@ bool ks_state(KsPage *p,const char *data,size_t len){
     bool seen[KS_FIELDS]={0};int values[KS_FIELDS]={0};
     char status[KS_FIELDS][KS_VALUE]={{0}};
     for(int i=0;i<p->count;i++){
-        KsField *f=&p->fields[i];if(f->dynamic)options_clear(f);
+        KsField *f=&p->fields[i];if(f->dynamic||f->type==KS_FILE)options_clear(f);
         else for(int j=0;j<f->option_count;j++)f->options[j].disabled=false;
     }
     for(size_t offset=0;offset<len;){
@@ -277,7 +325,7 @@ bool ks_state(KsPage *p,const char *data,size_t len){
             if(!integer(v[2],f->min,f->max,&values[i])||(values[i]-f->min)%f->step)return false;
         }else if(f->type==KS_SWITCH){
             if(!integer(v[2],0,1,&values[i]))return false;
-        }else if(f->type==KS_STATUS||f->type==KS_TEXT){
+        }else if(f->type==KS_STATUS||f->type==KS_TEXT||f->type==KS_FILE){
             if(!plain(v[2],sizeof status[i]))return false;
             memcpy(status[i],v[2],strlen(v[2])+1);
         }else return false;
@@ -286,7 +334,7 @@ bool ks_state(KsPage *p,const char *data,size_t len){
     for(int i=0;i<p->count;i++){
         KsField *f=&p->fields[i];f->actual=f->draft=values[i];
         memcpy(f->status,status[i],sizeof f->status);
-        if(f->type==KS_TEXT)memcpy(f->input,f->status,sizeof f->input);
+        if(f->type==KS_TEXT||f->type==KS_FILE)memcpy(f->input,f->status,sizeof f->input);
     }
     p->loaded=true;return true;
 }
