@@ -17,7 +17,7 @@ SHELL_OBJS := $(addprefix $(BUILD)/,shell.o catalog.o config.o battery.o visual.
 LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
-.PHONY: all clean check test-binaries install pot
+.PHONY: all clean check check-built test-binaries install pot
 all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/kaarne-keyboard $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
 
 $(BUILD):
@@ -77,6 +77,10 @@ $(BUILD)/test-buttons: tests/buttons.c src/buttons.h | $(BUILD)
 test-binaries: $(BUILD)/test-buttons $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
 
 check: all test-binaries
+	$(MAKE) check-built
+
+# CI checks the exact binaries from the native package build without rebuilding.
+check-built:
 	sh tests/platform.sh
 	$(BUILD)/test-battery
 	$(BUILD)/test-buttons

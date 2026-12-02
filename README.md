@@ -49,3 +49,7 @@ make -j"$(nproc)"
 ## License
 
 [GPL-2.0-or-later](LICENSE)
+
+### Continuous integration
+
+The [Build workflow](https://github.com/BlackF1re/kaarne/actions/workflows/build.yml) runs once for pull requests, pushes to `main`, and tags. Use **Run workflow** for a standalone feature branch without a pull request. All seven Debian packages build in parallel and retain their existing artifact names. Native tests depend only on the amd64 package, not the cross-architecture matrix. Four isolated jobs cover the session/PSS measurement, genuine idle timers, interface/tabs/lock and unit/control integration. The idle scenarios run on four independent X servers; the full 60-second thresholds and the 65-second CPU observation remain unchanged. Native tests use the exact build artifacts, without compiling again. Preview files remain in `kaarne-ui-previews`. The separate editable-layout workflow uses the same trigger policy.

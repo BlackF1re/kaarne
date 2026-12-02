@@ -2,6 +2,8 @@ name: Build
 
 on:
   push:
+    branches: [main]
+    tags: ['*']
   pull_request:
   workflow_dispatch:
 
@@ -13,117 +15,136 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  amd64:
+    name: Native package
+    uses: ./.github/workflows/package.yml
+    with:
+      arch: amd64
+      triplet: x86_64-linux-gnu
+      compiler: gcc
+      ar: ar
+      strip: strip
+
   packages:
-    name: Debian / ${{ matrix.arch }}
-    runs-on: ubuntu-24.04
-    container: debian:trixie
+    name: Cross / ${{ matrix.arch }}
     strategy:
       fail-fast: false
-      max-parallel: 7
+      max-parallel: 6
       matrix:
         include:
-          - {arch: amd64, triplet: x86_64-linux-gnu, compiler: gcc, ar: ar, strip: strip}
           - {arch: armhf, triplet: arm-linux-gnueabihf, compiler: gcc-arm-linux-gnueabihf, ar: arm-linux-gnueabihf-ar, strip: arm-linux-gnueabihf-strip}
           - {arch: arm64, triplet: aarch64-linux-gnu, compiler: gcc-aarch64-linux-gnu, ar: aarch64-linux-gnu-ar, strip: aarch64-linux-gnu-strip}
           - {arch: i386, triplet: i686-linux-gnu, compiler: gcc-i686-linux-gnu, ar: i686-linux-gnu-ar, strip: i686-linux-gnu-strip}
           - {arch: riscv64, triplet: riscv64-linux-gnu, compiler: gcc-riscv64-linux-gnu, ar: riscv64-linux-gnu-ar, strip: riscv64-linux-gnu-strip}
           - {arch: ppc64el, triplet: powerpc64le-linux-gnu, compiler: gcc-powerpc64le-linux-gnu, ar: powerpc64le-linux-gnu-ar, strip: powerpc64le-linux-gnu-strip}
           - {arch: s390x, triplet: s390x-linux-gnu, compiler: gcc-s390x-linux-gnu, ar: s390x-linux-gnu-ar, strip: s390x-linux-gnu-strip}
-    env:
-      CCACHE_MAXSIZE: 200M
-      CCACHE_COMPILERCHECK: content
-      CCACHE_NOHASHDIR: 'true'
+    uses: ./.github/workflows/package.yml
+    with:
+      arch: ${{ matrix.arch }}
+      triplet: ${{ matrix.triplet }}
+      compiler: ${{ matrix.compiler }}
+      ar: ${{ matrix.ar }}
+      strip: ${{ matrix.strip }}
+
+  native:
+    name: Native checks / ${{ matrix.suite }}
+    needs: amd64
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        suite: [session, idle, interface, controls]
     steps:
       - uses: actions/checkout@v4
-      - name: Restore compiler cache
-        id: compiler-cache
-        uses: actions/cache/restore@v4
+      - uses: actions/download-artifact@v4
         with:
-          path: .ccache
-          key: trixie-ccache-v3-${{ matrix.arch }}-${{ hashFiles('src/**', 'include/**', 'Makefile', 'tests/**') }}
-          restore-keys: |
-            trixie-ccache-v3-${{ matrix.arch }}-
-      - name: Dependencies
+          name: kaarne-debian-amd64
+          path: dist
+      - uses: actions/download-artifact@v4
+        if: matrix.suite == 'controls'
+        with:
+          name: kaarne-native-test-binaries
+          path: build
+      - name: Install package and test dependencies
         shell: bash
         run: |
           set -eux
-          arch='${{ matrix.arch }}'
-          if [ "$arch" != amd64 ]; then dpkg --add-architecture "$arch"; fi
           apt-get update
-          apt-get install -y --no-install-recommends make pkg-config ccache gettext binutils '${{ matrix.compiler }}' \
-            "libcrypt-dev:$arch" "libx11-dev:$arch" "libxext-dev:$arch" "libxtst-dev:$arch" "libxi-dev:$arch" "libxkbcommon-dev:$arch" "libatspi2.0-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
-          if [ "$arch" != amd64 ]; then apt-get install -y "binutils-${{ matrix.triplet }}"; fi
-          if [ "$arch" = amd64 ]; then apt-get install -y --no-install-recommends python3 python3-tk python3-gi gir1.2-gtk-3.0 dbus-daemon x11-xkb-utils procps xvfb xauth xdotool x11-utils fonts-dejavu-core locales librsvg2-common openbox xsecurelock xterm wmctrl imagemagick; fi
-          if [ "$arch" = armhf ] || [ "$arch" = arm64 ]; then apt-get install -y --no-install-recommends qemu-user xvfb xauth fonts-dejavu-core; fi
-      - name: Build
-        shell: bash
-        run: |
-          set -eux
-          arch='${{ matrix.arch }}'
-          triplet='${{ matrix.triplet }}'
-          if [ "$arch" = amd64 ]; then cc=gcc; libdir=x86_64-linux-gnu; else cc="$triplet-gcc"; libdir="$triplet"; fi
-          if [ "$arch" = i386 ]; then libdir=i386-linux-gnu; fi
-          export PKG_CONFIG_LIBDIR="/usr/lib/$libdir/pkgconfig:/usr/share/pkgconfig"
-          export CC="ccache $cc" AR='${{ matrix.ar }}'
-          export CCACHE_DIR="$PWD/.ccache" CCACHE_BASEDIR="$PWD"
-          ccache --zero-stats
-          make -j"$(nproc)" all test-binaries
-          ccache --show-stats
-          size build/kaarne build/desktop
-          sh scripts/package.sh "$arch" '${{ matrix.strip }}'
-      - name: Save compiler cache
-        if: steps.compiler-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .ccache
-          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
-      - name: ARM execution checks
-        if: matrix.arch == 'armhf' || matrix.arch == 'arm64'
-        shell: bash
-        run: |
-          set -eux
-          triplet='${{ matrix.triplet }}'
-          if [ '${{ matrix.arch }}' = armhf ]; then qemu=qemu-arm; else qemu=qemu-aarch64; fi
-          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-input
-          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-battery
-          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-visual
-          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/kaarne --version
-          xvfb-run -a -s '-screen 0 758x1024x16' "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-render
-          xvfb-run -a -s '-screen 0 758x1024x16' "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-idle
-      - name: Native checks
-        if: matrix.arch == 'amd64'
-        shell: bash
-        run: |
-          set -eux
-          make -j"$(nproc)" check
-          apt-get install -y --no-install-recommends ./dist/*.deb
+          apt-get install -y --no-install-recommends ./dist/*.deb python3 xvfb xauth xdotool x11-utils
+          case '${{ matrix.suite }}' in
+            session|idle) ;;
+            interface)
+              apt-get install -y --no-install-recommends locales openbox xsecurelock xterm wmctrl imagemagick
+              localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
+              ;;
+            controls)
+              apt-get install -y --no-install-recommends make gettext python3-gi gir1.2-gtk-3.0 dbus-daemon openbox procps locales
+              localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
+              chmod +x build/test-* build/auth_kaarne build/desktop build/wifi
+              ;;
+          esac
           kaarne --version
           kaarne --features | grep -Fxq idle-suspend-v1
-          localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
+          mkdir -p build/previews
+      - name: Session startup, catalog and resident memory
+        if: matrix.suite == 'session'
+        run: python3 -u tests/session.py
+      - name: Real idle stages in parallel
+        if: matrix.suite == 'idle'
+        shell: bash
+        run: |
+          set -eu
+          pids=()
+          for stage in dim blank poweroff gestures; do
+            python3 -u tests/idle_session.py "$stage" > "build/idle-$stage.log" 2>&1 &
+            pids+=("$!")
+          done
+          failed=0
+          for pid in "${pids[@]}"; do
+            wait "$pid" || failed=1
+          done
+          for stage in dim blank poweroff gestures; do
+            echo "::group::Idle / $stage"
+            cat "build/idle-$stage.log"
+            echo "::endgroup::"
+          done
+          exit "$failed"
+      - name: Interface, tabs and lock
+        if: matrix.suite == 'interface'
+        shell: bash
+        run: |
+          set -eux
+          python3 -u tests/ui.py
+          python3 -u tests/tabs.py
+          python3 -u tests/lock.py
+      - name: Unit and integration controls
+        if: matrix.suite == 'controls'
+        shell: bash
+        run: |
+          set -eux
+          make check-built PKG_CONFIG=true
           dbus-run-session -- xvfb-run -a -s "-screen 0 760x1024x16" python3 tests/keyboard.py /usr/bin/kaarne-keyboard
           xvfb-run -a -s "-screen 0 758x1024x16" python3 tests/system_settings_ui.py
           xvfb-run -a -s "-screen 0 758x1024x16" python3 tests/system_settings_sections.py
-          python3 tests/session.py
-          python3 tests/ui.py
-          python3 tests/tabs.py
           xvfb-run -a -s "-screen 0 760x1024x16 -nolisten tcp" python3 tests/docks.py openbox
           python3 tests/touch_power.py
-          python3 tests/lock.py
-          python3 tests/idle_session.py
           python3 tests/system_settings.py
           python3 tests/wifi_settings.py
           dbus-run-session -- python3 tests/wifi_ssid.py build/wifi
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.arch == 'amd64'
+        if: always() && matrix.suite == 'interface'
         with:
           name: kaarne-ui-previews
           path: build/previews/*.png
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4
+        if: always() && matrix.suite == 'idle'
         with:
-          name: kaarne-debian-${{ matrix.arch }}
-          path: dist/*.deb
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 30
+          name: kaarne-idle-test-logs
+          path: build/idle-*.log
+          if-no-files-found: warn
+          retention-days: 7
