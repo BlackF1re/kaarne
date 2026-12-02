@@ -1,5 +1,43 @@
 #!/bin/sh
 set -eu
+# Optional providers advertise capabilities without acquiring privileges.
+discover_platform() {
+    [ -n "${KAARNE_PLATFORM:-}" ] || return 0
+    records=$(timeout 3 "$KAARNE_PLATFORM" discover 2>/dev/null) || return 0
+    tab=$(printf '	')
+    [ "${records%%'
+'*}" = "version${tab}1" ] || return 0
+    while IFS="$tab" read -r feature value; do
+        case "$feature" in
+            buttons) key=KAARNE_BUTTON_CATALOG ;;
+            operations) key=KAARNE_PLATFORM_OPERATIONS ;;
+            settings-actions) key=KAARNE_SETTINGS_ACTIONS ;;
+            physical-buttons) key=KAARNE_PHYSICAL_BUTTONS ;;
+            power-key) key=KAARNE_POWER_KEY_CONTROL ;;
+            sleep-modes) key=KAARNE_SLEEP_MODE_CONTROL ;;
+            touch-state) key=KAARNE_TOUCH_POWER_STATE ;;
+            tether) key=KAARNE_TETHER_COMMAND ;;
+            storage) key=KAARNE_STORAGE_COMMAND ;;
+            device-settings) key=KAARNE_SETTINGS_COMMAND ;;
+            usb-settings) key=KAARNE_USB_SETTINGS_COMMAND ;;
+            battery-settings) key=KAARNE_BATTERY_SETTINGS_COMMAND ;;
+            applications-settings) key=KAARNE_APPLICATION_SETTINGS_COMMAND ;;
+            *) continue ;;
+        esac
+        [ -z "$value" ] || export "$key=$value"
+    done <<EOF
+$records
+EOF
+    export KAARNE_SYSTEM_SETTINGS_CONTROL=1
+    has_operation() {
+        case " ${KAARNE_PLATFORM_OPERATIONS:-} " in *" $1 "*) return 0 ;; *) return 1 ;; esac
+    }
+    if has_operation locale; then export KAARNE_SYSTEM_LOCALE_CONTROL=1; fi
+    if has_operation battery-status && has_operation battery-settings; then export KAARNE_BATTERY_POLICY_CONTROL=1; fi
+    if has_operation light-dim && has_operation light-undim; then export KAARNE_IDLE_LIGHT_CONTROL=1; fi
+    if has_operation poweroff-idle; then export KAARNE_IDLE_POWEROFF_CONTROL=1; fi
+}
+discover_platform
 export XDG_CURRENT_DESKTOP=Kaarne
 export XDG_SESSION_DESKTOP=kaarne
 export DESKTOP_SESSION=kaarne

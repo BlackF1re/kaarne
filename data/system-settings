@@ -387,21 +387,24 @@ def save_power_key(single,double,interval):
 def button_catalog():
     path=os.environ.get("KAARNE_BUTTON_CATALOG")
     if not path:
-        return [], {}
+        return [], {}, {}
     keys={}
     actions={}
+    settings={}
     russian=tr("Apply")=="Применить"
     for row in read(Path(path)).splitlines():
         fields=row.split("\t")
-        if len(fields)!=4:
+        if len(fields) not in (4,5):
             continue
-        kind,key,en,ru=fields
+        kind,key,en,ru=fields[:4]
         if kind=="button" and key in ("0","1","2","3","4"):
             keys[int(key)]=ru if russian else en
         if kind=="action" and re.fullmatch(r"sys-[a-z0-9-]{1,19}",key):
             if key!="sys-touch-power" or (touch_power_available() and not os.environ.get("KAARNE_POINTER_FALLBACK")):
                 actions[key]=ru if russian else en
-    return [keys[i] for i in range(5)] if len(keys)==5 else [], actions
+                if len(fields)==5 and fields[4] in ("settings","confirm"):
+                    settings[key]=fields[4]
+    return ([keys[i] for i in range(5)] if len(keys)==5 else []), actions, settings
 
 
 def read_button_bindings():
@@ -451,10 +454,17 @@ def battery_thresholds(warning,critical):
         raise ValueError(tr("Warning must exceed shutdown; ranges 5–30 and 2–10 percent"))
     return str(w),str(c)
 
+def provider_supports(op):
+    if not os.environ.get("KAARNE_PLATFORM"):
+        return False
+    ops=os.environ.get("KAARNE_PLATFORM_OPERATIONS")
+    if ops is not None:
+        return op in ops.split()
+    return os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1"
+
 def platform(op,*args):
-    helper=os.environ.get("KAARNE_PLATFORM")
-    if helper and os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1":
-        return run(helper,op,*args)
+    if provider_supports(op):
+        return run(os.environ["KAARNE_PLATFORM"],op,*args)
     if op=="timezone": return run("timedatectl","set-timezone",*args)
     if op=="ntp": return run("timedatectl","set-ntp",*args)
     if op=="set-time": return run("timedatectl","set-time",*args)
@@ -652,7 +662,7 @@ def main(bindings=False, initial_page=None):
             if requested not in choices:return
             work(lambda:platform("governor",requested),lambda _:refresh_cpu(),mutation=True,on_error=refresh_cpu)
         b=button(p,"Apply",apply_governor);b.pack(fill="x",pady=8)
-        if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")):
+        if not provider_supports("governor") and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")):
             b.state(["disabled"])
             for radio in radios:radio.state(["disabled"])
     # Time, NTP and hostname: standard systemd interfaces.
@@ -920,7 +930,16 @@ def main(bindings=False, initial_page=None):
                 numbers.get(),key_gap.get(),layouts,repeat.get())
         button(p,"Apply",lambda:validated(apply_keyboard)).pack(fill="x",pady=8)
 
-    keys,system_actions=button_catalog()
+    keys,system_actions,settings_actions=button_catalog()
+    if not bindings and settings_actions and custom:
+        p=page("System actions")
+        def run_action(action_id):
+            name=system_actions[action_id]
+            if settings_actions[action_id]=="confirm" and not theme["confirm"](root,tr("Confirm"),name+"?"):
+                return
+            act(run,os.environ["KAARNE_PLATFORM"],"button-action",action_id)
+        for action_id in settings_actions:
+            button(p,system_actions[action_id],lambda action_id=action_id:run_action(action_id)).pack(fill="x",pady=4)
     if keys:
         p=page("Buttons")
         raw=read_button_bindings()
@@ -934,8 +953,13 @@ def main(bindings=False, initial_page=None):
                 names[action_id]=action_id
 
         # A separate gesture selector per row preserves all three bindings while editing.
+        # Installed provider actions supersede their legacy bindings in the picker.
+        if "sys-light-toggle" in system_actions:
+            aliases["light-toggle"]="sys-light-toggle"
+        if "sys-poweroff" in system_actions:
+            aliases["poweroff"]="sys-poweroff"
         actions=[aliases.get(a,a) for a in raw[2:]]
-        available=tuple(a for a in (*builtin,*system_actions) if a in names)
+        available=tuple(a for a in (*builtin,*system_actions) if a not in aliases)
         table=ttk.Frame(p)
         table.pack(fill="x")
         table.columnconfigure(2,weight=1)
@@ -1050,7 +1074,7 @@ if __name__=="__main__":
         main(True)
     elif sys.argv[1:]==["--locale"]:
         main(initial_page="System language")
-    elif len(sys.argv)==3 and sys.argv[1]=="--section" and sys.argv[2] in ("System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme","Font","About system"):
+    elif len(sys.argv)==3 and sys.argv[1]=="--section" and sys.argv[2] in ("System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme","Font","About system","System actions"):
         main(initial_page=sys.argv[2])
     elif len(sys.argv)==1:
         main()

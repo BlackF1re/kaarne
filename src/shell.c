@@ -969,6 +969,19 @@ static bool has_program(const char *name){
     }
     return false;
 }
+static bool provider_supports(const char *op){
+    if(!custom_platform)return false;
+    const char *ops=getenv("KAARNE_PLATFORM_OPERATIONS");
+    if(!ops)return true; /* Legacy providers use the session capability flags. */
+    size_t length=strlen(op);
+    for(const char *p=ops;*p;){
+        p+=strspn(p," ");
+        size_t n=strcspn(p," ");
+        if(n==length&&!strncmp(p,op,n))return true;
+        p+=n;
+    }
+    return false;
+}
 static bool companion_available(void){return has_program("kaarne-system-settings")&&has_program("python3");}
 static bool has_governors(void){
     glob_t g={0};int rc=glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_available_governors",0,NULL,&g);
@@ -983,7 +996,7 @@ static const char *settings_extension(const char *key){
 static const char *const extension_keys[]={"KAARNE_USB_SETTINGS_COMMAND","KAARNE_BATTERY_SETTINGS_COMMAND","KAARNE_APPLICATION_SETTINGS_COMMAND"};
 static bool governor_available(void){
     if(!companion_available()||!has_governors())return false;
-    if(custom_platform&&enabled_capability("KAARNE_SYSTEM_SETTINGS_CONTROL"))return true;
+    if(enabled_capability("KAARNE_SYSTEM_SETTINGS_CONTROL")&&provider_supports("governor"))return true;
     glob_t g={0};bool ok=glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor",0,NULL,&g)==0&&g.gl_pathc;
     for(size_t i=0;ok&&i<g.gl_pathc;i++)if(access(g.gl_pathv[i],W_OK)!=0)ok=false;
     globfree(&g);return ok;
@@ -1014,6 +1027,7 @@ static void settings(Shell *s){
         {_("Identity"),"@computer",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,4,3,companion&&has_program("hostnamectl")},
         {_("Applications"),"@view-app-grid",KU_GRID,EXTERNAL_SETTINGS,2,3,settings_extension(extension_keys[2])!=NULL},
         {_("Storage"),"@drive-harddisk",KU_FOLDER,GENERIC_SYSTEM_SETTINGS,6,3,companion&&(capability("KAARNE_STORAGE_COMMAND")||has_program("lsblk"))},
+        {_("System actions"),"@preferences-system",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,12,3,companion&&enabled_capability("KAARNE_SETTINGS_ACTIONS")},
         {_("About system"),"@dialog-information",KU_SETTINGS,companion?GENERIC_SYSTEM_SETTINGS:GO,companion?11:ABOUT_SETTINGS,3,true}
     };
     const char *groups[]={_("Connection and device"),_("Interface"),_("Input"),_("System")};
@@ -2320,7 +2334,7 @@ static void spawn_settings(Shell *s,bool bindings,int section){
     pid_t child=fork();
     if(child==0){
         sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
-        static const char *sections[]={NULL,"System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme","Font","About system"};
+        static const char *sections[]={NULL,"System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme","Font","About system","System actions"};
         if(bindings)execl(file,file,"--bindings",(char *)NULL);
         else if(section>0&&section<(int)(sizeof sections/sizeof sections[0]))execl(file,file,"--section",sections[section],(char *)NULL);
         else execl(file,file,(char *)NULL);
@@ -2331,6 +2345,8 @@ static void spawn_settings(Shell *s,bool bindings,int section){
 }
 static void platform(Shell *s,const char *op,const char *value){
     const char *helper=getenv("KAARNE_PLATFORM");
+    if(custom_platform&&!provider_supports(op)&&strcmp(op,"button-action"))
+        helper="/usr/libexec/kaarne/platform";
     if(!helper||!*helper){snprintf(s->message,sizeof s->message,"%s",_("System action unavailable"));return;}
     if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
     else if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);

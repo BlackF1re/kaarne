@@ -1196,3 +1196,6 @@ msgstr "Процент заряда"
 
 msgid "Wi-Fi signal"
 msgstr "Сигнал Wi-Fi"
+
+msgid "System actions"
+msgstr "Системные действия"
