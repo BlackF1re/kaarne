@@ -46,7 +46,7 @@ for i,line in enumerate(["Исходный коммит: "+rev[:12],"Геоме�
     txt(root,36,140+i*46,686,42,17,35,0,0,"DejaVu Sans",line)
 count=0
 for size in ("758x1024","1024x758"):
-    for kind in ("shell","lock","saver","picker"):
+    for kind in ("shell","lock","saver"):
         for line in (out/f"{size}-{kind}.tsv").read_text().splitlines():
             a=line.split("\t"); tag=a[0]
             if tag=="PAGE":

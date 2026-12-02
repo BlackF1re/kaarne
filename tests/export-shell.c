@@ -102,8 +102,28 @@ static void audit_provider(Shell *s){
         audit_targets(s,"provider text",s->targets,s->target_count,s->w,s->body_h);s->extensions->edit_field=-1;
     }
     s->view=EXT_SETTINGS_VIEW;s->extensions->current=page;back_to(s,SETTINGS);assert(s->extensions->current==group);
-    ui_wanted_count=0;ks_free(s->extensions);s->extensions=old;s->w=oldw;s->h=oldh;s->body_h=oldbody;
-    s->theme=0;apply_theme(s);s->font_percent=100;ku_font_scale(&s->ui,100);
+    /* Export the new native settings, not the removed companion window. */
+    s->w=oldw;s->h=oldh;s->body_h=oldbody;
+    s->font_percent=100;ku_font_scale(&s->ui,100);
+    s->theme=0;apply_theme(s);
+    s->extensions->current=group;
+    render(s,"Настройки — вложенный раздел",EXT_SETTINGS_VIEW,0);
+    s->extensions->current=page;
+    assert(ks_state(p,state,strlen(state)));
+    render(s,"Настройки — нативная форма",EXT_SETTINGS_VIEW,0);
+    s->extensions->choice=0;
+    render(s,"Настройки — выбор значения",EXT_SETTINGS_VIEW,0);
+    s->extensions->choice=-1;
+    s->extensions->edit_field=4;
+    assert(ku_edit_init(&s->form_edit,p->fields[4].input,sizeof p->fields[4].input));
+    render(s,"Настройки — текстовое поле",EXT_SETTINGS_VIEW,0);
+    s->extensions->edit_field=-1;
+    s->theme=1;apply_theme(s);
+    render(s,"Настройки — тёмная тема",EXT_SETTINGS_VIEW,0);
+    s->theme=2;apply_theme(s);
+    render(s,"Настройки — монохромная тема",EXT_SETTINGS_VIEW,0);
+    ui_wanted_count=0;ks_free(s->extensions);s->extensions=old;
+    s->theme=0;apply_theme(s);
     fprintf(stderr,"UX audit: provider icon tags, nested sections, native controls, portrait/landscape bounds and back navigation OK\n");
 }
 static void audit_compact(Shell *s){

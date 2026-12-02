@@ -22,4 +22,7 @@ for size in 758x1024 1024x758; do
     build/export-saver "$1" "$2-saver" "$1/$2-shell-backdrop.pgm"
   ' bash "$out" "$size"
 done
-python3 tests/export-drawio.py "$out" "$(git rev-parse HEAD)"
+revision=${GITHUB_SHA:-}
+if [[ -z "$revision" ]]; then revision=$(git rev-parse HEAD); fi
+[[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+python3 tests/export-drawio.py "$out" "$revision"
