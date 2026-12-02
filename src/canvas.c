@@ -2,6 +2,8 @@
 #include "kaarne/ui.h"
 #include <fontconfig/fontconfig.h>
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static const unsigned char shades[KU_COLOR_COUNT]={255,238,204,119,85,153,34,0};
 static const int sizes[KU_FONT_COUNT]={18,20,24,32};

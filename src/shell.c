@@ -46,7 +46,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
-    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, EXTERNAL_SETTINGS
+    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, EXTERNAL_SETTINGS, SYSTEM_LANGUAGE
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
@@ -1434,13 +1434,21 @@ static void navigation_settings(Shell *s){
 }
 static void input_settings(Shell *s){
     int y=heading(s,_("Input and language"),1);
-    if(system_capability("KAARNE_SYSTEM_LOCALE_CONTROL"))
-        settings_row(s,(KuRect){24,y,s->w-48,64},_("System locale"),"@preferences-desktop-locale",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,1);
-    else {
+    if(system_capability("KAARNE_SYSTEM_LOCALE_CONTROL")){
+        const char *language=setlocale(LC_MESSAGES,NULL);
+        const char *choices[]={"English","Русский"};
+        for(int i=0;i<2;i++){
+            KuRect r={24,y,s->w-48,64};
+            bool selected=language&&(i==1?!strncmp(language,"ru",2):strncmp(language,"ru",2)!=0);
+            ku_radio(&s->ui,r,choices[i],flags(s)|(selected?KU_SELECTED:0));
+            target(s,r,SYSTEM_LANGUAGE,i);y+=72;
+        }
+        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,_("Applies at the next sign-in. Applications need their own translations."));y+=48;
+    }else {
         text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,_("System locale"));
         text(s,(KuRect){24,y+32,s->w-48,32},KU_BODY,KU_INK,setlocale(LC_MESSAGES,NULL));
+        y+=72;
     }
-    y+=72;
     if(companion_available()&&has_program("kaarne-keyboard"))
         settings_row(s,(KuRect){24,y,s->w-48,64},_("Keyboard"),"@input-keyboard",KU_KEYBOARD,GENERIC_SYSTEM_SETTINGS,2);
 }
@@ -2399,6 +2407,9 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         else if(arg==273){s->status_visible=!s->status_visible;geometry(s);panels(s);}
         draw_tabs(s);
         config_save(s);break;
+    case SYSTEM_LANGUAGE:
+        if((arg==0||arg==1)&&system_capability("KAARNE_SYSTEM_LOCALE_CONTROL"))platform(s,"locale",arg?"ru_RU.UTF-8":"en_US.UTF-8");
+        break;
     case EXTERNAL_SETTINGS:
         if(arg>=0&&arg<(int)(sizeof extension_keys/sizeof extension_keys[0])){const char *p=settings_extension(extension_keys[arg]);if(p)spawn_command(s,p,NULL);}
         break;
