@@ -123,3 +123,5 @@ Kaarne UI does not identify the board. The USB page is offered only with the exi
 The optional `KAARNE_ICON_THEME` environment override takes precedence over `$XDG_CONFIG_HOME/kaarne/icon-theme` and GTK's icon theme. Unresolved named UI icons fall back to the installed `KaarneUI` symbolic theme, then the native fallback. Assets are decoded only by the disposable helper.
 
 The short-lived Wi-Fi helper supports `ssid IFACE` through the read-only NetworkManager and iwd D-Bus APIs. It does not activate a network daemon, scan, modify network state or read credentials. The shell only requests it when the Network section or shutter is visible; queries are bounded and preemptible by user input and hardware operations. Legacy WEXT identity is a best-effort fallback. No device-specific interface name is assumed.
+
+The shared backdrop filter evaluates the same reflected checkerboard/3×3 integer kernel using cached horizontal rows and a palette; exact output is compared to the original scalar reference in tests/visual.c. X11 strips remain bounded; no renderer-specific code or new dependency.
