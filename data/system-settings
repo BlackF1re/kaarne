@@ -304,10 +304,11 @@ def main(bindings=False, initial_page=None):
     # The shell is the canonical navigation surface. A deep link opens a
     # single focused section; the standalone invocation retains its selector.
     heading=tk.StringVar(value=tr(initial_page) if initial_page else (tr("Key bindings") if bindings else tr("System settings")))
-    tk.Label(root,textvariable=heading,font=title,anchor="w",bg=paper,fg=ink).pack(fill="x",padx=24,pady=8)
-    section=tk.StringVar(); chooser=ttk.Combobox(root,textvariable=section,state="readonly")
+    theme["header"](root,heading,lambda:close())
+    Choice=theme["Choice"];Stepper=theme["Stepper"]
+    section=tk.StringVar(); chooser=Choice(root,textvariable=section,state="readonly")
     if initial_page is None: chooser.pack(fill="x",padx=24,pady=8)
-    page_host=ttk.Frame(root);page_host.pack(fill="both",expand=True,padx=24)
+    page_host=ttk.Frame(root);page_host.pack(side="top",fill="both",expand=True,padx=24,pady=(0,8))
     pages={}; refreshers={}; initialized=set()
     def selected_name():
         return next((name for name in pages if tr(name)==section.get()),None)
@@ -317,6 +318,7 @@ def main(bindings=False, initial_page=None):
         if name in pages:
             heading.set(tr(name))
             pages[name].pack(fill="both",expand=True)
+            pages[name].reset()
             if name not in initialized and name in refreshers and not busy:
                 initialized.add(name);refreshers[name]()
     chooser.bind("<<ComboboxSelected>>",choose)
@@ -326,37 +328,18 @@ def main(bindings=False, initial_page=None):
         else:root.destroy()
     root.protocol("WM_DELETE_WINDOW",close)
     root.bind("<Escape>",lambda _:close())
-    ttk.Button(root,text=tr("Close"),command=close).pack(fill="x",padx=24,pady=8)
     def page(title):
-        outer=ttk.Frame(page_host);pages[title]=outer
-        canvas=tk.Canvas(outer,bg=paper,highlightthickness=0)
-        bar=ttk.Scrollbar(outer,orient="vertical",command=canvas.yview)
-        bar.pack(side="right",fill="y");canvas.pack(side="left",fill="both",expand=True)
-        canvas.configure(yscrollcommand=bar.set)
-        p=ttk.Frame(canvas,padding=8);item=canvas.create_window(0,0,anchor="nw",window=p)
-        p.bind("<Configure>",lambda _:canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.bind("<Configure>",lambda e:canvas.itemconfigure(item,width=e.width))
-        canvas.bind("<Button-4>",lambda _:canvas.yview_scroll(-1,"pages"))
-        canvas.bind("<Button-5>",lambda _:canvas.yview_scroll(1,"pages"))
-        # Wheel events over controls are forwarded only for non-editing widgets.
-        def wheel(e):
-            if e.widget.winfo_class() not in ("TCombobox","TEntry","Listbox","Entry","Scrollbar","TScrollbar"):
-                canvas.yview_scroll(-1 if e.num==4 else 1,"pages");return "break"
-        def bind_wheel(parent):
-            for child in parent.winfo_children():
-                if not getattr(child,"_kaarne_wheel",False):
-                    child.bind("<Button-4>",wheel,add="+");child.bind("<Button-5>",wheel,add="+");child._kaarne_wheel=True
-                bind_wheel(child)
-        outer.bind("<Map>",lambda _:bind_wheel(p))
-        chooser.configure(values=tuple(tr(name) for name in pages));return p
+        outer=theme["PagedForm"](page_host);pages[title]=outer
+        chooser.configure(values=tuple(tr(name) for name in pages));return outer.content
     def label(p,text):
         widget=ttk.Label(p,text=tr(text),wraplength=520)
+        widget._kaarne_wrap=True;widget._kaarne_keep_next=True
         widget.pack(fill="x",pady=(12,4))
-        widget.bind("<Configure>",lambda e:widget.configure(wraplength=max(80,e.width-8)) if int(widget.cget("wraplength"))!=max(80,e.width-8) else None)
     action_buttons=[]
     busy=False;mutating=False;results=queue.Queue()
     def button(p,text,fn):
-        b=ttk.Button(p,text=tr(text),command=fn);action_buttons.append(b);return b
+        primary=text.startswith("Apply") or text in ("Set date and time",)
+        b=ttk.Button(p,text=tr(text),command=fn,style="Primary.TButton" if primary else "TButton");action_buttons.append(b);return b
     def fail(exc):
         status.set(tr("Operation failed: ")+(getattr(exc,"stderr",None) or str(exc)).strip()[:400])
     def work(fn,done=None,*,mutation=False):
@@ -409,7 +392,7 @@ def main(bindings=False, initial_page=None):
         names=installed_icon_themes()
         default=tr("System default")
         icon_choice=tk.StringVar(value=read(icon_theme_path()) or default)
-        selection=ttk.Combobox(p,textvariable=icon_choice,values=(default,*names),state="readonly")
+        selection=Choice(p,textvariable=icon_choice,values=(default,*names),state="readonly")
         selection.pack(fill="x",pady=8)
         b=button(p,"Apply",lambda:act(save_icon_theme,"" if icon_choice.get()==default else icon_choice.get()))
         b.pack(fill="x",pady=8)
@@ -423,7 +406,7 @@ def main(bindings=False, initial_page=None):
     if choices:
         p=page("CPU");label(p,"CPU frequency governor")
         value=tk.StringVar(value=current[0] if len(set(current))==1 else "")
-        select=ttk.Combobox(p,values=choices,textvariable=value,state="readonly");select.pack(fill="x",pady=8)
+        select=Choice(p,values=choices,textvariable=value,state="readonly");select.pack(fill="x",pady=8)
         def refresh_cpu():
             _,actual=governors()
             status.set(tr("Current: ")+", ".join(sorted(set(actual))))
@@ -433,7 +416,7 @@ def main(bindings=False, initial_page=None):
     if not bindings and shutil.which("timedatectl"):
         p=page("Date & time")
         summary=tk.StringVar()
-        ttk.Label(p,textvariable=summary,wraplength=520).pack(fill="x")
+        summary_label=ttk.Label(p,textvariable=summary,wraplength=520);summary_label._kaarne_wrap=True;summary_label.pack(fill="x")
         def refresh_time():
             work(lambda:run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized"),summary.set)
         for title,op in [(tr("Enable automatic time"),"true"),(tr("Disable automatic time"),"false")]:
@@ -441,7 +424,7 @@ def main(bindings=False, initial_page=None):
         label(p,"Time zone")
         zone=tk.StringVar(value=read("/etc/timezone"))
         zones=[]
-        combo=ttk.Combobox(p,textvariable=zone,values=zones);combo.pack(fill="x")
+        combo=Choice(p,textvariable=zone,values=zones);combo.pack(fill="x")
         def load_time():
             def fetch():return run("timedatectl","list-timezones").splitlines()
             def loaded(values):
@@ -472,7 +455,7 @@ def main(bindings=False, initial_page=None):
     storage=os.environ.get("KAARNE_STORAGE_COMMAND")
     if not bindings and (storage or (shutil.which("lsblk") and shutil.which("udisksctl"))):
         p=page("Storage");label(p,"Removable storage")
-        listframe,listing=theme["scroll_list"](p,colors,height=7);listframe.pack(fill="both",expand=True)
+        listframe,listing=theme["paged_list"](p,colors,height=7);listframe.pack(fill="both",expand=True)
         devices=[]
         def list_devices():
             if storage:
@@ -502,7 +485,7 @@ def main(bindings=False, initial_page=None):
         p=page("Scaling")
         label(p,"Application DPI (new application windows)")
         dpi=tk.StringVar(value=read(dpi_path()) or "auto")
-        ttk.Combobox(p,textvariable=dpi,values=DPI_VALUES,state="readonly").pack(fill="x")
+        Choice(p,textvariable=dpi,values=DPI_VALUES,state="readonly").pack(fill="x")
         button(p,"Apply DPI",lambda:act(save_dpi,dpi.get())).pack(fill="x",pady=8)
     if not bindings and shutil.which("kaarne-keyboard"):
         p=page("Keyboard")
@@ -513,18 +496,18 @@ def main(bindings=False, initial_page=None):
         numbers=tk.BooleanVar(value=number_row)
         key_gap=tk.IntVar(value=gap)
         label(p,"Hold time (ms)")
-        ttk.Combobox(p,textvariable=keyboard_hold,values=KEYBOARD_HOLD,state="readonly").pack(fill="x")
+        Choice(p,textvariable=keyboard_hold,values=KEYBOARD_HOLD,state="readonly").pack(fill="x")
         label(p,"Shift double-tap time (ms)")
-        ttk.Combobox(p,textvariable=keyboard_double,values=KEYBOARD_DOUBLE,state="readonly").pack(fill="x")
+        Choice(p,textvariable=keyboard_double,values=KEYBOARD_DOUBLE,state="readonly").pack(fill="x")
         label(p,"Keyboard height (% of screen)")
-        ttk.Spinbox(p,textvariable=height,from_=22,to=42,state="readonly").pack(fill="x")
+        Stepper(p,textvariable=height,from_=22,to=42,state="readonly").pack(fill="x")
         ttk.Checkbutton(p,text=tr("Show number row"),variable=numbers).pack(anchor="w",pady=6)
         label(p,"Key spacing (px)")
-        ttk.Spinbox(p,textvariable=key_gap,from_=KEYBOARD_MIN_GAP,to=KEYBOARD_MAX_GAP,
+        Stepper(p,textvariable=key_gap,from_=KEYBOARD_MIN_GAP,to=KEYBOARD_MAX_GAP,
                     increment=1,state="readonly").pack(fill="x")
         repeat=tk.IntVar(value=repeat_ms)
         label(p,"Backspace repeat interval (ms)")
-        ttk.Spinbox(p,textvariable=repeat,from_=50,to=500,increment=10,state="readonly").pack(fill="x")
+        Stepper(p,textvariable=repeat,from_=50,to=500,increment=10,state="readonly").pack(fill="x")
         preview=tk.BooleanVar()
         def hide_preview():
             run("kaarne-keyboard","--hide-for",str(root.winfo_id()))
@@ -541,7 +524,7 @@ def main(bindings=False, initial_page=None):
         preview_button=button(p,"Preview",lambda:validated(toggle_preview))
         preview_button.pack(fill="x",pady=4)
         def close_keyboard_preview(*_):
-            if preview.get() and section.get()!="Keyboard":
+            if preview.get() and selected_name()!="Keyboard":
                 hide_preview()
         section.trace_add("write",close_keyboard_preview)
         def keyboard_on_destroy(event):
@@ -568,7 +551,7 @@ def main(bindings=False, initial_page=None):
                     field.configure(values=values,state="normal")
             for _ in range(4):
                 variable=tk.StringVar()
-                field=ttk.Combobox(p,textvariable=variable,state="disabled")
+                field=Choice(p,textvariable=variable,state="disabled")
                 field.pack(fill="x",pady=2)
                 def filter_layouts(*_,variable=variable,field=field):
                     value=variable.get()
@@ -599,8 +582,8 @@ def main(bindings=False, initial_page=None):
         hold=tk.StringVar(value=raw[0]);double=tk.StringVar(value=raw[1])
         label(p,"Hold / double interval (ms)")
         timers=ttk.Frame(p);timers.pack(fill="x")
-        ttk.Combobox(timers,textvariable=hold,values=(300,500,750,1000,1500,2000),state="readonly",width=6).pack(side="left")
-        ttk.Combobox(timers,textvariable=double,values=(200,250,300,350,400,450,500,600,750),state="readonly",width=6).pack(side="left")
+        Choice(timers,textvariable=hold,values=(300,500,750,1000,1500,2000),state="readonly",width=6).pack(side="left")
+        Choice(timers,textvariable=double,values=(200,250,300,350,400,450,500,600,750),state="readonly",width=6).pack(side="left")
         display_action,stored_action=action_labels(BUTTON_ACTIONS)
         entries=[tk.StringVar(value=display_action(a)) for a in raw[2:]]
         available=tuple(a for a in BUTTON_ACTIONS if a!="touch-toggle" or (touch_power_available() and not os.environ.get("KAARNE_POINTER_FALLBACK")))
@@ -610,7 +593,7 @@ def main(bindings=False, initial_page=None):
             for j,gesture in enumerate((tr("Short"),tr("Hold"),tr("Double"))):
                 line=ttk.Frame(p);line.pack(fill="x",pady=4)
                 ttk.Label(line,text=gesture,width=9).pack(side="left")
-                ttk.Combobox(line,textvariable=entries[k*3+j],values=tuple(map(display_action,available)),state="readonly",width=10).pack(side="left",expand=True,fill="x")
+                Choice(line,textvariable=entries[k*3+j],values=tuple(map(display_action,available)),state="readonly",width=10).pack(side="left",expand=True,fill="x")
         button(p,"Apply",lambda:act(save_buttons,hold.get(),double.get(),[stored_action(v.get()) for v in entries])).pack(fill="x",pady=8)
     if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
         p=page("Power button")
@@ -623,11 +606,11 @@ def main(bindings=False, initial_page=None):
         s=tk.StringVar(value=display_action(single));d=tk.StringVar(value=display_action(power_double));i=tk.StringVar(value=interval)
         power_choices=tuple(a for a in POWER_ACTIONS if a!="touch-toggle" or touch_power_available())
         label(p,"Single press")
-        ttk.Combobox(p,textvariable=s,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
+        Choice(p,textvariable=s,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
         label(p,"Double press")
-        ttk.Combobox(p,textvariable=d,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
+        Choice(p,textvariable=d,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
         label(p,"Double-press interval (ms)")
-        ttk.Combobox(p,textvariable=i,values=(200,250,300,350,400,450,500,600,750),state="readonly").pack(fill="x")
+        Choice(p,textvariable=i,values=(200,250,300,350,400,450,500,600,750),state="readonly").pack(fill="x")
         button(p,"Apply",lambda:act(save_power_key,stored_action(s.get()),stored_action(d.get()),i.get())).pack(fill="x",pady=8)
         label(p,"Sleep uses the mode selected in Power & Battery.")
     if not bindings and custom and os.environ.get("KAARNE_BATTERY_POLICY_CONTROL")=="1":
@@ -642,9 +625,9 @@ def main(bindings=False, initial_page=None):
         refreshers["Battery"]=refresh_battery
         button(p,"Refresh",refresh_battery).pack(fill="x",pady=4)
         label(p,"Warning (%)")
-        ttk.Combobox(p,textvariable=w,values=tuple(range(5,31)),state="readonly").pack(fill="x")
+        Choice(p,textvariable=w,values=tuple(range(5,31)),state="readonly").pack(fill="x")
         label(p,"Shutdown (%)")
-        ttk.Combobox(p,textvariable=c,values=tuple(range(2,11)),state="readonly").pack(fill="x")
+        Choice(p,textvariable=c,values=tuple(range(2,11)),state="readonly").pack(fill="x")
         button(p,"Apply thresholds",lambda:validated(lambda:act(platform,"battery-settings",*battery_thresholds(w.get(),c.get()),refresh=refresh_battery))).pack(fill="x",pady=8)
         label(p,"Emergency protection remains active even when the desktop is closed.")
     if initial_page is not None:

@@ -32,12 +32,13 @@ def main():
     if not theme_path.is_file(): theme_path=Path(__file__).resolve().parent.parent/"libexec/kaarne/tk-theme.py"
     theme=runpy.run_path(str(theme_path))
     colors=theme["apply"](root)
-    tk.Label(root,text=tr("Wi-Fi networks"),font=colors["title"],bg=colors["paper"],fg=colors["ink"],anchor="w").pack(fill="x",padx=24,pady=8)
+    heading=tk.StringVar(value=tr("Wi-Fi networks"))
+    theme["header"](root,heading,lambda:close())
     state=tk.StringVar();status=tk.Label(root,textvariable=state,font=colors["secondary"],bg=colors["paper"],fg=colors["muted"],wraplength=520,justify="left",anchor="w")
     status.pack(fill="x",padx=24,pady=4)
     status.bind("<Configure>",lambda e:status.configure(wraplength=max(80,e.width-8)) if int(status.cget("wraplength"))!=max(80,e.width-8) else None)
-    station=tk.StringVar();combo=ttk.Combobox(root,textvariable=station,state="readonly");combo.pack(fill="x",padx=12,pady=4)
-    body,rows=theme["scroll_list"](root,colors,height=5);body.pack(fill="both",expand=True,padx=24)
+    station=tk.StringVar();combo=theme["Choice"](root,textvariable=station,state="readonly");combo.pack(fill="x",padx=24,pady=4)
+    body,rows=theme["paged_list"](root,colors,height=5);body.pack(fill="x",padx=24,pady=8)
     stations={};networks=[];visible=[];paths=[];busy=False;buttons=[];results=queue.Queue()
     def controls(*_):
         selected=rows.curselection();valid=bool(paths and 0<=combo.current()<len(paths))
@@ -115,12 +116,11 @@ def main():
     actions=ttk.Frame(root);actions.pack(fill="x",padx=24,pady=8)
     for i,(title,fn) in enumerate([(tr("Scan"),lambda:device_action("scan")),(tr("Refresh"),lambda:work([])),(tr("Connect"),connect),(tr("Disconnect"),lambda:device_action("disconnect"))]):
         actions.columnconfigure(i%2,weight=1,uniform="action")
-        b=ttk.Button(actions,text=title,command=fn);b.grid(row=i//2,column=i%2,sticky="ew",padx=4,pady=4);buttons.append(b)
+        b=ttk.Button(actions,text=title,command=fn,style="Primary.TButton" if i==2 else "TButton");b.grid(row=i//2,column=i%2,sticky="ew",padx=4,pady=4);buttons.append(b)
     def close():
         if busy:state.set(tr("An operation is in progress. Close after it completes."))
         else:root.destroy()
     root.protocol("WM_DELETE_WINDOW",close)
     root.bind("<Escape>",lambda event:close())
-    ttk.Button(root,text=tr("Close"),command=close).pack(fill="x",padx=24,pady=8)
     work([]);root.mainloop()
 if __name__=="__main__":main()
