@@ -1,12 +1,15 @@
 #!/usr/bin/python3
 """On-demand Kaarne Wi-Fi UI for the existing iwd service."""
 import base64
+import gettext
 from pathlib import Path
 import subprocess
 import tkinter as tk
 from tkinter import ttk, simpledialog
 import threading
 import queue
+
+tr = gettext.translation("kaarne", fallback=True).gettext
 
 HELPER="/usr/libexec/kaarne/wifi"
 
@@ -22,14 +25,14 @@ def parse(text):
     return stations, networks
 
 def main():
-    root=tk.Tk();root.title("Kaarne — Wi-Fi")
+    root=tk.Tk(className="KaarneWifiSettings");root.title("Kaarne UI — "+tr("Wi-Fi"))
     root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(760,root.winfo_screenheight()-80)}")
     import runpy
     theme_path=Path(__file__).with_name("tk-theme.py")
     if not theme_path.is_file(): theme_path=Path(__file__).resolve().parent.parent/"libexec/kaarne/tk-theme.py"
     theme=runpy.run_path(str(theme_path))
     colors=theme["apply"](root)
-    tk.Label(root,text="Wi-Fi networks",font=colors["title"],bg=colors["paper"],fg=colors["ink"],anchor="w").pack(fill="x",padx=24,pady=8)
+    tk.Label(root,text=tr("Wi-Fi networks"),font=colors["title"],bg=colors["paper"],fg=colors["ink"],anchor="w").pack(fill="x",padx=24,pady=8)
     state=tk.StringVar();status=tk.Label(root,textvariable=state,font=colors["secondary"],bg=colors["paper"],fg=colors["muted"],wraplength=520,justify="left",anchor="w")
     status.pack(fill="x",padx=24,pady=4)
     status.bind("<Configure>",lambda e:status.configure(wraplength=max(80,e.width-8)) if int(status.cget("wraplength"))!=max(80,e.width-8) else None)
@@ -51,8 +54,8 @@ def main():
         for _,_,name,kind,connected,known in visible:
             # Control characters in SSIDs cannot alter layout or messages.
             name="".join(c if c.isprintable() else "�" for c in name)
-            rows.insert("end",name+"  ·  "+kind+("  ·  selected" if connected else "  ·  saved" if known else ""))
-        state.set(stations[dev][1]);controls()
+            rows.insert("end",name+"  ·  "+(tr("Open network") if kind=="open" else kind.upper())+("  ·  "+tr("Connected") if connected else "  ·  "+tr("Saved network") if known else ""))
+        state.set({"connected":tr("Connected"),"disconnected":tr("Disconnected"),"connecting":tr("Connecting…"),"disconnecting":tr("Disconnecting…"),"roaming":tr("Roaming…")}.get(stations[dev][1],tr("Unknown")));controls()
     combo.bind("<<ComboboxSelected>>",show)
     def apply_list(text):
         nonlocal stations,networks
@@ -60,12 +63,12 @@ def main():
         stations,networks=parse(text);paths[:]=sorted(stations)
         combo["values"]=[stations[p][0] or p for p in paths]
         if paths:combo.current(paths.index(old) if old in paths else 0);show()
-        else:rows.delete(0,"end");state.set("No iwd station. Enable Wi-Fi first.")
+        else:rows.delete(0,"end");state.set(tr("No iwd station. Enable Wi-Fi first."))
         controls()
     def work(args,secret=None):
         nonlocal busy
         if busy:return
-        busy=True;state.set("Working…")
+        busy=True;state.set(tr("Working…"))
         for b in buttons:b.state(["disabled"])
         def thread():
             try:
@@ -84,10 +87,10 @@ def main():
             try:data,error=results.get_nowait()
             except queue.Empty:root.after(150,collect);return
             busy=False
-            if error:state.set("Operation failed: "+error)
+            if error:state.set(tr("Operation failed: ")+error)
             else:
                 try:apply_list(data)
-                except (ValueError,UnicodeError):state.set("Invalid network response")
+                except (ValueError,UnicodeError):state.set(tr("Invalid network response"))
             controls()
         root.after(150,collect)
     def device_action(op):
@@ -97,7 +100,7 @@ def main():
         if not selected:return
         path,_,name,kind,_,known=visible[selected[0]]
         if kind not in ("open","psk") and not known:
-            state.set("Enterprise network must be provisioned by the system administrator.");return
+            state.set(tr("Enterprise network must be provisioned by the system administrator."));return
         secret=None
         if kind=="psk":
             class Password(simpledialog._QueryString):
@@ -105,14 +108,19 @@ def main():
                     # The on-screen keyboard lives in a separate X11 client.
                     pass
 
-            secret=Password("Wi-Fi password","Password (leave empty for saved credentials):",show="*",parent=root).result
+            secret=Password(tr("Wi-Fi password"),tr("Password (leave empty for saved credentials):"),show="*",parent=root).result
             if secret is None:return
-            if "\n" in secret or "\r" in secret or len(secret.encode("utf-8"))>254:state.set("Invalid password");return
+            if "\n" in secret or "\r" in secret or len(secret.encode("utf-8"))>254:state.set(tr("Invalid password"));return
         work(["connect",path],secret)
     actions=ttk.Frame(root);actions.pack(fill="x",padx=24,pady=8)
-    for i,(title,fn) in enumerate([("Scan",lambda:device_action("scan")),("Refresh",lambda:work([])),("Connect",connect),("Disconnect",lambda:device_action("disconnect"))]):
+    for i,(title,fn) in enumerate([(tr("Scan"),lambda:device_action("scan")),(tr("Refresh"),lambda:work([])),(tr("Connect"),connect),(tr("Disconnect"),lambda:device_action("disconnect"))]):
         actions.columnconfigure(i%2,weight=1,uniform="action")
         b=ttk.Button(actions,text=title,command=fn);b.grid(row=i//2,column=i%2,sticky="ew",padx=4,pady=4);buttons.append(b)
-    ttk.Button(root,text="Close",command=root.destroy).pack(fill="x",padx=24,pady=8)
+    def close():
+        if busy:state.set(tr("An operation is in progress. Close after it completes."))
+        else:root.destroy()
+    root.protocol("WM_DELETE_WINDOW",close)
+    root.bind("<Escape>",lambda event:close())
+    ttk.Button(root,text=tr("Close"),command=close).pack(fill="x",padx=24,pady=8)
     work([]);root.mainloop()
 if __name__=="__main__":main()

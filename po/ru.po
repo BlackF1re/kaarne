@@ -749,3 +749,285 @@ msgstr "Пороги предупреждения и выключения"
 
 msgid "Close the open settings window before opening another section."
 msgstr "Закрой открытое окно настроек перед переходом в другой раздел."
+
+msgid "Use YYYY-MM-DD and HH:MM:SS"
+msgstr "Используй форматы ГГГГ-ММ-ДД и ЧЧ:ММ:СС"
+
+msgid "Unsupported DPI"
+msgstr "Неподдерживаемое значение DPI"
+
+msgid "Select an installed icon theme"
+msgstr "Выбери установленную тему пиктограмм"
+
+msgid "Saved XKB layouts are unavailable"
+msgstr "Сохранённые раскладки XKB недоступны"
+
+msgid "Invalid keyboard timings or height"
+msgstr "Некорректные интервалы или высота клавиатуры"
+
+msgid "Invalid key spacing"
+msgstr "Некорректное расстояние между клавишами"
+
+msgid "Select one to four different keyboard layouts"
+msgstr "Выбери от одной до четырёх различных раскладок"
+
+msgid "Select available XKB layouts"
+msgstr "Выбери доступные раскладки XKB"
+
+msgid "Invalid button bindings"
+msgstr "Некорректное назначение кнопок"
+
+msgid "Invalid power button policy"
+msgstr "Некорректные настройки кнопки питания"
+
+msgid "Warning must exceed shutdown; ranges 5–30 and 2–10 percent"
+msgstr "Порог предупреждения должен превышать порог выключения; диапазоны 5–30 и 2–10 процентов"
+
+msgid "Unsupported governor"
+msgstr "Неподдерживаемый режим управления частотой"
+
+msgid "No authorized CPU settings provider"
+msgstr "Нет авторизованного провайдера настроек процессора"
+
+msgid "Unsupported operation"
+msgstr "Неподдерживаемая операция"
+
+msgid "No action"
+msgstr "Без действия"
+
+msgid "Toggle frontlight"
+msgstr "Переключить подсветку"
+
+msgid "Touchscreen power"
+msgstr "Питание сенсора"
+
+msgid "An operation is in progress. Close after it completes."
+msgstr "Выполняется операция. Закрой окно после её завершения."
+
+msgid "Operation failed: "
+msgstr "Ошибка операции: "
+
+msgid "Saved"
+msgstr "Сохранено"
+
+msgid "Current: "
+msgstr "Текущее значение: "
+
+msgid "Enable automatic time"
+msgstr "Включить автоматическое время"
+
+msgid "Disable automatic time"
+msgstr "Выключить автоматическое время"
+
+msgid "Select an available time zone"
+msgstr "Выбери доступный часовой пояс"
+
+msgid "Mounted"
+msgstr "Подключено"
+
+msgid "Not mounted"
+msgstr "Не подключено"
+
+msgid "Select a device"
+msgstr "Выбери устройство"
+
+msgid "Already mounted"
+msgstr "Уже подключено"
+
+msgid "Mount"
+msgstr "Подключить"
+
+msgid "Unmount safely"
+msgstr "Безопасно отключить"
+
+msgid "Show number row"
+msgstr "Показывать ряд цифр"
+
+msgid "Preview"
+msgstr "Предпросмотр"
+
+msgid "Close preview"
+msgstr "Закрыть предпросмотр"
+
+msgid "Select a layout from the system list"
+msgstr "Выбери раскладку из системного списка"
+
+msgid "Menu"
+msgstr "Меню"
+
+msgid " — short / hold / double"
+msgstr " — нажатие / удержание / двойное нажатие"
+
+msgid "Short"
+msgstr "Нажатие"
+
+msgid "Hold"
+msgstr "Удержание"
+
+msgid "Double"
+msgstr "Двойное"
+
+msgid "This section is not available on this system."
+msgstr "Этот раздел недоступен в данной системе."
+
+msgid "No settings are available on this system."
+msgstr "В данной системе нет доступных настроек."
+
+msgid "System language"
+msgstr "Язык системы"
+
+msgid "CPU"
+msgstr "Процессор"
+
+msgid "Scaling"
+msgstr "Масштабирование"
+
+msgid "Buttons"
+msgstr "Кнопки"
+
+msgid "Power button"
+msgstr "Кнопка питания"
+
+msgid "Applies at the next sign-in. Applications need their own translations."
+msgstr "Применяется при следующем входе. Приложения используют собственные переводы."
+
+msgid "Apply"
+msgstr "Применить"
+
+msgid "The session environment overrides this setting."
+msgstr "Эта настройка переопределена окружением сеанса."
+
+msgid "Applied when this window closes. Missing symbols use the Kaarne UI fallback."
+msgstr "Применяется после закрытия окна. Недостающие пиктограммы берутся из резервной темы Kaarne UI."
+
+msgid "CPU frequency governor"
+msgstr "Режим управления частотой процессора"
+
+msgid "Time zone"
+msgstr "Часовой пояс"
+
+msgid "Refresh"
+msgstr "Обновить"
+
+msgid "Apply time zone"
+msgstr "Применить часовой пояс"
+
+msgid "Local date and time (automatic time must be off)"
+msgstr "Местная дата и время (автоматическое время должно быть выключено)"
+
+msgid "Set date and time"
+msgstr "Установить дату и время"
+
+msgid "Computer name"
+msgstr "Имя компьютера"
+
+msgid "Apply hostname"
+msgstr "Применить имя компьютера"
+
+msgid "Removable storage"
+msgstr "Съёмные накопители"
+
+msgid "Application DPI (new application windows)"
+msgstr "DPI приложений (для новых окон)"
+
+msgid "Apply DPI"
+msgstr "Применить DPI"
+
+msgid "Hold time (ms)"
+msgstr "Время удержания (мс)"
+
+msgid "Shift double-tap time (ms)"
+msgstr "Интервал двойного нажатия Shift (мс)"
+
+msgid "Keyboard height (% of screen)"
+msgstr "Высота клавиатуры (% экрана)"
+
+msgid "Key spacing (px)"
+msgstr "Расстояние между клавишами (пкс)"
+
+msgid "Backspace repeat interval (ms)"
+msgstr "Интервал повтора Backspace (мс)"
+
+msgid "Keyboard layouts (up to four, in switching order)"
+msgstr "Раскладки клавиатуры (до четырёх, в порядке переключения)"
+
+msgid "Hold / double interval (ms)"
+msgstr "Интервалы удержания и двойного нажатия (мс)"
+
+msgid "Touchscreen power: repeat the same physical gesture to restore touch. Reboot also restores it."
+msgstr "Питание сенсора: повтори то же действие физической кнопкой, чтобы вернуть сенсорный ввод. Перезагрузка также восстанавливает его."
+
+msgid "Single press"
+msgstr "Одиночное нажатие"
+
+msgid "Double press"
+msgstr "Двойное нажатие"
+
+msgid "Double-press interval (ms)"
+msgstr "Интервал двойного нажатия (мс)"
+
+msgid "Sleep uses the mode selected in Power & Battery."
+msgstr "Сон использует режим из раздела «Питание и аккумулятор»."
+
+msgid "System-enforced warning and shutdown thresholds while discharging"
+msgstr "Системные пороги предупреждения и выключения при разряде"
+
+msgid "Warning (%)"
+msgstr "Предупреждение (%)"
+
+msgid "Shutdown (%)"
+msgstr "Выключение (%)"
+
+msgid "Apply thresholds"
+msgstr "Применить пороги"
+
+msgid "Emergency protection remains active even when the desktop is closed."
+msgstr "Аварийная защита действует даже при закрытом окружении."
+
+msgid "Wi-Fi networks"
+msgstr "Сети Wi-Fi"
+
+msgid "Open network"
+msgstr "Открытая сеть"
+
+msgid "Saved network"
+msgstr "Сохранённая сеть"
+
+msgid "Connecting…"
+msgstr "Подключение…"
+
+msgid "Disconnecting…"
+msgstr "Отключение…"
+
+msgid "Roaming…"
+msgstr "Переключение сети…"
+
+msgid "No iwd station. Enable Wi-Fi first."
+msgstr "Нет доступного адаптера iwd. Сначала включи Wi-Fi."
+
+msgid "Working…"
+msgstr "Выполняется…"
+
+msgid "Invalid network response"
+msgstr "Некорректный ответ сетевой службы"
+
+msgid "Enterprise network must be provisioned by the system administrator."
+msgstr "Корпоративную сеть должен настроить системный администратор."
+
+msgid "Wi-Fi password"
+msgstr "Пароль Wi-Fi"
+
+msgid "Password (leave empty for saved credentials):"
+msgstr "Пароль (оставь пустым для сохранённых данных):"
+
+msgid "Invalid password"
+msgstr "Некорректный пароль"
+
+msgid "Scan"
+msgstr "Поиск сетей"
+
+msgid "Connect"
+msgstr "Подключиться"
+
+msgid "Disconnect"
+msgstr "Отключиться"

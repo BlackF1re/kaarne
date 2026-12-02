@@ -18,3 +18,5 @@ LANG=ru_RU.UTF-8 kaarne
 ```
 
 CI compares the Russian catalog with extracted source messages and validates format specifiers.
+
+The on-demand system settings and Wi-Fi companion use the same `kaarne` gettext catalog as the native shell. Their section identifiers, persisted action identifiers and platform command arguments remain untranslated; only labels are localized. `make check` extracts both C and Python messages and verifies the Russian catalog.
