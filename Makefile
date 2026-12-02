@@ -119,6 +119,7 @@ install: all
 	ln -sf ../libexec/kaarne/auth_kaarne $(DESTDIR)$(PREFIX)/bin/kaarne-lock-settings
 	install -Dm755 data/lock $(DESTDIR)$(PREFIX)/bin/kaarne-lock
 	install -Dm755 data/session-event $(DESTDIR)$(PREFIX)/bin/kaarne-session-event
+	install -Dm644 assets/banner.svg $(DESTDIR)$(PREFIX)/share/kaarne/banner.svg
 	install -Dm644 assets/kaarne.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/kaarne.png
 	install -Dm644 data/icons/KaarneUI/index.theme $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/index.theme
 	install -Dm644 data/icons/KaarneUI/LICENSE $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/LICENSE

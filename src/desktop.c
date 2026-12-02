@@ -342,6 +342,15 @@ static int autostart(void){
 }
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");
+    if(argc==3&&!strcmp(argv[1],"banner")){
+        GError *error=NULL;GdkPixbuf *p=gdk_pixbuf_new_from_file_at_scale(argv[2],540,160,TRUE,&error);
+        if(!p){if(error)g_error_free(error);return 1;}
+        gchar *data=NULL;gsize size=0;gboolean ok=gdk_pixbuf_save_to_buffer(p,&data,&size,"png",&error,NULL);
+        g_object_unref(p);
+        int rc=ok&&size<=512*1024&&fwrite(data,1,size,stdout)==size?0:1;
+        if(error)g_error_free(error);
+        g_free(data);return rc;
+    }
     if(argc==2&&!strcmp(argv[1],"catalog"))return catalog();
     if(argc==2&&!strcmp(argv[1],"autostart"))return autostart();
     if(argc==3&&!strcmp(argv[1],"launch"))return launch(argv[2]);

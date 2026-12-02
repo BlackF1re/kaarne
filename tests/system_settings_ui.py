@@ -64,7 +64,7 @@ with tempfile.TemporaryDirectory() as directory:
         def check():
             nonlocal selector
             selector=next(w for w in root.winfo_children() if isinstance(w,ttk.Combobox))
-            assert set(selector.cget("values"))=={"CPU","Date & time","Identity","Storage","Scaling","Keyboard","Buttons","Power button","Battery","Icon theme"}
+            assert set(selector.cget("values"))=={"CPU","Date & time","Identity","Storage","Scaling","Keyboard","Buttons","Power button","Battery","Icon theme","Font","About system"}
             assert root.cget("bg")=="#000000"
             assert not any(isinstance(w,(tk.Scrollbar,ttk.Scrollbar,tk.Listbox,ttk.Spinbox)) for w in descendants(root))
             choose("Date & time")

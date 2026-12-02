@@ -54,6 +54,11 @@ def apply(root):
     paper,surface,line,control,muted,disabled,action,ink=("#000000","#222222","#444444","#888888","#bbbbbb","#666666","#dddddd","#ffffff") if dark else ("#ffffff","#eeeeee","#cccccc","#777777","#555555","#999999","#222222","#000000")
     if mono: surface=line=paper; control=muted=disabled=action=ink
     family="DejaVu Sans"
+    try:
+        config=Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"kaarne/ui-font"
+        value=config.read_text().splitlines()[0]
+        if value and len(value.encode())<128:family=value
+    except (OSError,IndexError,UnicodeError):pass
     body=(family,-round(24*scale)); secondary=(family,-round(20*scale)); title=(family,-round(32*scale),"bold")
     root.configure(bg=paper)
     root.option_add("*Font",body)
@@ -478,8 +483,8 @@ def confirm(parent,title,prompt):
     ttk.Button(row,text=tr("Confirm"),style="Primary.TButton",command=lambda:finish(True)).pack(side="right",fill="x",expand=True,padx=(4,0))
     return bool(wait())
 
-def choose_image(parent):
-    win,finish,wait=dialog(parent,tr("Choose image"),editable=True)
+def choose_file(parent,title,extensions):
+    win,finish,wait=dialog(parent,title,editable=True)
     directory=Path.home()
     location=tk.StringVar(master=win,value=str(directory))
     error=tk.StringVar(master=win)
@@ -492,14 +497,13 @@ def choose_image(parent):
     count=max(1,min(4,(win.winfo_screenheight()-380)//64))
     listing=PagedList(win,count);listing.pack(fill="x",padx=24,pady=8)
     choices=[]
-    extensions={".png",".jpg",".jpeg",".webp",".bmp",".gif",".tif",".tiff"}
     def show(path):
         nonlocal directory
         try:
             path=Path(path).expanduser()
             if path.is_file():
                 if path.suffix.lower() in extensions:finish(str(path));return
-                raise ValueError(tr("Choose an image first."))
+                raise ValueError(tr("Unsupported file type"))
             entries=[p for p in path.iterdir() if p.is_dir() or p.suffix.lower() in extensions]
             entries.sort(key=lambda p:(not p.is_dir(),p.name.casefold()))
             directory=path;location.set(str(path));error.set("")
@@ -513,6 +517,9 @@ def choose_image(parent):
     ttk.Button(win,text=tr("Open"),style="Primary.TButton",command=select).pack(fill="x",padx=24,pady=8)
     show(directory)
     return wait()
+
+def choose_image(parent):
+    return choose_file(parent,tr("Choose image"),{".png",".jpg",".jpeg",".webp",".bmp",".gif",".tif",".tiff"})
 
 class Slider(tk.Canvas):
     """64px touch target, native-style 12px track and 26px circular thumb."""
@@ -559,3 +566,18 @@ class Slider(tk.Canvas):
         self.variable.set(round(max(self.minimum,min(self.maximum,self.variable.get()+delta)),1))
     def cleanup(self,e):
         if e.widget is self:self.variable.trace_remove("write",self.trace)
+
+class UsageBar(tk.Canvas):
+    def __init__(self,parent):
+        self.colors=parent._root()._kaarne_colors
+        super().__init__(parent,height=48,bg=self.colors["paper"],highlightthickness=0)
+        self.value=None
+        self.bind("<Configure>",lambda e:self.draw())
+    def set(self,value):self.value=value;self.draw()
+    def draw(self):
+        self.delete("all")
+        if self.value is None:return
+        c=self.colors;w=max(1,self.winfo_width())
+        self.create_rectangle(1,2,w-1,24,outline=c["control"],fill=c["surface"])
+        if self.value:self.create_rectangle(2,3,2+(w-4)*self.value/100,23,outline="",fill=c["action"])
+        self.create_text(w/2,36,text=f"{self.value}%",font=c["secondary"],fill=c["ink"])

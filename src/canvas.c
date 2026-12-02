@@ -6,6 +6,23 @@
 static const unsigned char shades[KU_COLOR_COUNT]={255,238,204,119,85,153,34,0};
 static const int sizes[KU_FONT_COUNT]={18,20,24,32};
 
+static void font_preference(KuCanvas *c){
+    strcpy(c->font_family,"Roboto");
+    const char *base=getenv("XDG_CONFIG_HOME"),*home=getenv("HOME");
+    char path[4096];int n;
+    if(base&&*base)n=snprintf(path,sizeof path,"%s/kaarne/ui-font",base);
+    else if(home&&*home)n=snprintf(path,sizeof path,"%s/.config/kaarne/ui-font",home);
+    else return;
+    if(n<0||(size_t)n>=sizeof path)return;
+    FILE *file=fopen(path,"r");if(!file)return;
+    char family[128],font[4096];
+    if(fgets(family,sizeof family,file)&&strchr(family,'\n')&&fgets(font,sizeof font,file)&&strchr(font,'\n')){
+        family[strcspn(family,"\r\n")]=0;font[strcspn(font,"\r\n")]=0;
+        if(*family&&font[0]=='/'&&FcConfigAppFontAddFile(NULL,(const FcChar8 *)font))
+            snprintf(c->font_family,sizeof c->font_family,"%s",family);
+    }
+    fclose(file);
+}
 static XftFont *font_open(KuCanvas *c,const char *family,int size,bool bold) {
     return XftFontOpen(c->display,DefaultScreen(c->display),
         XFT_FAMILY,XftTypeString,family,
@@ -27,7 +44,8 @@ bool ku_open(KuCanvas *c,Display *d,Drawable target,Visual *v,Colormap map) {
         if(!XftColorAllocValue(d,v,map,&color,&c->colors[i]))goto fail;
         c->allocated++;
     }
-    c->fonts[KU_BODY]=font_open(c,"Roboto",sizes[KU_BODY],false);
+    font_preference(c);
+    c->fonts[KU_BODY]=font_open(c,c->font_family,sizes[KU_BODY],false);
     if(!c->fonts[KU_BODY])goto fail;
     return true;
 fail:
@@ -119,9 +137,14 @@ void ku_font_scale(KuCanvas *c,int percent){
     }
     c->font_percent=percent;
 }
+void ku_reload_font(KuCanvas *c){
+    if(!c)return;
+    for(int i=0;i<KU_FONT_COUNT;i++){if(c->fonts[i])XftFontClose(c->display,c->fonts[i]);c->fonts[i]=NULL;}
+    font_preference(c);
+}
 static XftFont *pick(KuCanvas *c,KuFont f,FcChar32 cp){
     int size=(sizes[f]*c->font_percent+50)/100;
-    if(!c->fonts[f])c->fonts[f]=font_open(c,"Roboto",size,f==KU_TITLE);
+    if(!c->fonts[f])c->fonts[f]=font_open(c,c->font_family[0]?c->font_family:"Roboto",size,f==KU_TITLE);
     XftFont *a=c->fonts[f];
     if(a&&XftCharExists(c->display,a,cp))return a;
     if(!c->fallback[f])c->fallback[f]=font_open(c,"DejaVu Sans",size,f==KU_TITLE);

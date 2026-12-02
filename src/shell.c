@@ -190,7 +190,7 @@ static void reload_icon_theme(Shell *s){
 }
 static void restore_settings_focus(Shell *s){
     if(!s->settings_return)return;
-    s->settings_return=false;reload_icon_theme(s);
+    s->settings_return=false;reload_icon_theme(s);ku_reload_font(&s->ui);s->dirty=1;s->damage=(KuRect){0};
     if(session_suspending||s->blank.window||modal||s->quick)return;
     Window active=active_window(s);XWindowAttributes a;
     if(active==s->win)return;
@@ -1013,7 +1013,7 @@ static void settings(Shell *s){
         {_("Identity"),"@computer",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,4,3,companion&&has_program("hostnamectl")},
         {_("Applications"),"@view-app-grid",KU_GRID,EXTERNAL_SETTINGS,2,3,settings_extension(extension_keys[2])!=NULL},
         {_("Storage"),"@drive-harddisk",KU_FOLDER,GENERIC_SYSTEM_SETTINGS,6,3,companion&&(capability("KAARNE_STORAGE_COMMAND")||(has_program("lsblk")&&has_program("udisksctl")))},
-        {_("About system"),"@dialog-information",KU_SETTINGS,GO,ABOUT_SETTINGS,3,true}
+        {_("About system"),"@dialog-information",KU_SETTINGS,companion?GENERIC_SYSTEM_SETTINGS:GO,companion?11:ABOUT_SETTINGS,3,true}
     };
     const char *groups[]={_("Connection and device"),_("Interface"),_("Input"),_("System")};
     int cols=s->w>=920?2:1,w=(s->w-48-(cols-1)*8)/cols;
@@ -1325,6 +1325,7 @@ static void hidden_view(Shell *s){
 }
 static void appearance(Shell *s){
     int y=heading(s,_("Personalization"),1);
+    if(s->app_page>0){if(companion_available()&&has_program("fc-scan")){settings_row(s,(KuRect){24,y,s->w-48,64},_("Font"),"@preferences-desktop-font",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,10);y+=72;}const char *p=getenv("KAARNE_POWEROFF_IMAGE");if((!p||strcmp(p,"0"))&&access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)settings_row(s,(KuRect){24,y,s->w-48,64},_("Power-off image"),"@video-display",KU_SETTINGS,POWEROFF_IMAGE,0);pagination(s,s->body_h-68,1,2);return;}
     const char *names[]={_("Light"),_("Dark"),_("Monochrome")};
     int cols=s->body_h<600&&s->w>=600?3:1,tw=(s->w-48-(cols-1)*8)/cols;
     for(int i=0;i<3;i++){
@@ -1342,6 +1343,8 @@ static void appearance(Shell *s){
     if(companion_available()){
         settings_row(s,(KuRect){24,y,s->w-48,64},_("Icon theme"),"@preferences-desktop-theme",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,9);y+=72;
     }
+    if(y+144>s->body_h){pagination(s,s->body_h-68,0,2);return;}
+    if(companion_available()&&has_program("fc-scan")){settings_row(s,(KuRect){24,y,s->w-48,64},_("Font"),"@preferences-desktop-font",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,10);y+=72;}
     const char *poweroff_image=getenv("KAARNE_POWEROFF_IMAGE");
     if((!poweroff_image||strcmp(poweroff_image,"0"))&&access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
         row(s,(KuRect){24,y,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
@@ -2278,7 +2281,7 @@ static void spawn_settings(Shell *s,bool bindings,int section){
     pid_t child=fork();
     if(child==0){
         sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
-        static const char *sections[]={NULL,"System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme"};
+        static const char *sections[]={NULL,"System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme","Font","About system"};
         if(bindings)execl(file,file,"--bindings",(char *)NULL);
         else if(section>0&&section<(int)(sizeof sections/sizeof sections[0]))execl(file,file,"--section",sections[section],(char *)NULL);
         else execl(file,file,(char *)NULL);

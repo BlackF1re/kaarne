@@ -51,7 +51,7 @@ def local_time(date, clock):
         raise ValueError(tr("Use YYYY-MM-DD and HH:MM:SS"))
     return value
 
-DPI_VALUES=("auto","96","120","144","168","192","216")
+DPI_VALUES=("auto","72","84","96","108","120","132","144","156","168","180","192","216","240","264","288","320")
 def dpi_path():
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"kaarne/application-dpi"
 
@@ -66,8 +66,8 @@ def apply_dpi(value):
     else:
         subprocess.run(["xrdb","-nocpp","-merge"],input="Xft.dpi: "+value+"\n",text=True,check=True,timeout=12)
 
-def save_dpi(value):
-    apply_dpi(value)
+def persist_dpi(value):
+    if value not in DPI_VALUES:raise ValueError(tr("Unsupported DPI"))
     path=dpi_path()
     path.parent.mkdir(parents=True,exist_ok=True)
     import tempfile
@@ -77,6 +77,57 @@ def save_dpi(value):
         os.replace(tmp,path)
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
+
+def save_dpi(value):
+    apply_dpi(value)
+    persist_dpi(value)
+
+def dpi_resource():
+    for line in run("xrdb","-query").splitlines():
+        key,sep,value=line.partition(":")
+        if sep and key.strip()=="Xft.dpi":return value.strip()
+    return None
+
+def restore_dpi_resource(value):
+    if value is None:apply_dpi("auto")
+    else:subprocess.run(["xrdb","-nocpp","-merge"],input="Xft.dpi: "+value+"\n",text=True,check=True,timeout=12)
+
+def os_release():
+    for path in ("/etc/os-release","/usr/lib/os-release"):
+        result={}
+        for line in read(path).splitlines():
+            key,sep,value=line.partition("=")
+            if sep and key in ("PRETTY_NAME","NAME","VERSION","VERSION_ID","ID"):
+                result[key]=value.strip().strip('"').strip("'")
+        if result:return result
+    return {}
+
+def font_path():
+    return dpi_path().with_name("ui-font")
+
+def import_font(path):
+    source=Path(path)
+    if source.suffix.lower() not in (".ttf",".otf") or not 0<source.stat().st_size<=16*1024*1024:
+        raise ValueError(tr("Select a TTF or OTF font under 16 MiB"))
+    if not shutil.which("fc-scan"):raise ValueError(tr("Fontconfig tools unavailable"))
+    family=run("fc-scan","--format","%{family[0]}",str(source))
+    if not family or len(family.encode())>=128 or any(ord(c)<32 for c in family):
+        raise ValueError(tr("Invalid font family"))
+    directory=Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"fonts/kaarne-ui"
+    directory.mkdir(parents=True,exist_ok=True)
+    import hashlib,tempfile
+    data=source.read_bytes()
+    if not 0<len(data)<=16*1024*1024:raise ValueError(tr("Select a TTF or OTF font under 16 MiB"))
+    target=directory/(hashlib.sha256(data).hexdigest()+source.suffix.lower())
+    fd,tmp=tempfile.mkstemp(prefix=".font-",dir=directory)
+    try:
+        with os.fdopen(fd,"wb") as out:out.write(data)
+        os.replace(tmp,target)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+    if shutil.which("fc-cache"):run("fc-cache","-f",str(directory))
+    write_keyboard_setting("ui-font",family+"\n"+str(target)+"\n")
+    return family
 
 def icon_theme_path():
     return dpi_path().with_name("icon-theme")
@@ -387,6 +438,35 @@ def main(bindings=False, initial_page=None):
         label(p,"Applies at the next sign-in. Applications need their own translations.")
         button(p,"Apply",lambda:act(platform,"locale",locales[language.get()])).pack(fill="x",pady=8)
     if not bindings:
+        p=page("Font")
+        label(p,"Interface font")
+        font_name=tk.StringVar(value=(read(font_path()).splitlines() or [tr("System default")])[0])
+        ttk.Label(p,textvariable=font_name).pack(fill="x",pady=8)
+        def pick_font():
+            path=theme["choose_file"](root,tr("Choose font"),{".ttf",".otf"})
+            if path:work(lambda:import_font(path),font_name.set,mutation=True)
+        def reset_font():
+            def reset():font_path().unlink(missing_ok=True);return tr("System default")
+            work(reset,font_name.set,mutation=True)
+        button(p,"Choose font",pick_font).pack(fill="x",pady=4)
+        button(p,"System default",reset_font).pack(fill="x",pady=4)
+        label(p,"The font applies to new settings windows and the desktop when this window closes.")
+        p=page("About system")
+        # Decode the existing repository banner with the disposable GdkPixbuf
+        # helper. Tk receives PNG; no SVG renderer is loaded into the shell.
+        helper=Path("/usr/libexec/kaarne/desktop")
+        banner=Path("/usr/share/kaarne/banner.svg")
+        if helper.is_file() and banner.is_file():
+            try:
+                data=subprocess.check_output([str(helper),"banner",str(banner)],timeout=5)
+                image=tk.PhotoImage(master=root,data=data)
+                picture=ttk.Label(p,image=image,anchor="center");picture.image=image;picture.pack(fill="x",pady=8)
+            except (OSError,subprocess.SubprocessError,tk.TclError):pass
+        release=os_release()
+        for name,value in ((tr("Kaarne UI"),"0.2.0"),(tr("Operating system"),release.get("PRETTY_NAME",release.get("NAME",""))),
+                           (tr("Kernel"),os.uname().release),(tr("Session"),"X11")):
+            if value:
+                label(p,name);ttk.Label(p,text=value,wraplength=520).pack(fill="x",pady=(0,8))
         p=page("Icon theme")
         label(p,"Icon theme")
         names=installed_icon_themes()
@@ -406,21 +486,30 @@ def main(bindings=False, initial_page=None):
     if choices:
         p=page("CPU");label(p,"CPU frequency governor")
         value=tk.StringVar(value=current[0] if len(set(current))==1 else "")
-        select=Choice(p,values=choices,textvariable=value,state="readonly");select.pack(fill="x",pady=8)
+        radios=[]
+        for governor in choices:
+            radio=ttk.Radiobutton(p,text=governor,value=governor,variable=value)
+            radio.pack(fill="x",pady=4);radios.append(radio)
         def refresh_cpu():
             _,actual=governors()
             status.set(tr("Current: ")+", ".join(sorted(set(actual))))
         b=button(p,"Apply",lambda:act(platform,"governor",value.get(),refresh=refresh_cpu));b.pack(fill="x",pady=8)
-        if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")): b.state(["disabled"])
+        if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")):
+            b.state(["disabled"])
+            for radio in radios:radio.state(["disabled"])
     # Time, NTP and hostname: standard systemd interfaces.
     if not bindings and shutil.which("timedatectl"):
         p=page("Date & time")
         summary=tk.StringVar()
         summary_label=ttk.Label(p,textvariable=summary,wraplength=520);summary_label._kaarne_wrap=True;summary_label.pack(fill="x")
+        ntp=tk.BooleanVar()
+        def show_time(result):
+            state=dict(line.split("=",1) for line in result.splitlines() if "=" in line)
+            if "Timezone" in state:zone.set(state["Timezone"])
+            if "NTP" in state:ntp.set(state["NTP"]=="yes")
+            summary.set(tr("Time synchronized") if state.get("NTPSynchronized")=="yes" else "")
         def refresh_time():
-            work(lambda:run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized"),summary.set)
-        for title,op in [(tr("Enable automatic time"),"true"),(tr("Disable automatic time"),"false")]:
-            button(p,title,lambda op=op:act(platform,"ntp",op,refresh=refresh_time)).pack(fill="x",pady=4)
+            work(lambda:run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized"),show_time)
         label(p,"Time zone")
         zone=tk.StringVar(value=read("/etc/timezone"))
         zones=[]
@@ -439,6 +528,8 @@ def main(bindings=False, initial_page=None):
             if zone.get() not in zones: raise ValueError(tr("Select an available time zone"))
             act(platform,"timezone",zone.get(),refresh=refresh_time)
         button(p,"Apply time zone",lambda:validated(set_zone)).pack(fill="x",pady=4)
+        ttk.Checkbutton(p,text=tr("Automatic time (NTP)"),variable=ntp,
+                        command=lambda:act(platform,"ntp","true" if ntp.get() else "false",refresh=refresh_time)).pack(fill="x",pady=8)
         now=datetime.datetime.now()
         date=tk.StringVar(value=now.strftime("%Y-%m-%d"));clock=tk.StringVar(value=now.strftime("%H:%M:%S"))
         label(p,"Local date and time (automatic time must be off)")
@@ -454,25 +545,66 @@ def main(bindings=False, initial_page=None):
     # Storage adapter has a narrowly scoped removable-media contract.
     storage=os.environ.get("KAARNE_STORAGE_COMMAND")
     if not bindings and (storage or (shutil.which("lsblk") and shutil.which("udisksctl"))):
-        p=page("Storage");label(p,"Removable storage")
+        p=page("Storage");label(p,"Disks and partitions")
         listframe,listing=theme["paged_list"](p,colors,height=7);listframe.pack(fill="both",expand=True)
         devices=[]
         def list_devices():
             if storage:
                 raw=json.loads(run(storage,"list"))
-                return [(x["path"],x.get("label",""),x.get("size",""),x.get("mountpoints",[])) for x in raw]
-            return removable_devices(json.loads(run("lsblk","-J","-o","PATH,TYPE,RM,HOTPLUG,FSTYPE,LABEL,SIZE,MOUNTPOINTS")))
+                removable=[(x["path"],x.get("label",""),x.get("size",""),x.get("mountpoints",[])) for x in raw]
+            else:removable=[]
+            info={}
+            try:
+                data=json.loads(run("lsblk","-J","-b","-o","PATH,TYPE,RM,HOTPLUG,FSTYPE,LABEL,SIZE,FSAVAIL,FSUSE%,MOUNTPOINTS"))
+                if not storage:removable=removable_devices(data)
+                def visit(node):
+                    path=node.get("path","")
+                    if path.startswith("/dev/") and node.get("type") in ("disk","part","crypt","lvm","raid"):
+                        info[path]=node
+                    for child in node.get("children",[]):visit(child)
+                for node in data.get("blockdevices",[]):visit(node)
+            except (OSError,ValueError,subprocess.SubprocessError):pass
+            records=[]
+            by_path={d[0]:d for d in removable}
+            for path,node in info.items():
+                record=by_path.pop(path,(path,node.get("label") or "",node.get("size") or "",[p for p in node.get("mountpoints") or [] if p]))
+                records.append((record,path in {x[0] for x in removable},node))
+            records.extend((record,True,{}) for record in by_path.values())
+            return records
         def show_devices(values):
             nonlocal devices
             devices=values;listing.delete(0,"end")
-            for dev,name,size,points in devices:
-                listing.insert("end",f"{dev} {name} {size} "+(tr("Mounted") if points else tr("Not mounted")))
+            for (dev,name,size,points),allowed,info in devices:
+                listing.insert("end",f"{dev} {name or ''} {info.get('fstype') or ''}".strip())
+            detail.set("")
+            if devices:listing.selection_set(0);show_device()
+        detail=tk.StringVar()
+        detail_label=ttk.Label(p,textvariable=detail,wraplength=520);detail_label._kaarne_wrap=True
+        detail_label.pack(fill="x",pady=8)
+        meter=theme["UsageBar"](p);meter.pack(fill="x",pady=4)
+        def readable_bytes(value):
+            try:
+                n=int(value)
+                return f"{n/1024**3:.2f} GiB" if n>=1024**3 else f"{n/1024**2:.1f} MiB"
+            except (ValueError,TypeError):return str(value or "—")
+        def show_device(*_):
+            selected=listing.curselection()
+            if not selected:return
+            (dev,name,size,points),allowed,info=devices[selected[0]]
+            fs=info.get("fstype") or "—"
+            pct=info.get("fsuse%")
+            try:used=max(0,min(100,int(str(pct).rstrip("%"))))
+            except (ValueError,TypeError):used=None
+            detail.set(f"{dev}  ·  {fs}\n{tr('Capacity')}: {readable_bytes(info.get('size',size))}\n{tr('Available')}: {readable_bytes(info.get('fsavail'))}"+("\n"+", ".join(points) if points else ""))
+            meter.set(used)
+        listing.bind("<<ListboxSelect>>",show_device)
         def refresh_storage():
             work(list_devices,show_devices)
         def storage_action(op):
             selected=listing.curselection()
             if not selected: raise ValueError(tr("Select a device"))
-            dev,_,_,points=devices[selected[0]]
+            (dev,_,_,points),allowed,_=devices[selected[0]]
+            if not allowed:raise ValueError(tr("Only authorized removable media can be mounted or unmounted"))
             if op=="mount" and points: raise ValueError(tr("Already mounted"))
             if op=="unmount" and not points: raise ValueError(tr("Not mounted"))
             args=(storage,op,dev) if storage else ("udisksctl",op,"-b",dev,"--no-user-interaction")
@@ -485,8 +617,44 @@ def main(bindings=False, initial_page=None):
         p=page("Scaling")
         label(p,"Application DPI (new application windows)")
         dpi=tk.StringVar(value=read(dpi_path()) or "auto")
-        Choice(p,textvariable=dpi,values=DPI_VALUES,state="readonly").pack(fill="x")
-        button(p,"Apply DPI",lambda:act(save_dpi,dpi.get())).pack(fill="x",pady=8)
+        choice=Choice(p,textvariable=dpi,values=DPI_VALUES,state="readonly");choice.pack(fill="x")
+        def preview_dpi():
+            value=dpi.get()
+            if value not in DPI_VALUES:return
+            try:
+                previous=dpi_resource()
+                apply_dpi(value)
+                accepted=False
+                try:
+                    win,finish,wait=theme["dialog"](root,tr("Confirm DPI"))
+                    remaining=tk.StringVar(master=win)
+                    ttk.Label(win,text=tr("Keep this display scale? New application windows use it."),wraplength=560).pack(fill="x",padx=24,pady=8)
+                    ttk.Label(win,text="Aa 123",font=(colors["body"][0],-max(16,min(72,round(24*(96 if value=="auto" else int(value))/96)))),anchor="center").pack(fill="x",padx=24,pady=8)
+                    ttk.Label(win,textvariable=remaining).pack(fill="x",padx=24,pady=8)
+                    ttk.Button(win,text=tr("Keep"),style="Primary.TButton",command=lambda:finish(True)).pack(fill="x",padx=24,pady=4)
+                    ttk.Button(win,text=tr("Revert"),command=lambda:finish(False)).pack(fill="x",padx=24,pady=4)
+                    import time
+                    deadline=time.monotonic()+10
+                    def tick():
+                        import math
+                        left=max(0,math.ceil(deadline-time.monotonic()))
+                        remaining.set(tr("Reverting in %d s")%left)
+                        if not left:finish(False)
+                        else:win.after(150,tick)
+                    tick()
+                    accepted=bool(wait())
+                    if accepted:persist_dpi(value)
+                except Exception:
+                    accepted=False
+                    raise
+                finally:
+                    if not accepted:
+                        restore_dpi_resource(previous)
+                        dpi.set(read(dpi_path()) or "auto")
+                status.set(tr("Saved") if accepted else tr("Display scale restored"))
+            except (OSError,ValueError,subprocess.SubprocessError,tk.TclError) as exc:fail(exc)
+        choice.bind("<<ComboboxSelected>>",lambda e:preview_dpi())
+        label(p,"Select a scale. It is saved only after confirmation within 10 seconds.")
     if not bindings and shutil.which("kaarne-keyboard"):
         p=page("Keyboard")
         h,d,percent,number_row,gap,repeat_ms=keyboard_preferences()
@@ -656,7 +824,7 @@ if __name__=="__main__":
         main(True)
     elif sys.argv[1:]==["--locale"]:
         main(initial_page="System language")
-    elif len(sys.argv)==3 and sys.argv[1]=="--section" and sys.argv[2] in ("System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme"):
+    elif len(sys.argv)==3 and sys.argv[1]=="--section" and sys.argv[2] in ("System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme","Font","About system"):
         main(initial_page=sys.argv[2])
     elif len(sys.argv)==1:
         main()

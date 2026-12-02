@@ -1097,3 +1097,78 @@ msgstr "Энергосбережение"
 
 msgid "Panel size: %d px"
 msgstr "Размер панели: %d пкс"
+
+msgid "Unsupported file type"
+msgstr "Неподдерживаемый тип файла"
+
+msgid "Font"
+msgstr "Шрифт"
+
+msgid "Interface font"
+msgstr "Шрифт интерфейса"
+
+msgid "Choose font"
+msgstr "Выбрать шрифт"
+
+msgid "Select a TTF or OTF font under 16 MiB"
+msgstr "Выбери TTF или OTF до 16 МиБ"
+
+msgid "Fontconfig tools unavailable"
+msgstr "Утилиты Fontconfig недоступны"
+
+msgid "Invalid font family"
+msgstr "Некорректное семейство шрифта"
+
+msgid "The font applies to new settings windows and the desktop when this window closes."
+msgstr "Шрифт применяется в новых окнах настроек и на рабочем столе после закрытия этого окна."
+
+msgid "Operating system"
+msgstr "Операционная система"
+
+msgid "Kernel"
+msgstr "Ядро"
+
+msgid "Session"
+msgstr "Сеанс"
+
+msgid "Kaarne UI"
+msgstr "Kaarne UI"
+
+msgid "Time synchronized"
+msgstr "Время синхронизировано"
+
+msgid "Automatic time (NTP)"
+msgstr "Автоматическое время (NTP)"
+
+msgid "Confirm DPI"
+msgstr "Подтверждение масштаба"
+
+msgid "Keep this display scale? New application windows use it."
+msgstr "Сохранить масштаб? Он применяется к новым окнам приложений."
+
+msgid "Keep"
+msgstr "Сохранить"
+
+msgid "Revert"
+msgstr "Вернуть"
+
+msgid "Reverting in %d s"
+msgstr "Возврат через %d с"
+
+msgid "Display scale restored"
+msgstr "Масштаб восстановлен"
+
+msgid "Select a scale. It is saved only after confirmation within 10 seconds."
+msgstr "Выбери масштаб. Он сохраняется только при подтверждении в течение 10 секунд."
+
+msgid "Disks and partitions"
+msgstr "Диски и разделы"
+
+msgid "Capacity"
+msgstr "Объём"
+
+msgid "Available"
+msgstr "Свободно"
+
+msgid "Only authorized removable media can be mounted or unmounted"
+msgstr "Монтировать и извлекать можно только разрешённые съёмные накопители"
