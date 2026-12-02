@@ -287,15 +287,19 @@ def main(bindings=False, initial_page=None):
     paper=colors["paper"];muted=colors["muted"];ink=colors["ink"]
     secondary=colors["secondary"];title=colors["title"]
     status=tk.StringVar(value="")
-    tk.Label(root,text="Key bindings" if bindings else "System settings",font=title,anchor="w",bg=paper,fg=ink).pack(fill="x",padx=24,pady=8)
-    # A single selector avoids clipped multi-tab headers on narrow readers.
-    section=tk.StringVar(); chooser=ttk.Combobox(root,textvariable=section,state="readonly");chooser.pack(fill="x",padx=24,pady=8)
+    # The shell is the canonical navigation surface. A deep link opens a
+    # single focused section; the standalone invocation retains its selector.
+    heading=tk.StringVar(value=initial_page or ("Key bindings" if bindings else "System settings"))
+    tk.Label(root,textvariable=heading,font=title,anchor="w",bg=paper,fg=ink).pack(fill="x",padx=24,pady=8)
+    section=tk.StringVar(); chooser=ttk.Combobox(root,textvariable=section,state="readonly")
+    if initial_page is None: chooser.pack(fill="x",padx=24,pady=8)
     page_host=ttk.Frame(root);page_host.pack(fill="both",expand=True,padx=24)
     pages={}; refreshers={}; initialized=set()
     def choose(_=None):
         for frame in pages.values(): frame.pack_forget()
         name=section.get()
         if name in pages:
+            heading.set(name)
             pages[name].pack(fill="both",expand=True)
             if name not in initialized and name in refreshers and not busy:
                 initialized.add(name);refreshers[name]()
@@ -374,7 +378,7 @@ def main(bindings=False, initial_page=None):
         try:fn()
         except (OSError,ValueError,subprocess.SubprocessError) as exc:fail(exc)
     custom=bool(os.environ.get("KAARNE_PLATFORM") and os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1")
-    if custom and os.environ.get("KAARNE_SYSTEM_LOCALE_CONTROL")=="1":
+    if not bindings and custom and os.environ.get("KAARNE_SYSTEM_LOCALE_CONTROL")=="1":
         p=page("System language")
         locales={"English":"en_US.UTF-8","Русский":"ru_RU.UTF-8"}
         current=os.environ.get("LANG","")
@@ -629,7 +633,16 @@ def main(bindings=False, initial_page=None):
         ttk.Combobox(p,textvariable=c,values=tuple(range(2,11)),state="readonly").pack(fill="x")
         button(p,"Apply thresholds",lambda:validated(lambda:act(platform,"battery-settings",*battery_thresholds(w.get(),c.get()),refresh=refresh_battery))).pack(fill="x",pady=8)
         label(p,"Emergency protection remains active even when the desktop is closed.")
-    if pages: section.set(initial_page if initial_page in pages else next(iter(pages)));choose()
+    if initial_page is not None:
+        root.title("Kaarne UI — "+initial_page)
+        if initial_page in pages:
+            section.set(initial_page);choose()
+        else:
+            status.set("This section is not available on this system.")
+    elif pages:
+        section.set(next(iter(pages)));choose()
+    else:
+        status.set("No settings are available on this system.")
     root.mainloop()
 
 if __name__=="__main__":

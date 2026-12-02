@@ -54,7 +54,7 @@ typedef struct {
     KuInput input;KuEdit edit;char query[256];char message[256];char config[4096];char icon_theme[128];
     Job job;
     pid_t launch_pid;
-    pid_t settings_pid[2];bool settings_return;
+    pid_t settings_pid[2];int settings_section[2];bool settings_return;
 } Shell;
 int catalog_start(Shell *);
 int icons_start(Shell *,const int *,int);

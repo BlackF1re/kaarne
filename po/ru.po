@@ -740,3 +740,12 @@ msgstr "DPI приложений"
 
 msgid "Icon theme"
 msgstr "Тема пиктограмм"
+
+msgid "Battery protection"
+msgstr "Защита аккумулятора"
+
+msgid "Warning and shutdown thresholds"
+msgstr "Пороги предупреждения и выключения"
+
+msgid "Close the open settings window before opening another section."
+msgstr "Закрой открытое окно настроек перед переходом в другой раздел."

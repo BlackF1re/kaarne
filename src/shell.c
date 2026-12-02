@@ -902,6 +902,9 @@ static bool has_governors(void){
     bool found=rc==0&&g.gl_pathc>0;globfree(&g);return found;
 }
 static bool capability(const char *name){const char *v=getenv(name);return v&&*v;}
+static bool enabled_capability(const char *name){const char *v=getenv(name);return v&&!strcmp(v,"1");}
+static bool system_capability(const char *name){return companion_available()&&custom_platform&&enabled_capability("KAARNE_SYSTEM_SETTINGS_CONTROL")&&enabled_capability(name);}
+static bool battery_policy_available(void){return system_capability("KAARNE_BATTERY_POLICY_CONTROL");}
 static void settings_row(Shell *s,KuRect r,const char *name,const char *tag,KuIcon fallback,int a,int arg){
     if(flags(s))ku_surface(&s->ui,r,8,KU_PAPER,KU_INK,3);
     themed_icon(s,(KuRect){r.x+12,r.y+(r.h-32)/2,32,32},tag,fallback,KU_PAPER,KU_INK);
@@ -914,7 +917,7 @@ static void settings(Shell *s){
     bool companion=companion_available();
     struct {const char *name,*tag;KuIcon icon;int action,arg,group;bool available;} v[]={
         {_("Network"),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,0,s->wifi>=0||s->wifi_enabled>=0},
-        {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()||has_program("systemctl")||custom_platform},
+        {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()||has_program("systemctl")||custom_platform||battery_policy_available()},
         {_("Display"),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,0,s->light_level>=0||capability("KAARNE_REFRESH_COMMAND")||(companion&&has_program("xrdb"))},
         {_("USB"),"@drive-removable-media",KU_FOLDER,GO,USB_SETTINGS,0,capability("KAARNE_TETHER_COMMAND")},
         {_("Personalization"),"@preferences-desktop-theme",KU_SETTINGS,GO,APPEARANCE,1,true},
@@ -926,7 +929,7 @@ static void settings(Shell *s){
         {_("Widgets"),"@view-grid",KU_GRID,GO,WIDGETS,1,true},
         {_("Input and language"),"@preferences-desktop-locale",KU_KEYBOARD,GO,INPUT,2,true},
         {_("Keyboard"),"@input-keyboard",KU_KEYBOARD,GENERIC_SYSTEM_SETTINGS,2,2,companion&&has_program("kaarne-keyboard")},
-        {_("Key bindings"),"@preferences-desktop-keyboard-shortcuts",KU_KEYBOARD,KEY_BINDINGS,0,2,companion&&(physical_enabled||capability("KAARNE_POWER_KEY_CONTROL"))},
+        {_("Key bindings"),"@preferences-desktop-keyboard-shortcuts",KU_KEYBOARD,KEY_BINDINGS,0,2,companion&&(physical_enabled||enabled_capability("KAARNE_POWER_KEY_CONTROL"))},
         {_("Date & time"),"@preferences-system-time",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,3,3,companion&&has_program("timedatectl")},
         {_("Identity"),"@computer",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,4,3,companion&&has_program("hostnamectl")},
         {_("Performance"),"@utilities-system-monitor",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,5,3,companion&&has_governors()},
@@ -1061,27 +1064,28 @@ static void power_settings(Shell *s){
         }
     }
     if(!s->idle_counter){
-        text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,
+        text(s,(KuRect){24,y,s->w-48,48},KU_SECONDARY,KU_MUTED,
             getenv("KAARNE_EXTERNAL_IDLE")?_("Inactivity is managed by the system"):_("Automatic sleep unavailable"));
-        return;
+        y+=56;
     }
-    struct {const char *name;int view,minutes;bool available;} stages[]={
-        {_("Dim frontlight"),IDLE_DIM_SETTINGS,s->idle_dim_minutes,idle_light_available()},
-        {_("Blank screen"),IDLE_BLANK_SETTINGS,s->idle_blank_minutes,true},
-        {_("Sleep after inactivity"),IDLE_SLEEP_SETTINGS,s->idle_minutes,can_sleep()},
-        {_("Power off after inactivity"),IDLE_OFF_SETTINGS,s->idle_off_minutes,idle_off_available()}};
-    int count=0;for(int i=0;i<4;i++)if(stages[i].available)count++;
+    struct {const char *name;int action,arg,minutes;bool available;} stages[]={
+        {_("Dim frontlight"),GO,IDLE_DIM_SETTINGS,s->idle_dim_minutes,s->idle_counter&&idle_light_available()},
+        {_("Blank screen"),GO,IDLE_BLANK_SETTINGS,s->idle_blank_minutes,s->idle_counter!=0},
+        {_("Sleep after inactivity"),GO,IDLE_SLEEP_SETTINGS,s->idle_minutes,s->idle_counter&&can_sleep()},
+        {_("Power off after inactivity"),GO,IDLE_OFF_SETTINGS,s->idle_off_minutes,s->idle_counter&&idle_off_available()},
+        {_("Battery protection"),GENERIC_SYSTEM_SETTINGS,8,-1,battery_policy_available()}};
+    int count=0;for(unsigned i=0;i<sizeof stages/sizeof stages[0];i++)if(stages[i].available)count++;
     int per=max(1,(s->body_h-y)/88);
     if(per<count)per=max(1,(s->body_h-y-72)/88);
-    int pages=(count+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
+    int pages=max(1,(count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
     int index=0;
-    for(int i=0;i<4;i++)if(stages[i].available){
+    for(unsigned i=0;i<sizeof stages/sizeof stages[0];i++)if(stages[i].available){
         int n=index++-s->app_page*per;
         if(n<0||n>=per)continue;
         char value[64];
-        if(stages[i].minutes)snprintf(value,sizeof value,_("%d min"),stages[i].minutes);
-        else snprintf(value,sizeof value,"%s",_("Never"));
-        row(s,(KuRect){24,y+n*88,s->w-48,80},stages[i].name,value,GO,stages[i].view);
+        if(stages[i].minutes>0)snprintf(value,sizeof value,_("%d min"),stages[i].minutes);
+        else snprintf(value,sizeof value,"%s",stages[i].minutes==0?_("Never"):_("Warning and shutdown thresholds"));
+        row(s,(KuRect){24,y+n*88,s->w-48,80},stages[i].name,value,stages[i].action,stages[i].arg);
     }
     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 }
@@ -1304,7 +1308,13 @@ static void navigation_settings(Shell *s){
 static void input_settings(Shell *s){
     int y=heading(s,_("Input and language"),1);
     int compact=s->body_h-y<416&&s->w>=440,half=(s->w-56)/2;
-    row(s,(KuRect){24,y,compact?half:s->w-48,80},_("System locale"),setlocale(LC_MESSAGES,NULL),getenv("KAARNE_SYSTEM_LOCALE_CONTROL")?GENERIC_SYSTEM_SETTINGS:GO,getenv("KAARNE_SYSTEM_LOCALE_CONTROL")?1:STATUS);
+    KuRect locale_rect={24,y,compact?half:s->w-48,80};
+    if(system_capability("KAARNE_SYSTEM_LOCALE_CONTROL"))
+        row(s,locale_rect,_("System locale"),setlocale(LC_MESSAGES,NULL),GENERIC_SYSTEM_SETTINGS,1);
+    else {
+        text(s,(KuRect){locale_rect.x,locale_rect.y,locale_rect.w,40},KU_BODY,KU_INK,_("System locale"));
+        text(s,(KuRect){locale_rect.x,locale_rect.y+40,locale_rect.w,32},KU_SECONDARY,KU_MUTED,setlocale(LC_MESSAGES,NULL));
+    }
     row(s,compact?(KuRect){32+half,y,half,80}:(KuRect){24,y+88,s->w-48,80},_("On-screen keyboard"),_("Open system keyboard"),KEYBOARD,0);
     y+=compact?96:184;
     text(s,(KuRect){24,y,s->w-48,48},KU_BODY,KU_INK,_("Keyboard shortcuts"));
@@ -1959,6 +1969,12 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
 static void spawn_settings(Shell *s,bool bindings,int section){
     const char *file="/usr/bin/kaarne-system-settings";
     int index=bindings?1:0;
+    /* A dedicated section may contain unsaved edits. Never silently replace it
+       or claim that focusing an unrelated page fulfilled the request. */
+    if(s->settings_pid[index]>0&&s->settings_section[index]!=section){
+        snprintf(s->message,sizeof s->message,"%s",_("Close the open settings window before opening another section."));
+        s->dirty=1;s->damage=(KuRect){0};return;
+    }
     /* Tk's managed wrapper, not its inner drawing window, owns WM_CLASS.
        Class identity is independent of localized window titles and encodings. */
     const char *class_name=bindings?"KaarneKeyBindings":"KaarneSystemSettings";
@@ -1984,7 +2000,7 @@ static void spawn_settings(Shell *s,bool bindings,int section){
         _exit(127);
     }
     if(child<0)snprintf(s->message,sizeof s->message,"%s",_("Unable to start command"));
-    else s->settings_pid[index]=child;
+    else {s->settings_pid[index]=child;s->settings_section[index]=section;}
 }
 static void platform(Shell *s,const char *op,const char *value){
     const char *helper=getenv("KAARNE_PLATFORM");

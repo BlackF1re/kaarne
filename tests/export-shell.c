@@ -75,13 +75,20 @@ static void audit_compact(Shell *s){
     setenv("KAARNE_NETWORK_COMMAND","/bin/true",1);setenv("KAARNE_TETHER_COMMAND","/bin/true",1);
     setenv("KAARNE_IDLE_LIGHT_CONTROL","1",1);setenv("KAARNE_IDLE_POWEROFF_CONTROL","1",1);
     s->idle_counter=1;
-    const int views[]={SETTINGS,DESKTOP,PAGES,CATEGORIES,HIDDEN,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,WIDGETS,WIDGET_SETTINGS,STATUS,PROPERTIES,FOLDER,FOLDER_CHOOSE,FOLDER_PICK,SHORTCUT,RENAME,POWER,POWER_SETTINGS,IDLE_DIM_SETTINGS,IDLE_BLANK_SETTINGS,IDLE_SLEEP_SETTINGS,IDLE_OFF_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,WINDOWS,APPS};
+    setenv("KAARNE_SYSTEM_SETTINGS_CONTROL","1",1);setenv("KAARNE_BATTERY_POLICY_CONTROL","1",1);setenv("KAARNE_SYSTEM_LOCALE_CONTROL","1",1);
+    const int views[]={SETTINGS,DESKTOP,PAGES,CATEGORIES,HIDDEN,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,WIDGETS,WIDGET_SETTINGS,STATUS,PROPERTIES,FOLDER,FOLDER_CHOOSE,FOLDER_PICK,SHORTCUT,RENAME,POWER,POWER_SETTINGS,IDLE_DIM_SETTINGS,IDLE_BLANK_SETTINGS,IDLE_SLEEP_SETTINGS,IDLE_OFF_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,USB_SETTINGS,ABOUT_SETTINGS,LOCK_VIEW,WINDOWS,APPS};
     for(int k=0;k<(int)(sizeof views/sizeof views[0]);k++){
         s->view=views[k];s->quick=0;s->app_page=0;s->damage=(KuRect){0};s->dirty=1;
         body(s);audit_targets(s,"compact",s->targets,s->target_count,s->w,s->body_h);
         int pages=body_page_max;
         for(int i=1;i<=pages&&i<16;i++){s->app_page=i;body(s);audit_targets(s,"compact page",s->targets,s->target_count,s->w,s->body_h);}
     }
+    s->view=POWER_SETTINGS;s->idle_counter=0;s->app_page=0;body(s);
+    if(companion_available()){
+        bool found=false;for(int i=0;i<s->target_count;i++)if(s->targets[i].action==GENERIC_SYSTEM_SETTINGS&&s->targets[i].arg==8)found=true;
+        assert(found);audit_targets(s,"battery protection without idle service",s->targets,s->target_count,s->w,s->body_h);
+    }
+    s->idle_counter=1;
     s->view=DESKTOP;dropdown=1;body(s);audit_targets(s,"grid choices",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
     s->view=SHORTCUT;select_field(s,1);body(s);audit_targets(s,"shortcut keyboard",s->targets,s->target_count,s->w,s->body_h);keyboard=0;
     s->panel_visible=0;s->quick=1;quick_draw(s);
