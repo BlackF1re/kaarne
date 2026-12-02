@@ -99,7 +99,7 @@ static Window last_active, watched_active;
 static int fullscreen_active;
 static int custom_platform;
 static bool tether_refresh;
-static unsigned long connectivity_due;
+static unsigned long connectivity_due,ssid_due;
 static unsigned long tether_retry_at,tether_retry_until;
 static char menu_id[4097],shortcut_id[128];
 static Slot *snapshot;
@@ -333,7 +333,7 @@ static bool battery_event(int fd){
 /* WEXT is a best-effort standard Linux query, not a board contract.
  * Drivers without it simply keep the generic Wi-Fi label. No subprocess. */
 static void sample_ssid(Shell *s){
-    s->wifi_ssid[0]=0;
+    s->wifi_ssid_fallback[0]=0;
     if(s->wifi!=1||s->wifi_enabled==0||s->wifi_monitor||!*s->wifi_interface||
        strlen(s->wifi_interface)>=IFNAMSIZ||getenv("KAARNE_SYSFS_ROOT"))return;
     int fd=socket(AF_INET,SOCK_DGRAM|SOCK_CLOEXEC,0);if(fd<0)return;
@@ -346,7 +346,7 @@ static void sample_ssid(Shell *s){
         for(size_t i=0;i<n;i++)if((unsigned char)raw[i]<32||raw[i]==127)raw[i]=' ';
         /* Do not pass invalid byte strings to Xft. */
         mbstate_t state={0};const char *p=raw;
-        if(mbsrtowcs(NULL,&p,0,&state)!=(size_t)-1)memcpy(s->wifi_ssid,raw,n+1);
+        if(mbsrtowcs(NULL,&p,0,&state)!=(size_t)-1)memcpy(s->wifi_ssid_fallback,raw,n+1);
     }
     close(fd);
 }
@@ -390,11 +390,15 @@ static void sample(Shell *s){
             }
         }closedir(d);
     }
-    if(s->wifi!=1||strcmp(previous_iface,s->wifi_interface)){
-        s->wifi_connectivity=0;connectivity_due=0;
-        if(s->job.kind==10)job_cancel(s);
+    if(s->wifi!=1||s->wifi_enabled==0||s->wifi_monitor||strcmp(previous_iface,s->wifi_interface)){
+        s->wifi_connectivity=0;connectivity_due=0;ssid_due=0;s->wifi_ssid[0]=0;
+        if(s->job.kind==10||s->job.kind==11)job_cancel(s);
     }else if(!s->wifi_dbm)s->wifi_dbm=previous_dbm;
     sample_ssid(s);
+}
+static const char *wifi_name(Shell *s){
+    if(s->wifi!=1||s->wifi_enabled==0||s->wifi_monitor)return NULL;
+    return *s->wifi_ssid?s->wifi_ssid:*s->wifi_ssid_fallback?s->wifi_ssid_fallback:NULL;
 }
 static void resource_text(char *mem,size_t m,char *disk,size_t d){
     memory_percent=disk_percent=-1;
@@ -1013,7 +1017,7 @@ static void network_settings(Shell *s){
             !busy&&(custom_platform||access("/usr/sbin/rfkill",X_OK)==0||access("/usr/bin/rfkill",X_OK)==0));y+=72;
     }
     if(s->wifi>=0){
-        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,s->wifi?_("Wireless link up"):_("Wireless link down"));y+=48;
+        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,s->wifi?(wifi_name(s)?wifi_name(s):_("Wireless link up")):_("Wireless link down"));y+=48;
     }
     if(network_chooser()&&(s->wifi_enabled>=0||s->wifi>=0)){
         KuRect r={24,y,s->w-48,64};
@@ -1764,7 +1768,7 @@ typedef struct {const char *label,*tag;KuIcon icon;int action,arg;bool on,enable
 static int quick_items(Shell *s,QuickItem out[12]){
     int n=0;bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;
     if(s->wifi_enabled>=0&&(custom_platform||has_program("rfkill")))
-        out[n++]=(QuickItem){s->wifi_enabled&&*s->wifi_ssid?s->wifi_ssid:_("Wi-Fi"),s->wifi_enabled?"@network-wireless":"@network-wireless-offline",s->wifi_enabled?KU_WIFI:KU_WIFI_OFF,WIFI,0,s->wifi_enabled!=0,!busy};
+        out[n++]=(QuickItem){s->wifi_enabled&&wifi_name(s)?wifi_name(s):_("Wi-Fi"),s->wifi_enabled?"@network-wireless":"@network-wireless-offline",s->wifi_enabled?KU_WIFI:KU_WIFI_OFF,WIFI,0,s->wifi_enabled!=0,!busy};
     if(s->light_enabled>=0&&s->light_can_toggle)
         out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@display-brightness":"@weather-clear-night",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!busy};
     if(s->light_level>=0&&!s->light_can_toggle)out[n++]=(QuickItem){_("Brightness"),"@display-brightness",KU_SUN,GO,DISPLAY_SETTINGS,false,true};
@@ -1937,7 +1941,7 @@ static void show_quick(Shell *s){
     slider_cancel(s);
     s->quick=!s->quick;
     if(s->quick){
-        s->message[0]=0;s->input.focus=0;quick_page=0;
+        s->message[0]=0;s->input.focus=0;quick_page=0;ssid_due=0;
         sample(s);quick_geometry(s);draw_panels(s,1,0);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
     }else {XUnmapWindow(s->d,overlay);draw_panels(s,1,0);s->message[0]=0;s->input.focus=0;Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
     ku_cancel(&s->input);
@@ -1988,7 +1992,7 @@ static void go(Shell *s,int view){
     }
     edit_keyboard(s,0);s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
     if(view==HOME||view==STATUS){sample(s);draw_panels(s,1,0);sample_resources();}
-    if(view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS){sample(s);draw_panels(s,1,0);}
+    if(view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS){if(view==NETWORK_SETTINGS)ssid_due=0;sample(s);draw_panels(s,1,0);}
     if(view==USB_SETTINGS){s->tether_state=-1;tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}
     else{tether_refresh=false;tether_retry_at=0;tether_retry_until=0;}
     if(view==APPS&&s->watch<0)s->need_catalog=1;
@@ -2042,7 +2046,7 @@ static void platform(Shell *s,const char *op,const char *value){
     const char *helper=getenv("KAARNE_PLATFORM");
     if(!helper||!*helper){snprintf(s->message,sizeof s->message,"%s",_("System action unavailable"));return;}
     if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
-    else if(s->job.kind==2||s->job.kind==10)job_cancel(s);
+    else if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
     if(!run_command(s,helper,op,value))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 }
 static void request_sleep(Shell *s,bool idle){
@@ -2308,7 +2312,7 @@ static bool quick_hold(Shell *s,int a,int arg){
     go(s,view);return true;
 }
 static void click(Shell *s,XButtonEvent *e,int press){
-    if(press&&s->job.kind==10)job_cancel(s);
+    if(press&&(s->job.kind==10||s->job.kind==11))job_cancel(s);
     if(slider.drag.active){
         if(!press&&e->button==Button1){
             if(e->window==slider.window&&slider_still_enabled(s)){
@@ -2387,7 +2391,7 @@ static void click(Shell *s,XButtonEvent *e,int press){
 }
 static void key(Shell *s,XKeyEvent *e){
     slider_cancel(s);
-    if(s->job.kind==10)job_cancel(s);
+    if(s->job.kind==10||s->job.kind==11)job_cancel(s);
     KeySym sym=NoSymbol;char buf[128];int n=0;
     if(s->ic&&e->window==s->win){Status status;n=Xutf8LookupString(s->ic,e,buf,sizeof buf,&sym,&status);if(status==XBufferOverflow)n=0;}
     else n=XLookupString(e,buf,sizeof buf,&sym,NULL);
@@ -2461,7 +2465,7 @@ static void physical_action(void *ctx,const char *a){
     if(session_suspending||s->blank.window||!strcmp(a,"none"))return;
     if(!strcmp(a,"touch-toggle")){request_touch(s);return;}
     if((modal||s->confirm||*s->message)&&(!strcmp(a,"recent-apps")||!strcmp(a,"desktop-home")||!strcmp(a,"applications")))return;
-    if(s->job.kind==10)job_cancel(s);
+    if(s->job.kind==10||s->job.kind==11)job_cancel(s);
     /* A foreign keyboard grab (including a locker) must not be bypassed. */
     if(XGrabKeyboard(s->d,s->root,False,GrabModeAsync,GrabModeAsync,CurrentTime)!=GrabSuccess)return;
     XUngrabKeyboard(s->d,CurrentTime);XSync(s->d,False);
@@ -2673,7 +2677,7 @@ int main(int argc,char **argv){
         if(*power_key_pending){
             if(!strcmp(power_key_pending,"touch-toggle"))request_touch(s);
             if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
-            else if(s->job.kind==2||s->job.kind==10)job_cancel(s);
+            else if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
             /* Locking is independent of the application helper. Other
                power actions are attempted now, not delayed unexpectedly
                until an unrelated privileged operation completes. */
@@ -2688,7 +2692,7 @@ int main(int argc,char **argv){
             power_key_pending[0]=0;
         }
         if(touch_pending&&!session_suspending){
-            if(s->job.kind==2||s->job.kind==10)job_cancel(s);
+            if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
             if(s->job.fd<0){touch_pending=false;if(touch_allowed(s))platform(s,"touch-toggle",NULL);}
         }
         if(!session_suspending&&!slider.drag.active&&s->job.fd<0){
@@ -2724,6 +2728,13 @@ int main(int argc,char **argv){
             if(provider&&*provider)connectivity_command(s,provider,1);
             else if(access("/usr/bin/nmcli",X_OK)==0)connectivity_command(s,"/usr/bin/nmcli",0);
         }
+        /* SSID is a presentation detail, queried only while relevant. Do
+         * not run on synthetic sysfs or preempt pending hardware actions. */
+        if(!session_suspending&&!s->blank.window&&!modal&&!s->confirm&&!*s->message&&!getenv("KAARNE_SYSFS_ROOT")&&
+           s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface&&
+           (s->quick||(s->visible&&s->view==NETWORK_SETTINGS))&&s->job.fd<0&&monotonic_ms()>=ssid_due){
+            ssid_due=monotonic_ms()+30000ul;ssid_command(s);
+        }
         bool wants_modal=s->confirm||*s->message;
         if(modal&&!wants_modal)modal_close(s);
         if(modal){if(s->dirty)modal_draw(s);}
@@ -2754,6 +2765,11 @@ int main(int argc,char **argv){
         }
         int key_wait=physical_enabled?ka_buttons_wait(&physical_keys,monotonic_ms()):-1;if(key_wait>=0&&(timeout<0||key_wait<timeout))timeout=key_wait;
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
+        if(!session_suspending&&!s->blank.window&&!modal&&!s->confirm&&!*s->message&&!getenv("KAARNE_SYSFS_ROOT")&&s->job.fd<0&&
+           s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface&&(s->quick||(s->visible&&s->view==NETWORK_SETTINGS))){
+            unsigned long now=monotonic_ms();int retry=ssid_due<=now?0:(int)(ssid_due-now);
+            if(timeout<0||retry<timeout)timeout=retry;
+        }
         if(s->view==USB_SETTINGS&&tether_retry_at&&s->job.fd<0){
             unsigned long now=monotonic_ms();int retry=tether_retry_at<=now?0:(int)(tether_retry_at-now);
             if(timeout<0||retry<timeout)timeout=retry;

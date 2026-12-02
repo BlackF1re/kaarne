@@ -29,7 +29,7 @@ $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
 $(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h
 $(BUILD)/shell.o: src/visual.h src/buttons.h
 $(BUILD)/visual.o: src/visual.h
-$(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DLOCALEDIR=\"$(LOCALEDIR)\"
+$(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\"
 
 $(BUILD)/libkaarne-ui.a: $(UI)
 	$(AR) rcs $@ $^
