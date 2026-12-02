@@ -47,4 +47,4 @@ Use `ku_slider_input` and `ku_scroll_input` with one caller-owned drag state per
 
 Run `make check` for input, catalog and X11 rendering tests.
 
-The short-lived Python companion control layer is `data/tk-theme.py`; it mirrors the native `ku_button`, `ku_field`, `ku_dropdown`, `ku_option`, `ku_radio`, `ku_checkbox` and `ku_pagination` geometry while retaining Tk text and focus semantics. Use `Choice`, `Stepper`, `PagedForm`, `PagedList` and `header` instead of stock scrolling widgets in settings. The standalone section chooser also uses the paged choice popup.
+Native settings forms use the same Ku controls, focus handling, pagination and modal confirmation as the rest of the shell. See settings-provider.md for the declaration protocol.

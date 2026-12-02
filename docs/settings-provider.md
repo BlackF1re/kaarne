@@ -1,0 +1,57 @@
+# Settings provider (v2)
+
+Kaarne draws the entire interface. A **provider** is an unprivileged executable that describes pages and reads/writes state. A **root helper**, if needed, is a separate privileged executable that validates and performs a limited operation.
+
+1. Install an executable, e.g. /usr/libexec/vendor/platform, and a package-owned UTF-8 TSV manifest.
+2. Set KAARNE_PLATFORM to its absolute path before starting kaarne-session.
+3. Respond to `discover` with `version<TAB>1` and `settings-manifest<TAB>/absolute/path.tsv`. Kaarne loads the description once at startup; state is read only when a page opens.
+
+## Manifest
+
+Real tabs; every record ends with a newline. No shell code, escaping or arbitrary executable paths.
+
+```tsv
+version	2
+section	vendor.device	0	-	display	video-display	Device	Устройство		
+end
+page	vendor.led	0	-	vendor.device	battery	Power LED	Индикатор питания		
+field	mode	choice	Mode	Режим
+option	off	Off	Выключен
+option	on	On	Включён
+end
+```
+
+Page/section columns: record, unique ID, group (0 connection/device, 1 interface, 2 input, 3 system), slot (`-` normally; `usb` replaces built-in USB), parent (`root`, `display`, `power`, `network`, `personalization`, `input` or an ID of a declared section), icon tag (Freedesktop symbolic name without @, suffix or extension), English label, Russian label, English/Russian confirmation (both empty for no confirmation). Sections contain no fields and only group children. All IDs/tags are ASCII letters, digits, dot, underscore, hyphen; max 63 bytes. Duplicate IDs/slots and cyclic/missing parents reject the manifest.
+
+Field columns: `field ID TYPE EN RU`; for `number` append minimum, maximum, step. Types: `choice` + following `option ID EN RU` records; `choices` (dynamic), `number`, `switch` (0/1), `text`, `file` (append comma-separated lowercase extensions, e.g. `ttf,otf`), `secret` (one per page), `status` (read-only), `action`.
+
+## Calls
+
+- `settings-read vendor.led` → stdout `value<TAB>mode<TAB>on`. Return one value per non-action/non-secret field. Dynamic choices precede value: `option<TAB>FIELD<TAB>ID<TAB>LABEL`; optional `disabled<TAB>FIELD<TAB>ID`.
+- `settings-write vendor.led mode off` → apply all writable fields in declared order. Secret value is `-` in argv; actual secret is one line on stdin.
+- `settings-invoke PAGE FIELD` → invoke an action field.
+
+Exit 0 on success, nonzero on failure. Kaarne refreshes after writes. Validate every argument, cross-field constraint, permission and actual device state in the backend; never execute user-supplied commands. Confirmation is not authorization. Privileged operations must be explicitly allowlisted by the root helper. Bounds: 48 pages, 98 fields/page, 1024 options/field, 64 KiB manifest, 512 KiB read response.
+
+Use the built-in symbolic icons in `data/icons/KaarneUI/scalable/actions/` or install additional correctly named symbolic icons in an icon theme. Use standard system APIs where available; no Python or graphical program is needed.
+
+## Minimal provider
+
+Install the manifest above as /usr/share/vendor/settings.tsv. A test provider without privileged operations:
+
+```sh
+#!/bin/sh
+set -eu
+state="${XDG_CONFIG_HOME:-$HOME/.config}/vendor/led"
+case "$*" in
+  discover) printf 'version\t1\nsettings-manifest\t/usr/share/vendor/settings.tsv\n' ;;
+  'settings-read vendor.led')
+    mode=off; if [ -f "$state" ]; then read -r mode < "$state"; fi
+    printf 'value\tmode\t%s\n' "$mode" ;;
+  'settings-write vendor.led mode on'|'settings-write vendor.led mode off')
+    mkdir -p "${state%/*}"; printf '%s\n' "$4" > "$state" ;;
+  *) exit 1 ;;
+esac
+```
+
+This example stores a preference, not actual hardware state. For device operations use the actual hardware readback and a narrowly scoped authorized helper.

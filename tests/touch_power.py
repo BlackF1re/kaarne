@@ -12,7 +12,7 @@ class Event(C.Union):
 with tempfile.TemporaryDirectory() as tmp:
     p=pathlib.Path(tmp);cfg=p/"config/kaarne";cfg.mkdir(parents=True)
     (cfg/"desktop.conf").write_text("version=1\n")
-    (cfg/"buttons.conf").write_text("500 350 Left none none Right none none touch-toggle none none Menu refresh none\n")
+    (cfg/"button-bindings.conf").write_text("v2 500 350\n0 Left none none\n1 Right none none\n2 touch-toggle none none\n3 Menu refresh none\n")
     (cfg/"power-button.conf").write_text("touch-toggle none 200\n")
     touch=p/"touch";touch.write_text("1\n");log=p/"log"
     helper=p/"platform"
@@ -65,7 +65,7 @@ with tempfile.TemporaryDirectory() as tmp:
             subprocess.run(["kaarne","--session-transition","power-tap","1"],env=env,check=True,timeout=12)
             wait(lambda:touch.read_text().strip()==state and count()==total,"Power-button gesture")
         # Change physical binding during the current session, without restart.
-        (cfg/"buttons.conf").write_text("500 350 Left none none Right none none none touch-toggle none Menu refresh none\n")
+        (cfg/"button-bindings.conf").write_text("v2 500 350\n0 Left none none\n1 Right none none\n2 none touch-toggle none\n3 Menu refresh none\n")
         edge(1);edge(0);time.sleep(.25);assert count()==4,"Old short-press action survived"
         edge(1);time.sleep(.65);edge(0)
         wait(lambda:count()==5 and touch.read_text().strip()=="0","New hold assignment")

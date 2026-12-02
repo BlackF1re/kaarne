@@ -58,9 +58,7 @@ Status customization: show or hide clock, date, frontlight, Wi-Fi and battery in
 
 UX invariants: overflow tabs reserve a disjoint 64px target, including a return from the last page. A tab changes or closes only the window captured at press time. Window rows carry the XID rather than a mutable index. Compact settings grids preserve touch targets in reduced work areas. With navigation hidden, Quick settings contains Home, Applications and Windows. Explicit logout exits session supervision rather than restarting the shell.
 
-The on-demand system and Wi-Fi settings share the same Tk palette, pixel typography and control sizing helper; they inherit the saved theme and text scale. Network action buttons use a two-column touch layout and unavailable actions are disabled.
 
-System settings enumerate sections immediately and load slow providers only on demand. A bounded one-shot worker performs provider calls; the Tk event loop stays responsive, duplicate changes are disabled during an operation, and all widget updates occur on the UI thread. Errors remain visible and a failed call never reports success.
 
 Short work areas use compact columns on the fixed settings screens; the shortcut editor suppresses its duplicate footer when the keyboard needs the space. Error dialogs wrap messages and expose a single Close action. Hardware button assignments are read at the next idle gesture, with no extra polling service or session restart.
 
@@ -113,3 +111,5 @@ On-demand settings use the same 24px body / 32px title, 24px margins, 64px touch
 Wi-Fi credentials and power-off image selection use the shared companion dialogs instead of toolkit dialogs. The image editor uses a native-style slider with a 64px interaction band, and only decodes the final crop on release. Native companion tests cover dark/120% form pagination and selecting from long option lists in portrait and landscape. Image-file listing is paginated and uses the current user's permissions; no additional backend dependency.
 
 The companion integration fixture visits every section and page in both orientations, checks visibility and hit-target bounds, and exports actual screenshots under the CI artifact `kaarne-settings-previews`. Focused deep links are laid out before input is accepted. Modal dialogs restore parent focus and close handling when dismissed.
+
+Settings use the shell's libkaarne-ui controls, palette, typography, symbolic icons and native pagination. Providers are asynchronous bounded one-shot processes with authoritative readback.

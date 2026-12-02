@@ -71,21 +71,31 @@ static int parse_catalog(Shell *s,char *data){
     slots_reconcile(s);return 1;
 }
 static uint64_t now_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+(uint64_t)t.tv_nsec/1000000;}
-static int start(Shell *s,int kind,char **args){
+static int start_input(Shell *s,int kind,char **args,const char *input){
     if(s->job.fd>=0)return 0;
-    int p[2];if(pipe2(p,O_CLOEXEC)<0)return 0;
+    int p[2],in[2]={-1,-1};if(pipe2(p,O_CLOEXEC)<0)return 0;
+    if(input){
+        if(pipe2(in,O_CLOEXEC)<0){close(p[0]);close(p[1]);return 0;}
+        size_t n=strlen(input);
+        if(n>=KS_VALUE||write(in[1],input,n)!=(ssize_t)n||write(in[1],"\n",1)!=1){
+            close(in[0]);close(in[1]);close(p[0]);close(p[1]);return 0;
+        }
+        close(in[1]);
+    }
     pid_t pid=fork();
     if(pid==0){
         sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
         close(p[0]);if(dup2(p[1],STDOUT_FILENO)<0)_exit(126);close(p[1]);
+        if(in[0]>=0){if(dup2(in[0],STDIN_FILENO)<0)_exit(126);close(in[0]);}
         execvp(args[0],args);_exit(127);
     }
-    close(p[1]);
+    close(p[1]);if(in[0]>=0)close(in[0]);
     if(pid<0){close(p[0]);return 0;}
     if(fcntl(p[0],F_SETFL,O_NONBLOCK)<0){close(p[0]);kill(pid,SIGTERM);return 0;}
     s->job=(Job){.fd=p[0],.pid=pid,.kind=kind,.deadline=now_ms()+30000};
     return 1;
 }
+static int start(Shell *s,int kind,char **args){return start_input(s,kind,args,NULL);}
 int catalog_start(Shell *s){
     char *args[]={KAARNE_HELPER,"catalog",NULL};
     if(!start(s,1,args))return 0;
@@ -131,6 +141,36 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
     if(!file||!*file)return 0;
     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
     return start(s,4,args);
+}
+int extension_command(Shell *s,int kind,int page,int field){
+    if(!s->extensions||page<0||page>=s->extensions->count)return 0;
+    KsPage *p=s->extensions->pages[page];
+    const char *helper=p->builtin?"/usr/libexec/kaarne/settings-backend":getenv("KAARNE_PLATFORM");
+    if(!helper||helper[0]!='/')return 0;
+    char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
+    char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
+    if(kind==KS_WRITE_JOB){
+        if(field>=0){
+            if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
+            args[n++]=p->fields[field].id;
+        }else for(int i=0;i<p->count;i++){
+            KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
+            const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
+            if(f->type==KS_SECRET)secret=f->input;
+            args[n++]=f->id;args[n++]=(char *)v;
+        }
+    }else if(kind!=KS_READ_JOB)return 0;
+    args[n]=NULL;
+    if(!start_input(s,kind,args,secret))return 0;
+    ks_clear_input(p);s->extensions->job_page=page;
+    if(kind==KS_WRITE_JOB)s->job.deadline=now_ms()+120000;
+    return 1;
+}
+static void extension_result(Shell *s,int kind,bool ok,const char *data,size_t len){
+    KsCatalog *c=s->extensions;if(!c||c->job_page<0||c->job_page>=c->count)return;
+    KsPage *p=c->pages[c->job_page];c->job_page=-1;
+    if(kind==KS_READ_JOB){p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;}
+    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
     if(!file||!*file)return 0;
@@ -204,6 +244,7 @@ void icon_cache_clear(Shell *s){
 }
 void job_cancel(Shell *s){
     Job *j=&s->job;
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)extension_result(s,j->kind,false,NULL,0);
     if(j->fd>=0)close(j->fd);
     if(j->pid>0&&!j->reaped)kill(j->pid,SIGKILL);
     for(int i=0;i<j->count;i++)free(j->ids[i]);
@@ -220,17 +261,14 @@ void job_reap(Shell *s){
                 s->dirty=1;s->damage=(KuRect){0};
             }
         }
-        for(int i=0;i<2;i++)if(pid==s->settings_pid[i]){
-            s->settings_pid[i]=0;s->settings_return=true;
-            if(!WIFEXITED(status)||WEXITSTATUS(status)!=0){snprintf(s->message,sizeof s->message,"%s",_("Unable to open settings; see the session log"));s->dirty=1;s->damage=(KuRect){0};}
-        }
+
     }
 }
 void job_read(Shell *s){
     Job *j=&s->job;char b[8192];ssize_t n=0;
     if(j->fd<0)return;
     while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
-        if(j->len+(size_t)n>JOB_LIMIT){job_cancel(s);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
+        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)?524288u:JOB_LIMIT)){job_cancel(s);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
         if(j->len+(size_t)n+1>j->cap){
             size_t cap=j->cap?j->cap*2:16384;
             if(cap<j->len+(size_t)n+1)cap=j->len+(size_t)n+1;
@@ -243,7 +281,8 @@ void job_read(Shell *s){
     if(!j->reaped)return;
     int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
     j->pid=0;
-    if(ok&&j->kind==1){
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB){extension_result(s,j->kind,ok,j->data,j->len);}
+    else if(ok&&j->kind==1){
         ku_cancel(&s->input);
         if(j->data){char *compact=realloc(j->data,j->len+1);if(compact)j->data=compact;}
         if(parse_catalog(s,j->data))j->data=NULL;

@@ -12,16 +12,13 @@ discover_platform() {
             buttons) key=KAARNE_BUTTON_CATALOG ;;
             operations) key=KAARNE_PLATFORM_OPERATIONS ;;
             settings-actions) key=KAARNE_SETTINGS_ACTIONS ;;
+            settings-manifest) key=KAARNE_SETTINGS_MANIFEST ;;
             physical-buttons) key=KAARNE_PHYSICAL_BUTTONS ;;
             power-key) key=KAARNE_POWER_KEY_CONTROL ;;
             sleep-modes) key=KAARNE_SLEEP_MODE_CONTROL ;;
             touch-state) key=KAARNE_TOUCH_POWER_STATE ;;
             tether) key=KAARNE_TETHER_COMMAND ;;
             storage) key=KAARNE_STORAGE_COMMAND ;;
-            device-settings) key=KAARNE_SETTINGS_COMMAND ;;
-            usb-settings) key=KAARNE_USB_SETTINGS_COMMAND ;;
-            battery-settings) key=KAARNE_BATTERY_SETTINGS_COMMAND ;;
-            applications-settings) key=KAARNE_APPLICATION_SETTINGS_COMMAND ;;
             *) continue ;;
         esac
         [ -z "$value" ] || export "$key=$value"
@@ -75,9 +72,9 @@ supervise() (
 wm= keyboard= shell=
 trap 'kill ${wm:+"$wm"} ${keyboard:+"$keyboard"} ${shell:+"$shell"} 2>/dev/null || :' EXIT
 trap 'exit 1' INT TERM HUP
-if command -v kaarne-system-settings >/dev/null 2>&1; then
-    kaarne-system-settings --apply-xkb || echo 'Kaarne: could not restore keyboard layouts' >&2
-    kaarne-system-settings --apply-dpi || echo 'Kaarne: could not restore application DPI' >&2
+if [ -x /usr/libexec/kaarne/settings-backend ]; then
+    /usr/libexec/kaarne/settings-backend --apply-xkb || echo 'Kaarne: could not restore keyboard layouts' >&2
+    /usr/libexec/kaarne/settings-backend --apply-dpi || echo 'Kaarne: could not restore application DPI' >&2
 fi
 supervise "$wm_command" & wm=$!
 supervise kaarne-keyboard & keyboard=$!

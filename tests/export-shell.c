@@ -66,6 +66,46 @@ static void audit_targets(Shell *s,const char *name,Target *targets,int count,in
         }
     }
 }
+static void audit_provider(Shell *s){
+    int oldw=s->w,oldh=s->h,oldbody=s->body_h;
+    s->w=max(500,root_w-192);s->h=s->body_h=root_h-256;
+    s->font_percent=120;ku_font_scale(&s->ui,120);
+    char path[]="/tmp/kaarne-provider-layout-XXXXXX";
+    int fd=mkstemp(path);assert(fd>=0);FILE *f=fdopen(fd,"w");assert(f);
+    fputs("version\t2\nsection\ttest.device\t0\t-\tdisplay\tvideo-display\tDevice\tУстройство\t\t\nend\n"
+          "page\ttest.panel\t0\t-\ttest.device\tbattery\tPanel\tПанель\t\t\n"
+          "field\tmode\tchoice\tMode\tРежим\noption\tone\tOne\tОдин\noption\ttwo\tTwo\tДва\n"
+          "field\tlevel\tnumber\tLevel\tУровень\t0\t100\t1\nfield\tswitch\tswitch\tEnable\tВключить\n"
+          "field\tstatus\tstatus\tStatus\tСостояние\nfield\tname\ttext\tName\tИмя\nend\n",f);
+    assert(!fclose(f));
+    KsCatalog *old=s->extensions;s->extensions=ks_merge(ks_load(path,true),ks_load("/usr/share/kaarne/builtin-settings.tsv",true));unlink(path);
+    assert(s->extensions);
+    int group=ks_find(s->extensions,"test.device"),page=ks_find(s->extensions,"test.panel");assert(group>=0&&page>=0);
+    assert(!strcmp(s->extensions->pages[group]->icon_tag,"@video-display"));
+    assert(!strcmp(s->extensions->pages[page]->icon_tag,"@battery"));
+    s->view=DISPLAY_SETTINGS;s->app_page=0;s->quick=0;body(s);
+    bool found=false;for(int i=0;i<s->target_count;i++)if(s->targets[i].action==EXT_OPEN&&s->targets[i].arg==group)found=true;
+    for(int n=1;!found&&n<=body_page_max;n++){s->app_page=n;body(s);audit_targets(s,"provider parent",s->targets,s->target_count,s->w,s->body_h);for(int i=0;i<s->target_count;i++)if(s->targets[i].action==EXT_OPEN&&s->targets[i].arg==group)found=true;}
+    assert(found);
+    s->view=EXT_SETTINGS_VIEW;s->extensions->current=group;s->app_page=0;body(s);
+    audit_targets(s,"provider submenu",s->targets,s->target_count,s->w,s->body_h);
+    assert(s->target_count==2&&s->targets[1].action==EXT_OPEN&&s->targets[1].arg==page);
+    s->extensions->current=page;KsPage *p=s->extensions->pages[page];
+    const char *state="value\tmode\tone\nvalue\tlevel\t40\nvalue\tswitch\t1\nvalue\tstatus\tReady\nvalue\tname\tTest\n";assert(ks_state(p,state,strlen(state)));
+    for(int theme=0;theme<3;theme++){
+        s->theme=theme;apply_theme(s);s->app_page=0;body(s);
+        audit_targets(s,"provider form",s->targets,s->target_count,s->w,s->body_h);
+        int pages=body_page_max;
+        for(int i=1;i<=pages;i++){s->app_page=i;body(s);audit_targets(s,"provider form page",s->targets,s->target_count,s->w,s->body_h);}
+        s->extensions->choice=0;s->app_page=0;body(s);audit_targets(s,"provider selector",s->targets,s->target_count,s->w,s->body_h);
+        s->extensions->choice=-1;s->extensions->edit_field=4;assert(ku_edit_init(&s->form_edit,p->fields[4].input,sizeof p->fields[4].input));body(s);
+        audit_targets(s,"provider text",s->targets,s->target_count,s->w,s->body_h);s->extensions->edit_field=-1;
+    }
+    s->view=EXT_SETTINGS_VIEW;s->extensions->current=page;back_to(s,SETTINGS);assert(s->extensions->current==group);
+    ui_wanted_count=0;ks_free(s->extensions);s->extensions=old;s->w=oldw;s->h=oldh;s->body_h=oldbody;
+    s->theme=0;apply_theme(s);s->font_percent=100;ku_font_scale(&s->ui,100);
+    fprintf(stderr,"UX audit: provider icon tags, nested sections, native controls, portrait/landscape bounds and back navigation OK\n");
+}
 static void audit_compact(Shell *s){
     int oldw=s->w,oldh=s->h,oldbody=s->body_h;
     /* A conservative combined work area: two 96px side reservations and
@@ -87,10 +127,6 @@ static void audit_compact(Shell *s){
         for(int i=1;i<=pages&&i<16;i++){s->app_page=i;body(s);audit_targets(s,"compact page",s->targets,s->target_count,s->w,s->body_h);}
     }
     s->view=POWER_SETTINGS;s->idle_counter=0;s->app_page=0;body(s);
-    if(companion_available()){
-        bool found=false;for(int p=0;p<=body_page_max&&!found;p++){s->app_page=p;body(s);for(int i=0;i<s->target_count;i++)if(s->targets[i].action==GENERIC_SYSTEM_SETTINGS&&s->targets[i].arg==8)found=true;}
-        assert(found);audit_targets(s,"battery protection without idle service",s->targets,s->target_count,s->w,s->body_h);
-    }
     s->idle_counter=1;
     s->view=DESKTOP;dropdown=1;body(s);audit_targets(s,"grid choices",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
     const int panel_views[]={TABS_SETTINGS,STATUS_LABEL_SETTINGS,NAV_SETTINGS};
@@ -273,6 +309,6 @@ int main(int argc,char **argv){
     render(s,"Быстрые настройки",HOME,1);
     s->wifi=s->wifi_enabled=s->light=s->light_level=s->light_enabled=-1;unsetenv("KAARNE_REFRESH_COMMAND");render(s,"Быстрые настройки — без аппаратных функций",HOME,1);
     s->theme=1;apply_theme(s);render(s,"Тёмная тема",HOME,0);s->theme=2;apply_theme(s);render(s,"Монохромная тема",HOME,0);
-    audit_compact(s);audit_navigation(s);audit_transients(s);
+    audit_compact(s);audit_provider(s);audit_navigation(s);audit_transients(s);
     XCloseDisplay(s->d);return 0;
 }

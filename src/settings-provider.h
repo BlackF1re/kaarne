@@ -1,0 +1,47 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#ifndef KAARNE_SETTINGS_PROVIDER_H
+#define KAARNE_SETTINGS_PROVIDER_H
+#include <stdbool.h>
+#include <stddef.h>
+enum { KS_PAGES=48, KS_FIELDS=98, KS_OPTIONS=1024, KS_VALUE=256 };
+enum { KS_READ_JOB=12, KS_WRITE_JOB=13 };
+typedef enum { KS_CHOICE, KS_NUMBER, KS_SWITCH, KS_STATUS, KS_ACTION, KS_TEXT, KS_SECRET, KS_FILE } KsType;
+typedef struct { char *id,*label; bool disabled,directory; } KsOption;
+typedef struct {
+    char *id,*label,*suffixes; KsType type;
+    int min,max,step,option_count,actual,draft;
+    KsOption *options;
+    bool dynamic;
+    char status[KS_VALUE], input[KS_VALUE];
+} KsField;
+typedef struct {
+    char *id,*label,*slot,*parent,*icon,*confirm;
+    char icon_tag[66];
+    int group,count;
+    bool loaded,refresh,failed,builtin,section;
+    KsField *fields;
+} KsPage;
+typedef struct {
+    KsPage *pages[KS_PAGES]; int count,current,choice,return_page,job_page;
+    int confirm_field,edit_field,gesture_key;
+    int parent_pages[KS_PAGES];
+    unsigned char gestures[32];
+    char filter[KS_VALUE],directory[KS_VALUE];
+} KsCatalog;
+KsCatalog *ks_load(const char *path,bool russian);
+void ks_free(KsCatalog *);
+int ks_find(const KsCatalog *,const char *);
+KsCatalog *ks_merge(KsCatalog *,KsCatalog *);
+void ks_clear_input(KsPage *);
+void ks_unload(KsPage *);
+bool ks_file_list(KsField *,const char *);
+void ks_file_close(KsField *);
+bool ks_buttons(KsCatalog *,const char *,bool);
+int ks_slot(const KsCatalog *,const char *);
+bool ks_native_parent(const char *);
+bool ks_has_children(const KsCatalog *,const char *);
+bool ks_state(KsPage *,const char *,size_t);
+bool ks_changed(const KsPage *);
+bool ks_valid(const KsField *,int);
+const char *ks_value(const KsField *,char *,size_t);
+#endif

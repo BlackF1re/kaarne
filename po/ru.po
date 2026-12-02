@@ -1199,3 +1199,15 @@ msgstr "Сигнал Wi-Fi"
 
 msgid "System actions"
 msgstr "Системные действия"
+
+msgid "Long press"
+msgstr "Долгое нажатие"
+
+msgid "Search"
+msgstr "Поиск"
+
+msgid "Invalid value"
+msgstr "Недопустимое значение"
+
+msgid "Unable to open directory"
+msgstr "Не удалось открыть каталог"

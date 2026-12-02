@@ -5,6 +5,7 @@
 #include "battery.h"
 #include "idle.h"
 #include "blank.h"
+#include "settings-provider.h"
 #include <libintl.h>
 #include <sys/types.h>
 #include <X11/extensions/sync.h>
@@ -24,7 +25,7 @@ typedef struct {char *id;int state,folder;} Slot;
 typedef struct {char *id;unsigned char *data;int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
-    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS, TABS_SETTINGS, STATUS_LABEL_SETTINGS, NAV_SETTINGS, USB_SETTINGS, ABOUT_SETTINGS, LOCK_VIEW, POWERSAVE } View;
+    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS, TABS_SETTINGS, STATUS_LABEL_SETTINGS, NAV_SETTINGS, USB_SETTINGS, ABOUT_SETTINGS, LOCK_VIEW, POWERSAVE, EXT_SETTINGS_VIEW } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;bool enabled;} Target;
 typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
 typedef struct {
@@ -52,9 +53,10 @@ typedef struct {
     int form_terminal,form_field,form_ready;KuEdit form_edit;
     Window windows[256];Target targets[TARGET_LIMIT];int target_count;
     KuInput input;KuEdit edit;char query[256];char message[256];char config[4096];char icon_theme[128];
+    KsCatalog *extensions;
     Job job;
     pid_t launch_pid;
-    pid_t settings_pid[2];int settings_section[2];bool settings_return;
+    bool settings_return;
 } Shell;
 int catalog_start(Shell *);
 int icons_start(Shell *,const int *,int);
@@ -71,6 +73,7 @@ void icon_cache_clear(Shell *);
 void slots_reconcile(Shell *);
 int launch_app(Shell *,int);
 int run_command(Shell *,const char *,const char *,const char *);
+int extension_command(Shell *,int,int,int);
 int tether_command(Shell *,const char *,const char *);
 int connectivity_command(Shell *,const char *,int);
 int ssid_command(Shell *);
