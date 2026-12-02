@@ -132,6 +132,35 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
     return start(s,4,args);
 }
+int extension_command(Shell *s,int kind,int page,int field){
+    if(!s->extensions||page<0||page>=s->extensions->count)return 0;
+    const char *helper=getenv("KAARNE_PLATFORM");
+    if(!helper||helper[0]!='/')return 0;
+    KsPage *p=s->extensions->pages[page];
+    char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
+    char values[KS_FIELDS][32];int n=3;
+    if(kind==KS_WRITE_JOB){
+        if(field>=0){
+            if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
+            args[n++]=p->fields[field].id;
+        }else for(int i=0;i<p->count;i++){
+            KsField *f=&p->fields[i];if(f->type==KS_STATUS||f->type==KS_ACTION)continue;
+            const char *v=ks_value(f,values[i],sizeof values[i]);if(!v)return 0;
+            args[n++]=f->id;args[n++]=(char *)v;
+        }
+    }else if(kind!=KS_READ_JOB)return 0;
+    args[n]=NULL;
+    if(!start(s,kind,args))return 0;
+    s->extensions->job_page=page;
+    if(kind==KS_WRITE_JOB)s->job.deadline=now_ms()+120000;
+    return 1;
+}
+static void extension_result(Shell *s,int kind,bool ok,const char *data,size_t len){
+    KsCatalog *c=s->extensions;if(!c||c->job_page<0||c->job_page>=c->count)return;
+    KsPage *p=c->pages[c->job_page];c->job_page=-1;
+    if(kind==KS_READ_JOB){p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;}
+    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));}
+}
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
     if(!file||!*file)return 0;
     char *args[]={(char *)file,restore?"light-undim":"light-dim",(char *)value,NULL};
@@ -204,6 +233,7 @@ void icon_cache_clear(Shell *s){
 }
 void job_cancel(Shell *s){
     Job *j=&s->job;
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)extension_result(s,j->kind,false,NULL,0);
     if(j->fd>=0)close(j->fd);
     if(j->pid>0&&!j->reaped)kill(j->pid,SIGKILL);
     for(int i=0;i<j->count;i++)free(j->ids[i]);
@@ -243,7 +273,8 @@ void job_read(Shell *s){
     if(!j->reaped)return;
     int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
     j->pid=0;
-    if(ok&&j->kind==1){
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB){extension_result(s,j->kind,ok,j->data,j->len);}
+    else if(ok&&j->kind==1){
         ku_cancel(&s->input);
         if(j->data){char *compact=realloc(j->data,j->len+1);if(compact)j->data=compact;}
         if(parse_catalog(s,j->data))j->data=NULL;

@@ -1,0 +1,30 @@
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+#define _POSIX_C_SOURCE 200809L
+#include "../src/settings-provider.h"
+#include <assert.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+int main(void){
+    char path[]="/tmp/kaarne-settings-XXXXXX";int fd=mkstemp(path);assert(fd>=0);
+    FILE *f=fdopen(fd,"w");assert(f);
+    fputs("version\t1\npage\tvendor.example\t0\tusb\tDevice\tУстройство\tConfirm?\tПодтвердить?\n"
+          "field\tmode\tchoice\tMode\tРежим\noption\ta\tA\tА\noption\tb\tB\tБ\n"
+          "field\tlimit\tnumber\tLimit\tПорог\t5\t30\t1\nfield\tactive\tswitch\tActive\tАктивно\n"
+          "field\tstate\tstatus\tState\tСостояние\nfield\trestart\taction\tRestart\tПерезапуск\nend\n",f);
+    assert(!fclose(f));
+    KsCatalog *c=ks_load(path,true);assert(c&&c->count==1&&ks_slot(c,"usb")==0);
+    KsPage *p=c->pages[0];assert(!strcmp(p->label,"Устройство"));
+    const char *state="value\tmode\ta\nvalue\tlimit\t15\nvalue\tactive\t1\nvalue\tstate\tReady\ndisabled\tmode\tb\n";
+    assert(ks_state(p,state,strlen(state)));assert(!ks_changed(p));
+    assert(!ks_valid(&p->fields[0],1));assert(!ks_valid(&p->fields[1],31));
+    p->fields[1].draft=20;assert(ks_changed(p));
+    char val[32];assert(!strcmp(ks_value(&p->fields[1],val,sizeof val),"20"));
+    assert(!ks_state(p,"value\tmode\ta\n",13)&&!p->loaded);
+    assert(ks_state(p,state,strlen(state)));assert(!ks_changed(p));
+    ks_free(c);
+    f=fopen(path,"w");assert(f);fputs("version\t2\n",f);assert(!fclose(f));
+    assert(!ks_load(path,false));unlink(path);
+    puts("Native settings schema, localization, state and validation: OK");return 0;
+}

@@ -46,7 +46,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
-    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, EXTERNAL_SETTINGS, SYSTEM_LANGUAGE, STATUS_SIZE
+    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, EXTERNAL_SETTINGS, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
@@ -89,8 +89,8 @@ static struct { KuRangeDrag drag; Target target; Window window; int value,maximu
 static void slider_cancel(Shell *s){if(slider.drag.active){slider.drag.active=false;ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}
 static int slider_value(Window w,int action,int fallback){return slider.drag.active&&slider.window==w&&slider.target.action==action?slider.value:fallback;}
 static int history[16],history_count;
-static int view_pages[POWERSAVE+1],body_page_max;
-static uint32_t view_focus[POWERSAVE+1];
+static int view_pages[EXT_SETTINGS_VIEW+1],body_page_max;
+static uint32_t view_focus[EXT_SETTINGS_VIEW+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
@@ -1001,7 +1001,7 @@ static bool governor_available(void){
     for(size_t i=0;ok&&i<g.gl_pathc;i++)if(access(g.gl_pathv[i],W_OK)!=0)ok=false;
     globfree(&g);return ok;
 }
-static bool battery_policy_available(void){return settings_extension(extension_keys[1])||system_capability("KAARNE_BATTERY_POLICY_CONTROL");}
+static bool battery_policy_available(Shell *s){return ks_slot(s->extensions,"battery")>=0||settings_extension(extension_keys[1])||system_capability("KAARNE_BATTERY_POLICY_CONTROL");}
 static void settings_row(Shell *s,KuRect r,const char *name,const char *tag,KuIcon fallback,int a,int arg){
     if(flags(s))ku_surface(&s->ui,r,8,KU_PAPER,KU_INK,3);
     themed_icon(s,(KuRect){r.x+12,r.y+(r.h-32)/2,32,32},tag,fallback,KU_PAPER,KU_INK);
@@ -1009,12 +1009,13 @@ static void settings_row(Shell *s,KuRect r,const char *name,const char *tag,KuIc
     ku_icon(&s->ui,(KuRect){r.x+r.w-40,r.y+(r.h-24)/2,24,24},KU_RIGHT,KU_MUTED);
     target(s,r,a,arg);
 }
+#include "settings-view.h"
 static void settings(Shell *s){
     int y=heading(s,_("Settings"),1);
     bool companion=companion_available();
-    struct {const char *name,*tag;KuIcon icon;int action,arg,group;bool available;} v[]={
+    struct SettingRow {const char *name,*tag;KuIcon icon;int action,arg,group;bool available;} v[16+KS_PAGES]={
         {_("Network"),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,0,s->wifi>=0||s->wifi_enabled>=0},
-        {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()||has_program("systemctl")||custom_platform||battery_policy_available()||governor_available()},
+        {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()||has_program("systemctl")||custom_platform||battery_policy_available(s)||governor_available()},
         {_("Display"),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,0,s->light_level>=0||capability("KAARNE_REFRESH_COMMAND")||(companion&&has_program("xrdb"))},
         {_("USB"),"@drive-removable-media",KU_FOLDER,settings_extension(extension_keys[0])?EXTERNAL_SETTINGS:GO,settings_extension(extension_keys[0])?0:USB_SETTINGS,0,settings_extension(extension_keys[0])||capability("KAARNE_TETHER_COMMAND")},
         {_("Personalization"),"@preferences-desktop-theme",KU_SETTINGS,GO,APPEARANCE,1,true},
@@ -1030,13 +1031,20 @@ static void settings(Shell *s){
         {_("System actions"),"@preferences-system",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,12,3,companion&&enabled_capability("KAARNE_SETTINGS_ACTIONS")},
         {_("About system"),"@dialog-information",KU_SETTINGS,companion?GENERIC_SYSTEM_SETTINGS:GO,companion?11:ABOUT_SETTINGS,3,true}
     };
+    int count_rows=16;
+    int usb=ks_slot(s->extensions,"usb");
+    if(usb>=0)v[3]=(struct SettingRow){s->extensions->pages[usb]->label,"@drive-removable-media",KU_FOLDER,EXT_OPEN,usb,0,true};
+    if(s->extensions)for(int i=0;i<s->extensions->count;i++){
+        KsPage *p=s->extensions->pages[i];if(strcmp(p->slot,"-"))continue;
+        v[count_rows++]=(struct SettingRow){p->label,"@preferences-system",KU_SETTINGS,EXT_OPEN,i,p->group,true};
+    }
     const char *groups[]={_("Connection and device"),_("Interface"),_("Input"),_("System")};
     int cols=s->w>=920?2:1,w=(s->w-48-(cols-1)*8)/cols;
     int available=max(0,s->body_h-y-76);
     /* Build page locations from visible rows, never leave an orphan header. */
-    struct SettingLocation {int item,page,x,y;bool header;} layout[64];int count=0,page=0,dy=0;
+    struct SettingLocation {int item,page,x,y;bool header;} layout[128];int count=0,page=0,dy=0;
     for(int g=0;g<4;g++){
-        int ids[32],n=0;for(unsigned i=0;i<sizeof v/sizeof v[0];i++)if(v[i].available&&v[i].group==g)ids[n++]=(int)i;
+        int ids[16+KS_PAGES],n=0;for(int i=0;i<count_rows;i++)if(v[i].available&&v[i].group==g)ids[n++]=(int)i;
         for(int i=0;i<n;){
             if(dy+104>available&&dy){page++;dy=0;}
             layout[count++]=(struct SettingLocation){g,page,24,y+dy,true};dy+=32;
@@ -1163,7 +1171,9 @@ static void power_settings(Shell *s){
     struct {const char *label,*tag;int a,arg;bool show;} rows[]={
         {_("CPU governor"),"@utilities-system-monitor",GENERIC_SYSTEM_SETTINGS,5,governor_available()},
         {_("Power saving"),"@battery",GO,POWERSAVE,s->idle_counter||can_sleep()},
-        {_("Battery protection"),"@dialog-warning",settings_extension(extension_keys[1])?EXTERNAL_SETTINGS:GENERIC_SYSTEM_SETTINGS,settings_extension(extension_keys[1])?1:8,battery_policy_available()}};
+        {_("Battery protection"),"@dialog-warning",settings_extension(extension_keys[1])?EXTERNAL_SETTINGS:GENERIC_SYSTEM_SETTINGS,settings_extension(extension_keys[1])?1:8,battery_policy_available(s)}};
+    int battery_page=ks_slot(s->extensions,"battery");
+    if(battery_page>=0){rows[2].label=s->extensions->pages[battery_page]->label;rows[2].a=EXT_OPEN;rows[2].arg=battery_page;rows[2].show=true;}
     int count=0;for(unsigned i=0;i<sizeof rows/sizeof rows[0];i++)if(rows[i].show)count++;
     int per=max(1,(s->body_h-y)/72);if(per<count)per=max(1,(s->body_h-y-72)/72);
     int pages=max(1,(count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
@@ -1677,7 +1687,7 @@ static void body(Shell *s){
     case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
     case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;case POWERSAVE:powersave_settings(s);break;
     case DISPLAY_SETTINGS:display_settings(s);break;case NETWORK_SETTINGS:network_settings(s);break;
-    case USB_SETTINGS:usb_settings(s);break;case ABOUT_SETTINGS:about_settings(s);break;case LOCK_VIEW:lock_settings_view(s);break;
+    case EXT_SETTINGS_VIEW:extension_view(s);break;case USB_SETTINGS:usb_settings(s);break;case ABOUT_SETTINGS:about_settings(s);break;case LOCK_VIEW:lock_settings_view(s);break;
     case IDLE_DIM_SETTINGS:idle_dim_settings(s);break;
     case IDLE_BLANK_SETTINGS:case IDLE_SLEEP_SETTINGS:case IDLE_OFF_SETTINGS:idle_timeout_settings(s,s->view);break;
     case FOLDER:folder_view(s);break;case FOLDER_CHOOSE:choose_folder(s);break;
@@ -1692,7 +1702,7 @@ static void modal_draw(Shell *s){
     ku_target(&s->ui,modal);
     int w=max(1,min(modal_w-48,640)),x=(modal_w-w)/2;
     const char *detail=s->confirm==1?_("Restart the device?"):s->confirm==2?_("Power off the device?"):
-        s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->confirm==5?_("End the desktop session?"):s->message;
+        s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->confirm==5?_("End the desktop session?"):s->confirm==6&&extension_page(s)?extension_page(s)->confirm:s->message;
     char lines[128][256]={{0}};
     int count=tab_wrap(&s->ui,detail,max(1,w-48),lines);
     int lh=max(32,32*s->font_percent/100);
@@ -2231,7 +2241,7 @@ static void history_push(int view){
     }
     history[history_count++]=view;
 }
-static bool navigation_busy(Shell *s){return s->view==SHORTCUT&&s->job.kind==6;}
+static bool navigation_busy(Shell *s){return (s->view==SHORTCUT&&s->job.kind==6)||s->job.kind==KS_WRITE_JOB;}
 static void go(Shell *s,int view){
     if(view!=s->view&&navigation_busy(s))return;
     slider_cancel(s);
@@ -2280,6 +2290,7 @@ static void go(Shell *s,int view){
 }
 static void back_to(Shell *s,int fallback){
     if(navigation_busy(s))return;
+    if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->choice>=0){s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
     int origin=s->view,v=history_count?history[--history_count]:fallback;
     int n=history_count,selected=selected_page;
     navigating_back=true;go(s,v);navigating_back=false;history_count=n;
@@ -2394,8 +2405,27 @@ static void commit_slider(Shell *s,int action,int value){
     }
     s->dirty=1;s->damage=(KuRect){0};
 }
+static void extension_submit(Shell *s,int field){
+    KsPage *p=extension_page(s);
+    if(!p||!p->loaded||extension_busy(s)||p->refresh)return;
+    if(field<0&&!ks_changed(p))return;
+    if(field>=0&&(field>=p->count||p->fields[field].type!=KS_ACTION||ks_changed(p)))return;
+    if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
+    else if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
+    if(!extension_command(s,KS_WRITE_JOB,s->extensions->current,field))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
+}
 static void action(Shell *s,int a,int arg,KuRect r,int x){
     switch(a){
+    case EXT_OPEN:
+        if(s->extensions&&arg>=0&&arg<s->extensions->count&&!navigation_busy(s)){
+            s->extensions->current=arg;s->extensions->choice=-1;s->extensions->pages[arg]->refresh=true;
+            go(s,EXT_SETTINGS_VIEW);s->app_page=0;s->input=(KuInput){0};
+        }break;
+    case EXT_REFRESH:{KsPage *p=extension_page(s);if(p&&!extension_busy(s))p->refresh=true;break;}
+    case EXT_CHOICE:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>=0&&arg<p->count&&p->fields[arg].type==KS_CHOICE){s->extensions->choice=arg;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};}break;}
+    case EXT_OPTION:{KsPage *p=extension_page(s);int i=s->extensions?s->extensions->choice:-1;if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],arg)){p->fields[i].draft=arg;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};}break;}
+    case EXT_NUMBER:case EXT_SWITCH:{KsPage *p=extension_page(s);int i=a==EXT_NUMBER?arg/2:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&i>=0&&i<p->count){KsField *f=&p->fields[i];int v=a==EXT_NUMBER?f->draft+(arg%2?f->step:-f->step):!f->draft;if(ks_valid(f,v))f->draft=v;}break;}
+    case EXT_APPLY:case EXT_INVOKE:{KsPage *p=extension_page(s);int field=a==EXT_APPLY?-1:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)){if(*p->confirm){s->extensions->confirm_field=field;s->confirm=6;}else extension_submit(s,field);}break;}
     case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;if(arg==APPS)open_catalog(s);else go(s,arg);break;
     case BACK:if(dropdown)close_dropdown(s);else back_to(s,HOME);break;
     case PREV:case NEXT:{int delta=a==NEXT?1:-1;if(s->quick){quick_page=clamp(quick_page+delta,0,quick_page_max);s->input.focus=0;quick_draw(s);return;}if(s->view==HOME||s->view==EDIT){s->page=clamp(s->page+delta,0,page_count(s)-1);if(!editing)config_save(s);}else s->app_page=clamp(s->app_page+delta,0,body_page_max);break;}
@@ -2440,6 +2470,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             }
             free(s->folder_names[current_folder-1]);s->folder_names[current_folder-1]=NULL;slots_index(s);config_save(s);back_to(s,HOME);
         }else if(s->confirm==5){logout_requested=true;s->running=0;}
+        else if(s->confirm==6&&s->extensions)extension_submit(s,s->extensions->confirm_field);
         s->confirm=0;break;
     case TOGGLE:
         if(arg==CFG_AUTO){s->auto_add=!s->auto_add;slots_reconcile(s);}
@@ -3042,12 +3073,13 @@ int main(int argc,char **argv){
     if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
        (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne UI 0.2.0");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1\nnative-settings-provider-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
     setenv("KAARNE_PLATFORM","/usr/libexec/kaarne/platform",0);
     Shell *s=calloc(1,sizeof *s);if(!s)return 1;
+    if(custom_platform){const char *lang=getenv("LANGUAGE");if(!lang||!*lang)lang=setlocale(LC_MESSAGES,NULL);s->extensions=ks_load(getenv("KAARNE_SETTINGS_MANIFEST"),lang&&!strncmp(lang,"ru",2));}
     s->tether_state=-1;s->job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
     config_load(s);s->page=s->start_page;ku_edit_init(&s->edit,s->query,sizeof s->query);
     sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGTERM);sigaddset(&signals,SIGINT);sigaddset(&signals,SIGCHLD);
@@ -3127,6 +3159,9 @@ int main(int argc,char **argv){
                     if(idle_light_command(s,helper,false,pct))s->idle_dim_active=true;
                 }
             }
+        }
+        if(s->view==EXT_SETTINGS_VIEW&&s->visible&&s->job.fd<0&&!session_suspending){
+            KsPage *p=extension_page(s);if(p&&p->refresh){p->refresh=false;p->failed=false;if(!extension_command(s,KS_READ_JOB,s->extensions->current,-1)){p->loaded=false;p->failed=true;}s->dirty=1;s->damage=(KuRect){0};}
         }
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         if(!panel_mode&&!fullscreen_active&&!session_suspending&&s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&
@@ -3214,7 +3249,7 @@ int main(int argc,char **argv){
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);
     if(signal_fd>=0)close(signal_fd);
-    catalog_free(s);for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);free(s->slots);
+    ks_free(s->extensions);catalog_free(s);for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);free(s->slots);
     icon_cache_clear(s);
     for(int i=0;i<s->page_capacity;i++)free(s->page_names[i]);
     free(s->page_names);

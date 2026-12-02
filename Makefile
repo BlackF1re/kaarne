@@ -13,7 +13,7 @@ LIBEXECDIR ?= $(PREFIX)/libexec/kaarne
 LOCALEDIR ?= $(PREFIX)/share/locale
 BUILD := build
 UI := $(addprefix $(BUILD)/,canvas.o controls.o input.o)
-SHELL_OBJS := $(addprefix $(BUILD)/,shell.o catalog.o config.o battery.o visual.o)
+SHELL_OBJS := $(addprefix $(BUILD)/,shell.o catalog.o config.o battery.o visual.o settings-provider.o)
 LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
@@ -26,8 +26,8 @@ $(BUILD):
 $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
-$(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h
-$(BUILD)/shell.o: src/visual.h src/buttons.h
+$(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h src/settings-provider.h
+$(BUILD)/shell.o: src/visual.h src/buttons.h src/settings-view.h
 $(BUILD)/visual.o: src/visual.h
 $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\"
 
@@ -38,7 +38,7 @@ $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
 # Isolated shell fixture, never used by all/install/package.
-$(BUILD)/test-idle-shell.o: src/shell.c src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h include/kaarne/ui.h | $(BUILD)
+$(BUILD)/test-idle-shell.o: src/shell.c src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h src/settings-view.h src/settings-provider.h include/kaarne/ui.h | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\" -DKAARNE_TEST_FAST_IDLE -c $< -o $@
 
 $(BUILD)/test-idle-shell: $(BUILD)/test-idle-shell.o $(filter-out $(BUILD)/shell.o,$(SHELL_OBJS)) $(BUILD)/libkaarne-ui.a
@@ -81,7 +81,10 @@ $(BUILD)/test-idle: tests/idle.c src/idle.h src/blank.h | $(BUILD)
 $(BUILD)/test-buttons: tests/buttons.c src/buttons.h | $(BUILD)
 	$(CC) $(CFLAGS) $(LDFLAGS) tests/buttons.c -o $@
 
-test-binaries: $(BUILD)/test-buttons $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
+$(BUILD)/test-settings-provider: tests/settings-provider.c src/settings-provider.c src/settings-provider.h | $(BUILD)
+	$(CC) $(CFLAGS) $(LDFLAGS) tests/settings-provider.c src/settings-provider.c -o $@
+
+test-binaries: $(BUILD)/test-settings-provider $(BUILD)/test-buttons $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
 
 check: all test-binaries
 	$(MAKE) check-built
@@ -91,6 +94,7 @@ check-built:
 	sh tests/platform.sh
 	$(BUILD)/test-battery
 	$(BUILD)/test-buttons
+	$(BUILD)/test-settings-provider
 	$(BUILD)/test-visual
 	$(BUILD)/test-input
 	$(BUILD)/auth_kaarne --self-test

@@ -12,6 +12,7 @@ discover_platform() {
             buttons) key=KAARNE_BUTTON_CATALOG ;;
             operations) key=KAARNE_PLATFORM_OPERATIONS ;;
             settings-actions) key=KAARNE_SETTINGS_ACTIONS ;;
+            settings-manifest) key=KAARNE_SETTINGS_MANIFEST ;;
             physical-buttons) key=KAARNE_PHYSICAL_BUTTONS ;;
             power-key) key=KAARNE_POWER_KEY_CONTROL ;;
             sleep-modes) key=KAARNE_SLEEP_MODE_CONTROL ;;
