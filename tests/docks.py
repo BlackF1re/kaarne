@@ -1,4 +1,4 @@
-"""Actual dock geometry and installed companion launch under a real WM.
+"""Actual dock geometry and native provider navigation under a real WM.
 Run with xvfb-run and the path to openbox or the patched Matchbox binary.
 """
 import os
@@ -40,20 +40,6 @@ def geom(win):
                  for key in ("Absolute upper-left X","Absolute upper-left Y","Width","Height"))
 def active_name():
     return run("xdotool","getwindowname",run("xdotool","getactivewindow"))
-def class_window(name):
-    # Use the actual WM-managed windows and their ASCII class; Tk's WM_NAME
-    # STRING may be mojibake even when _NET_WM_NAME is correct UTF-8.
-    listing=run("xprop","-root","_NET_CLIENT_LIST")
-    for wid in re.findall(r"0x[0-9a-fA-F]+",listing):
-        try:
-            prop=run("xprop","-id",wid,"WM_CLASS")
-            if name.casefold() in [x.casefold() for x in re.findall(r'"([^"]*)"',prop)]:
-                if "Map State: IsViewable" in run("xwininfo","-id",wid):return wid
-        except subprocess.CalledProcessError:pass
-    return None
-def active_class(name):
-    wid=class_window(name)
-    return wid and int(wid,16)==int(run("xdotool","getactivewindow"))
 def click(x,y):
     run("xdotool","mousemove",str(x),str(y),"click","1")
 def stop(child):
@@ -73,17 +59,25 @@ try:
                 XDG_DATA_DIRS="/usr/share",KAARNE_PHYSICAL_BUTTONS="1",KAARNE_POWER_KEY_CONTROL="1",
                 KAARNE_SYSFS_ROOT=str(p/"sys"),KAARNE_EXTERNAL_IDLE="1")
             if interaction:
-                # Separate installation/startup failures from menu navigation failures.
-                for name,args in (("KaarneSystemSettings",[]),("KaarneKeyBindings",["--bindings"])):
-                    direct=subprocess.Popen(["kaarne-system-settings",*args],env=child_env)
-                    try:
-                        wait(lambda:class_window(name),"Direct installed launch: "+name)
-                        wait(lambda:active_class(name),"Direct installed focus: "+name)
-                        run("xdotool","key","Escape")
-                        wait(lambda:direct.poll() is not None,"Direct companion closes: "+name)
-                        assert direct.returncode==0
-                        print("Direct installed companion:",name,"OK",flush=True)
-                    finally:stop(direct)
+                manifest=p/"settings.tsv"
+                manifest.write_text("version\t2\npage\ttest.panel\t2\t-\troot\tpreferences-system\tFixture settings\tFixture settings\t\t\nfield\tenabled\tswitch\tEnabled\tEnabled\nend\n")
+                state=p/"state";state.write_text("0\n")
+                log=p/"provider.log"
+                provider=p/"provider"
+                provider.write_text("""#!/bin/sh
+set -eu
+printf '%s\\\n' "$*" >> "$TEST_PROVIDER_LOG"
+case "$*" in
+  'settings-read test.panel') printf 'value\\\tenabled\\\t%s\\\n' "$(cat "$TEST_PROVIDER_STATE")" ;;
+  'settings-write test.panel enabled 1') printf '1\\\n' > "$TEST_PROVIDER_STATE" ;;
+  *) exit 2 ;;
+esac
+""")
+                provider.chmod(0o755)
+                child_env.update(KAARNE_PLATFORM=str(provider),KAARNE_SETTINGS_MANIFEST=str(manifest),
+                                 TEST_PROVIDER_LOG=str(log),TEST_PROVIDER_STATE=str(state))
+                values=run("/usr/libexec/kaarne/settings-backend","settings-read","kaarne.buttons",e=child_env)
+                assert "value\tk0_0\tLeft" in values and "value\thold\t" in values
             child=subprocess.Popen(["kaarne"],env=child_env)
             try:
                 win=wait(lambda:find("Kaarne"),"Desktop")
@@ -96,7 +90,7 @@ try:
                 if interaction:
                     wait(lambda:active_name()=="Kaarne","Active desktop")
                     x,y,w,h=geom(win)
-                    groups=[["power","display"],["appearance","lock","home","panels"],["input","bindings"]]
+                    groups=[["power","display"],["appearance","lock","home","panels"],["input","fixture","bindings"]]
                     def settings_row(name,enter=False):
                         if enter:run("xdotool","key","Menu")
                         run("xdotool","key","Page_Up","Page_Up");time.sleep(.3)
@@ -116,21 +110,24 @@ try:
                     x,y,w,h=geom(win);click(x+56,y+120)
                     wait(lambda:"status_visible=1\n" in (cfg/"desktop.conf").read_text(),"Status restored")
                     wait(lambda:actual()==expected,"Geometry restored after status toggle")
-                    # A real installed package, not runpy with mocked Tk.
+                    # Open the installed native renderer through its real menu.
                     run("xdotool","key","Escape");time.sleep(.3)
-                    settings_row("input",enter=True)
-                    time.sleep(.2);x,y,w,h=geom(win);click(x+w//2,y+192)
-                    wait(lambda:class_window("KaarneSystemSettings"),"Installed System settings mapped from menu")
-                    wait(lambda:active_class("KaarneSystemSettings"),"System settings active")
+                    settings_row("fixture",enter=True)
+                    wait(lambda:log.exists() and "settings-read test.panel" in log.read_text(),"Native page read")
+                    time.sleep(.35)
+                    assert run("xdotool","getactivewindow")==win
+                    x,y,w,h=geom(win)
+                    click(x+w//2,y+136)
+                    time.sleep(.2)
+                    click(x+3*w//4,y+h-112)
+                    wait(lambda:state.read_text().strip()=="1","Native page write")
+                    wait(lambda:log.read_text().count("settings-read test.panel")>=2,"Native page readback")
+                    time.sleep(.3)
                     run("xdotool","key","Escape")
-                    wait(lambda:not class_window("KaarneSystemSettings"),"System settings closes")
-                    wait(lambda:active_name()=="Kaarne","Back to settings menu")
-                    settings_row("bindings",enter=True)
-                    wait(lambda:class_window("KaarneKeyBindings"),"Installed key bindings mapped from menu")
-                    wait(lambda:active_class("KaarneKeyBindings"),"Key bindings active")
-                    run("xdotool","key","Escape")
-                    wait(lambda:not class_window("KaarneKeyBindings"),"Key bindings closes")
-                    wait(lambda:active_name()=="Kaarne","Back to settings after key bindings")
+                    wait(lambda:run("xdotool","getactivewindow")==win,"Back stays in Kaarne")
+                    settings_row("fixture",enter=True)
+                    wait(lambda:log.read_text().count("settings-read test.panel")>=3,"Reopen native page")
+                    assert actual()==expected
                 print("Dock layout verified",nav,tabs,expected,flush=True)
             finally:stop(child)
         time.sleep(.3)
