@@ -89,3 +89,5 @@ Deep links from the shell open an on-demand companion at exactly one section, wi
 Quick settings distinguish selected states by inverted foreground and background even in monochrome mode, paginate independently of the underlying workspace if the available edge is short, and keep controls reachable in fullscreen. The normal layout retains the same touch geometry. All four attachment edges are covered by target-boundary and target-count checks in the exported-layout fixture.
 
 SSID display uses the asynchronous standard NetworkManager/iwd query with the kernel fallback. Unknown or invalid names remain a generic Wi-Fi label; absence of a service does not show a modal failure.
+
+The power-off picker uses the shared companion theme, a two-column action area on tall displays and a side action area on wide displays. Preview scaling preserves the actual display aspect ratio; saving and crop calculations retain the existing bounded decoder and atomic replacement. Feedback is inline; clearing an existing saved image requires confirmation. The editable-layout exporter follows the nested widget hierarchy and tests actual slider drag.

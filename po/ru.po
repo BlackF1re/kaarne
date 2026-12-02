@@ -1031,3 +1031,48 @@ msgstr "Подключиться"
 
 msgid "Disconnect"
 msgstr "Отключиться"
+
+msgid "Choose, rotate, zoom and drag to crop"
+msgstr "Выбери изображение, поверни, увеличь и перетащи для кадрирования"
+
+msgid "Zoom"
+msgstr "Масштаб"
+
+msgid "Choose image"
+msgstr "Выбрать изображение"
+
+msgid "Rotate 90°"
+msgstr "Повернуть на 90°"
+
+msgid "Save image"
+msgstr "Сохранить"
+
+msgid "Use white screen"
+msgstr "Белый экран"
+
+msgid "Images"
+msgstr "Изображения"
+
+msgid "All files"
+msgstr "Все файлы"
+
+msgid "Image exceeds the 12 megapixel memory limit"
+msgstr "Изображение превышает ограничение в 12 мегапикселей"
+
+msgid "Image error"
+msgstr "Ошибка изображения"
+
+msgid "Choose an image first."
+msgstr "Сначала выбери изображение."
+
+msgid "Power-off screen updated"
+msgstr "Изображение выключения обновлено"
+
+msgid "Save failed"
+msgstr "Не удалось сохранить"
+
+msgid "Replace the saved power-off image with a white screen?"
+msgstr "Заменить сохранённое изображение выключения белым экраном?"
+
+msgid "White power-off screen selected"
+msgstr "Выбран белый экран выключения"

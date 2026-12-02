@@ -102,6 +102,7 @@ jobs:
           localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
           dbus-run-session -- xvfb-run -a -s "-screen 0 760x1024x16" python3 tests/keyboard.py /usr/bin/kaarne-keyboard
           xvfb-run -a -s "-screen 0 758x1024x16" python3 tests/system_settings_ui.py
+          xvfb-run -a -s "-screen 0 758x1024x16" python3 tests/system_settings_sections.py
           python3 tests/session.py
           python3 tests/ui.py
           python3 tests/tabs.py

@@ -1,10 +1,11 @@
 import sys,runpy,tkinter as tk,tkinter.font as tf,subprocess
+from tkinter import ttk
 from pathlib import Path
 from PIL import Image
 out=Path(sys.argv[1]); prefix=sys.argv[2]
 ns=runpy.run_path("data/poweroff-picker"); Picker=ns["Picker"]
 r=tk.Tk(); w,h=r.winfo_screenwidth(),r.winfo_screenheight()
-s=min(1,405/h,400/w); pw,ph=max(1,int(w*s)),max(1,int(h*s))
+pw,ph=ns["preview_size"](w,h)
 Picker.__init__.__globals__.update(W=w,H=h,PW=pw,PH=ph)
 p=Picker(r);r.update()
 def snap(n,name):
@@ -15,12 +16,18 @@ def snap(n,name):
     def rect(x,y,w,h,fill=255,border=0,stroke=0):
         print("RECT",x,y,w,h,0,fill,border,stroke,sep="\t",file=f)
     def txt(x,y,w,h,t,widget):
-        font=tf.Font(font=widget.cget("font"));a=font.actual();size=abs(a["size"])
+        font_name=ttk.Style(r).lookup(widget.winfo_class(),"font") if isinstance(widget,ttk.Widget) else widget.cget("font")
+        font=tf.Font(font=font_name or "TkDefaultFont");a=font.actual();size=abs(a["size"])
         if a["size"]>0:size=round(size*float(r.tk.call("tk","scaling")))
         print("TEXT",x,y,w,h,size,0,1,int(a["weight"]=="bold"),a["family"].encode().hex(),t.encode().hex(),sep="\t",file=f)
     rect(0,0,W,H)
-    for c in r.winfo_children():
-        x,y,cw,ch=c.winfo_x(),c.winfo_y(),c.winfo_width(),c.winfo_height()
+    def descendants(parent):
+        for child in parent.winfo_children():
+            if child.winfo_viewable():
+                yield child
+                yield from descendants(child)
+    for c in descendants(r):
+        x,y,cw,ch=c.winfo_rootx()-r.winfo_rootx(),c.winfo_rooty()-r.winfo_rooty(),c.winfo_width(),c.winfo_height()
         if isinstance(c,tk.Canvas):
             rect(x,y,cw,ch,255,0,1)
             if p.source is not None:
@@ -30,8 +37,8 @@ def snap(n,name):
             txt(x,y,cw,ch//3,c.cget("label"),c)
             xx,yy=c.coords(p.zoom.get());rect(x+18,y+yy-5,cw-36,10,210,100,1);rect(x+xx-9,y+yy-12,18,24,245,80,1)
             txt(x,y+ch//3,cw,ch//3,str(p.zoom.get()),c)
-        else:
-            if isinstance(c,tk.Button):rect(x,y,cw,ch,255,90,2)
+        elif isinstance(c,(tk.Button,ttk.Button,tk.Label,ttk.Label)):
+            if isinstance(c,(tk.Button,ttk.Button)):rect(x,y,cw,ch,255,90,2)
             txt(x,y,cw,ch,c.cget("text"),c)
     print("END",file=f)
 with (out/f"{prefix}.tsv").open("w") as f:
