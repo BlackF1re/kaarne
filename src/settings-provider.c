@@ -71,7 +71,7 @@ void ks_free(KsCatalog *c){
             options_clear(f);wipe(f->input,sizeof f->input);
             free(f->id);free(f->label);
         }
-        free(p->id);free(p->label);free(p->slot);free(p->confirm);free(p);
+        free(p->fields);free(p->id);free(p->label);free(p->slot);free(p->parent);free(p->icon);free(p->confirm);free(p);
     }
     free(c);
 }
@@ -85,6 +85,9 @@ KsCatalog *ks_merge(KsCatalog *external,KsCatalog *builtin){
     if(!builtin)return external;
     for(int i=0;i<builtin->count;i++)builtin->pages[i]->builtin=true;
     if(!external)return builtin;
+    /* Reject collisions, not just the colliding page: a partial tree can orphan children. */
+    if(external->count+builtin->count>KS_PAGES){ks_free(external);return builtin;}
+    for(int i=0;i<external->count;i++)if(ks_find(builtin,external->pages[i]->id)>=0||(!strcmp(external->pages[i]->slot,"-")?false:ks_slot(builtin,external->pages[i]->slot)>=0)){ks_free(external);return builtin;}
     for(int i=0;i<builtin->count;){
         KsPage *p=builtin->pages[i];
         if(external->count==KS_PAGES||ks_find(external,p->id)>=0){i++;continue;}
@@ -98,12 +101,34 @@ int ks_slot(const KsCatalog *c,const char *slot){
     if(c)for(int i=0;i<c->count;i++)if(!strcmp(c->pages[i]->slot,slot))return i;
     return -1;
 }
+bool ks_native_parent(const char *name){
+    static const char *const parents[]={"root","display","power","network","personalization","input",NULL};
+    for(int i=0;parents[i];i++)if(!strcmp(parents[i],name))return true;
+    return false;
+}
+bool ks_has_children(const KsCatalog *c,const char *parent){
+    if(c)for(int i=0;i<c->count;i++)if(!strcmp(c->pages[i]->parent,parent))return true;
+    return false;
+}
+static bool valid_graph(const KsCatalog *c){
+    for(int i=0;i<c->count;i++){
+        const KsPage *p=c->pages[i];const char *parent=p->parent;
+        for(int depth=0;!ks_native_parent(parent);depth++){
+            if(depth>=c->count)return false;
+            int j=ks_find(c,parent);
+            if(j<0||!c->pages[j]->section)return false;
+            parent=c->pages[j]->parent;
+        }
+    }return true;
+}
 bool ks_buttons(KsCatalog *c,const char *path,bool russian){
     int index=ks_find(c,"kaarne.buttons");if(index<0)return false;
     KsPage *p=c->pages[index];if(!p->builtin||p->count!=2)return false;
     KaButtonCatalog buttons;if(!ka_button_catalog(&buttons,path,russian))return false;
     KsField timings[2]={p->fields[0],p->fields[1]};
-    memset(p->fields,0,sizeof p->fields);p->count=0;
+    int count=2;for(int k=0;k<KA_MAX_KEYS;k++)if(buttons.active&(UINT32_C(1)<<k))count+=3;
+    KsField *fields=calloc((size_t)count,sizeof *fields);if(!fields)return false;
+    free(p->fields);p->fields=fields;p->count=0;
     const char *en[]={"Short","Hold","Double"},*ru[]={"Одинарное","Долгое","Двойное"};
     for(int k=0;k<KA_MAX_KEYS;k++)if(buttons.active&(UINT32_C(1)<<k))for(int j=0;j<3;j++){
         char id[16],label[KS_VALUE];snprintf(id,sizeof id,"k%d_%d",k,j);
@@ -114,7 +139,9 @@ bool ks_buttons(KsCatalog *c,const char *path,bool russian){
     p->fields[p->count++]=timings[0];p->fields[p->count++]=timings[1];return true;
 }
 static bool valid_page(const KsPage *p){
-    if(!p||!p->count)return false;
+    if(!p)return false;
+    if(p->section)return p->count==0;
+    if(!p->count)return false;
     int secrets=0;
     for(int i=0;i<p->count;i++){const KsField *f=&p->fields[i];if(f->type==KS_CHOICE&&!f->dynamic&&!f->option_count)return false;if(f->type==KS_SECRET)secrets++;}
     if(secrets>1)return false;
@@ -126,31 +153,34 @@ KsCatalog *ks_load(const char *path,bool russian){
     KsCatalog *c=calloc(1,sizeof *c);
     if(!c){fclose(file);return NULL;}
     c->current=c->choice=c->job_page=c->confirm_field=c->edit_field=c->gesture_key=-1;
-    char line[1024],*v[10];size_t total=0;bool version=false;KsPage *p=NULL;KsField *f=NULL;
+    char line[2048],*v[12];size_t total=0;bool version=false;KsPage *p=NULL;KsField *f=NULL;
     while(fgets(line,sizeof line,file)){
         size_t len=strlen(line);total+=len;
         if(total>65536||!len||line[len-1]!='\n')goto bad;
         line[--len]=0;
         if(!len||line[0]=='#')continue;
-        int n=split(line,v,10);
-        if(!version){if(n!=2||strcmp(v[0],"version")||strcmp(v[1],"1"))goto bad;version=true;continue;}
-        if(n==8&&!strcmp(v[0],"page")){
+        int n=split(line,v,12);
+        if(!version){if(n!=2||strcmp(v[0],"version")||strcmp(v[1],"2"))goto bad;version=true;continue;}
+        if(n==10&&(!strcmp(v[0],"page")||!strcmp(v[0],"section"))){
             int group;
             if(p||c->count==KS_PAGES||!ident(v[1])||!integer(v[2],0,3,&group)||
-               !ident(v[3])||
-               !plain(v[4],KS_VALUE)||!*v[4]||!plain(v[5],KS_VALUE)||!*v[5]||
-               !plain(v[6],256)||!plain(v[7],256))goto bad;
+               !ident(v[3])||!ident(v[4])||!ident(v[5])||
+               !plain(v[6],KS_VALUE)||!*v[6]||!plain(v[7],KS_VALUE)||!*v[7]||
+               !plain(v[8],KS_VALUE)||!plain(v[9],KS_VALUE)||ks_native_parent(v[1]))goto bad;
             for(int i=0;i<c->count;i++)if(!strcmp(c->pages[i]->id,v[1]))goto bad;
             if(strcmp(v[3],"-")&&ks_slot(c,v[3])>=0)goto bad;
             p=calloc(1,sizeof *p);if(!p)goto bad;
             c->pages[c->count++]=p;p->group=group;
-            p->id=strdup(v[1]);p->slot=strdup(v[3]);p->label=strdup(v[russian?5:4]);p->confirm=strdup(v[russian?7:6]);
-            if(!p->id||!p->slot||!p->label||!p->confirm)goto bad;
+            p->section=!strcmp(v[0],"section");
+            p->id=strdup(v[1]);p->slot=strdup(v[3]);p->parent=strdup(v[4]);p->icon=strdup(v[5]);p->label=strdup(v[russian?7:6]);p->confirm=strdup(v[russian?9:8]);
+            if(!p->id||!p->slot||!p->parent||!p->icon||!p->label||!p->confirm||(p->section&&(*p->confirm||strcmp(p->slot,"-"))))goto bad;
             f=NULL;
         }else if(n>=5&&!strcmp(v[0],"field")){
             if(!p||p->count==KS_FIELDS||!ident(v[1])||field_index(p,v[1])>=0||
                !plain(v[3],KS_VALUE)||!*v[3]||!plain(v[4],KS_VALUE)||!*v[4])goto bad;
-            f=&p->fields[p->count++];
+            if(p->section)goto bad;
+            KsField *next=realloc(p->fields,(size_t)(p->count+1)*sizeof *next);if(!next)goto bad;
+            p->fields=next;f=&p->fields[p->count++];*f=(KsField){0};
             f->id=strdup(v[1]);f->label=strdup(v[russian?4:3]);
             if(!f->id||!f->label)goto bad;
             if(!strcmp(v[2],"number")){
@@ -177,7 +207,7 @@ KsCatalog *ks_load(const char *path,bool russian){
             p=NULL;f=NULL;
         }else goto bad;
     }
-    if(ferror(file)||!version||p||!c->count)goto bad;
+    if(ferror(file)||!version||p||!c->count||!valid_graph(c))goto bad;
     fclose(file);return c;
 bad:
     fclose(file);ks_free(c);return NULL;
@@ -210,7 +240,7 @@ const char *ks_value(const KsField *f,char *buf,size_t n){
 bool ks_state(KsPage *p,const char *data,size_t len){
     if(!p)return false;
     p->loaded=false;ks_clear_input(p);
-    if(len>262144||(len&&!data)||(len&&memchr(data,0,len)))return false;
+    if(len>524288||(len&&!data)||(len&&memchr(data,0,len)))return false;
     bool seen[KS_FIELDS]={0};int values[KS_FIELDS]={0};
     char status[KS_FIELDS][KS_VALUE]={{0}};
     for(int i=0;i<p->count;i++){

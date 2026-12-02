@@ -15,14 +15,15 @@ typedef struct {
     char status[KS_VALUE], input[KS_VALUE];
 } KsField;
 typedef struct {
-    char *id,*label,*slot,*confirm;
+    char *id,*label,*slot,*parent,*icon,*confirm;
     int group,count;
-    bool loaded,refresh,failed,builtin;
-    KsField fields[KS_FIELDS];
+    bool loaded,refresh,failed,builtin,section;
+    KsField *fields;
 } KsPage;
 typedef struct {
     KsPage *pages[KS_PAGES]; int count,current,choice,return_page,job_page;
     int confirm_field,edit_field,gesture_key;
+    int parent_pages[KS_PAGES];
     unsigned char gestures[32];
     char filter[KS_VALUE];
 } KsCatalog;
@@ -34,6 +35,8 @@ void ks_clear_input(KsPage *);
 void ks_unload(KsPage *);
 bool ks_buttons(KsCatalog *,const char *,bool);
 int ks_slot(const KsCatalog *,const char *);
+bool ks_native_parent(const char *);
+bool ks_has_children(const KsCatalog *,const char *);
 bool ks_state(KsPage *,const char *,size_t);
 bool ks_changed(const KsPage *);
 bool ks_valid(const KsField *,int);

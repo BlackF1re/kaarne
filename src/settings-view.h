@@ -14,6 +14,7 @@ static void extension_button(Shell *s,KuRect r,const char *label,KuButton style,
 static void extension_view(Shell *s){
     KsPage *p=extension_page(s);if(!p)return;
     KsCatalog *c=s->extensions;
+    if(p->section){provider_section(s,p);return;}
     int w=s->w-48;
     bool busy=extension_busy(s)||p->refresh,ready=p->loaded&&!busy;
     if(c->gesture_key>=0){
@@ -32,6 +33,7 @@ static void extension_view(Shell *s){
         }
         int count=0,indices[KS_OPTIONS];
         for(int i=0;i<f->option_count;i++)if(!*c->filter||contains_fold(f->options[i].label,c->filter)||contains_fold(f->options[i].id,c->filter))indices[count++]=i;
+        if(s->body_h-y<72)return;
         int per=max(1,(s->body_h-y-72)/72);
         int pages=max(1,(count+per-1)/per);
         s->app_page=clamp(s->app_page,0,pages-1);
@@ -42,7 +44,7 @@ static void extension_view(Shell *s){
             ku_option(&s->ui,r,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(f->draft==i?KU_SELECTED:0));
             target_enabled(s,r,EXT_OPTION,i,enabled);y+=72;
         }
-        if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
+        if(pages>1&&s->body_h-y>=64)pagination(s,s->body_h-68,s->app_page,pages);
         return;
     }
     if(c->edit_field>=0&&c->edit_field<p->count){
@@ -52,7 +54,7 @@ static void extension_view(Shell *s){
         if(f->type==KS_SECRET){size_t n=strlen(f->input);memset(masked,'*',n);masked[n]=0;shown=masked;}
         ku_edit_field(&s->ui,r,shown,s->form_edit.cursor,KU_FOCUSED);
         target(s,r,EXT_TEXT,c->edit_field);
-        button(s,(KuRect){24,y+72,w,64},_("Apply"),KU_PRIMARY,EXT_TEXT_DONE,0);
+        if(y+136<=s->body_h)button(s,(KuRect){24,y+72,w,64},_("Apply"),KU_PRIMARY,EXT_TEXT_DONE,0);
         return;
     }
     int y=heading(s,p->label,1);
