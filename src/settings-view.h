@@ -35,18 +35,19 @@ static void extension_view(Shell *s){
         int count=0,indices[KS_OPTIONS];
         for(int i=0;i<f->option_count;i++)if(!*c->filter||contains_fold(f->options[i].label,c->filter)||contains_fold(f->options[i].id,c->filter))indices[count++]=i;
         if(s->body_h-y<72)return;
-        int per=max(1,(s->body_h-y-72)/72);
+        int per=max(1,(s->body_h-y)/72);
+        if(count>per&&s->body_h-y>=136)per=max(1,(s->body_h-y-72)/72);
         int pages=max(1,(count+per-1)/per);
         s->app_page=clamp(s->app_page,0,pages-1);
         for(int j=s->app_page*per;j<count&&j<(s->app_page+1)*per;j++){
             int i=indices[j];
             KuRect r={24,y,w,64};
             bool enabled=ready&&(f->type==KS_FILE||ks_valid(f,i))&&!f->options[i].disabled;
-            if(f->type==KS_FILE){themed_icon(s,(KuRect){r.x+12,r.y+16,32,32},f->options[i].directory?"@folder":"@document-open",f->options[i].directory?KU_FOLDER:KU_SETTINGS,KU_PAPER,KU_INK);text(s,(KuRect){r.x+60,r.y,r.w-72,r.h},KU_BODY,KU_INK,f->options[i].label);}
+            if(f->type==KS_FILE){if(flags(s))ku_surface(&s->ui,r,8,KU_PAPER,KU_INK,3);themed_icon(s,(KuRect){r.x+12,r.y+16,32,32},f->options[i].directory?"@folder":"@document-open",f->options[i].directory?KU_FOLDER:KU_SETTINGS,KU_PAPER,KU_INK);text(s,(KuRect){r.x+60,r.y,r.w-72,r.h},KU_BODY,KU_INK,f->options[i].label);}
             else ku_option(&s->ui,r,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(f->draft==i?KU_SELECTED:0));
             target_enabled(s,r,EXT_OPTION,i,enabled);y+=72;
         }
-        if(pages>1&&s->body_h>=160)pagination(s,s->body_h-68,s->app_page,pages);
+        if(pages>1&&s->body_h-y>=64)pagination(s,s->body_h-68,s->app_page,pages);
         return;
     }
     if(c->edit_field>=0&&c->edit_field<p->count){

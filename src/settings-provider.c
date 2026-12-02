@@ -219,6 +219,7 @@ KsCatalog *ks_load(const char *path,bool russian){
             p->section=!strcmp(v[0],"section");
             p->id=strdup(v[1]);p->slot=strdup(v[3]);p->parent=strdup(v[4]);p->icon=strdup(v[5]);p->label=strdup(v[russian?7:6]);p->confirm=strdup(v[russian?9:8]);
             if(!p->id||!p->slot||!p->parent||!p->icon||!p->label||!p->confirm||(p->section&&(*p->confirm||strcmp(p->slot,"-"))))goto bad;
+            snprintf(p->icon_tag,sizeof p->icon_tag,"@%s",p->icon);
             f=NULL;
         }else if(n>=5&&!strcmp(v[0],"field")){
             if(!p||p->count==KS_FIELDS||!ident(v[1])||field_index(p,v[1])>=0||

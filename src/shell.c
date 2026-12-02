@@ -172,9 +172,7 @@ static Window active_window(Shell *s){
     unsigned long n;Window *v=(Window *)property(s,s->root,s->active,XA_WINDOW,1,&n);
     Window w=v&&n?v[0]:None;if(v)XFree(v);return w;
 }
-/* A companion can be the last normal application. Some WMs do not
- * focus a desktop-type window on close and leave a stale active XID.
- * Restore via the WM only if no other managed client owns focus. */
+/* Preference changes invalidate the existing symbolic icon cache. */
 static void reload_icon_theme(Shell *s){
     if(!*s->config)return;
     char path[4096],name[128]={0};const char *end=strrchr(s->config,'/');
@@ -999,8 +997,8 @@ static bool page_available(Shell *s,const KsPage *p){
     return true;
 }
 static void provider_row(Shell *s,KuRect r,int index){
-    KsPage *p=s->extensions->pages[index];char tag[80];snprintf(tag,sizeof tag,"@%s",p->icon);
-    settings_row(s,r,p->label,tag,KU_SETTINGS,EXT_OPEN,index);
+    KsPage *p=s->extensions->pages[index];
+    settings_row(s,r,p->label,p->icon_tag,KU_SETTINGS,EXT_OPEN,index);
 }
 static int provider_children(Shell *s,const char *parent,int *ids){
     int n=0;if(s->extensions)for(int i=0;i<s->extensions->count;i++){
@@ -1044,11 +1042,11 @@ static void settings(Shell *s){
         {_("Panels"),"@kaarne-application-tabs",KU_WINDOWS,GO,PANELS,1,true},
         {_("Input and language"),"@preferences-desktop-locale",KU_KEYBOARD,GO,INPUT,2,true}
     };
-    int count_rows=9;char tags[KS_PAGES][80];
+    int count_rows=9;
     int ids[KS_PAGES],n=provider_children(s,"root",ids);
     for(int i=0;i<n;i++){
-        KsPage *p=s->extensions->pages[ids[i]];snprintf(tags[i],sizeof tags[i],"@%s",p->icon);
-        v[count_rows++]=(struct SettingRow){p->label,tags[i],KU_SETTINGS,EXT_OPEN,ids[i],p->group,true};
+        KsPage *p=s->extensions->pages[ids[i]];
+        v[count_rows++]=(struct SettingRow){p->label,p->icon_tag,KU_SETTINGS,EXT_OPEN,ids[i],p->group,true};
     }
     const char *groups[]={_("Connection and device"),_("Interface"),_("Input"),_("System")};
     int cols=s->w>=920?2:1,w=(s->w-48-(cols-1)*8)/cols;
@@ -3106,7 +3104,7 @@ int main(int argc,char **argv){
     if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
        (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne UI 0.2.1");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1\nnative-settings-provider-v1\nnative-builtin-settings-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1\nnative-settings-provider-v2\nnative-builtin-settings-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");

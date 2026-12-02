@@ -16,6 +16,7 @@ typedef struct {
 } KsField;
 typedef struct {
     char *id,*label,*slot,*parent,*icon,*confirm;
+    char icon_tag[66];
     int group,count;
     bool loaded,refresh,failed,builtin,section;
     KsField *fields;
