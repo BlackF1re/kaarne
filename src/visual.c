@@ -15,7 +15,7 @@ static unsigned long gray_channel(unsigned v,unsigned long mask){
 }
 int kv_filter_init(KvFilter *f,int w){
     *f=(KvFilter){.w=w,.tag={-1,-1,-1}};
-    if(w<=0||(size_t)w>PIXEL_LIMIT)return 0;
+    if(w<=0||w>32768)return 0;
     f->rows=malloc((size_t)w*3*sizeof *f->rows);
     f->indices=malloc((size_t)w*3*sizeof *f->indices);
     if(!f->rows||!f->indices){kv_filter_free(f);return 0;}
@@ -45,7 +45,7 @@ void kv_filter_line(KvFilter *f,const uint8_t *src,int h,int y,uint8_t *dst){
 /* Use XImage byte order, never assume host endian or framebuffer layout. */
 static unsigned long image_pixel(XImage *im,int x,int y){
     int bytes=im->bits_per_pixel/8;
-    if(im->xoffset||!(bytes==2||bytes==3||bytes==4)||im->bits_per_pixel!=bytes*8)return XGetPixel(im,x,y);
+    if(im->xoffset||!(bytes==2||bytes==3||bytes==4)||im->bits_per_pixel!=bytes*8||im->format!=ZPixmap)return XGetPixel(im,x,y);
     const unsigned char *p=(const unsigned char *)im->data+(size_t)y*im->bytes_per_line+(size_t)x*bytes;
     unsigned long v=0;
     if(im->byte_order==LSBFirst)for(int i=bytes-1;i>=0;i--)v=(v<<8)|p[i];
@@ -54,7 +54,7 @@ static unsigned long image_pixel(XImage *im,int x,int y){
 }
 static void image_put(XImage *im,int x,int y,unsigned long v){
     int bytes=im->bits_per_pixel/8;
-    if(im->xoffset||!(bytes==2||bytes==3||bytes==4)||im->bits_per_pixel!=bytes*8){XPutPixel(im,x,y,v);return;}
+    if(im->xoffset||!(bytes==2||bytes==3||bytes==4)||im->bits_per_pixel!=bytes*8||im->format!=ZPixmap){XPutPixel(im,x,y,v);return;}
     unsigned char *p=(unsigned char *)im->data+(size_t)y*im->bytes_per_line+(size_t)x*bytes;
     for(int i=0;i<bytes;i++){p[im->byte_order==LSBFirst?i:bytes-1-i]=(unsigned char)v;v>>=8;}
 }
