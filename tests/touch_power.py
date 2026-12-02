@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory() as tmp:
             time.sleep(.05)
         raise AssertionError(label)
     def count():return len(log.read_text().splitlines()) if log.exists() else 0
-    x=subprocess.Popen(["Xvfb",":99","-screen","0","758x1024x16","-nolisten","tcp"])
+    x=subprocess.Popen(["Xvfb","-noreset",":99","-screen","0","758x1024x16","-nolisten","tcp"])
     shell=None;display=probe=None
     lib=C.CDLL("libX11.so.6")
     lib.XOpenDisplay.argtypes=[C.c_char_p];lib.XOpenDisplay.restype=C.c_void_p

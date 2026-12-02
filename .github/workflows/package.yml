@@ -1,0 +1,109 @@
+name: Package architecture
+on:
+  workflow_call:
+    inputs:
+      arch:
+        required: true
+        type: string
+      triplet:
+        required: true
+        type: string
+      compiler:
+        required: true
+        type: string
+      ar:
+        required: true
+        type: string
+      strip:
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  package:
+    name: Debian / ${{ inputs.arch }}
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 15
+    env:
+      CCACHE_MAXSIZE: 200M
+      CCACHE_COMPILERCHECK: content
+      CCACHE_NOHASHDIR: 'true'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore compiler cache
+        id: compiler-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ccache
+          key: trixie-ccache-v3-${{ inputs.arch }}-${{ hashFiles('src/**', 'include/**', 'Makefile', 'tests/**') }}
+          restore-keys: |
+            trixie-ccache-v3-${{ inputs.arch }}-
+      - name: Dependencies
+        shell: bash
+        run: |
+          set -eux
+          arch='${{ inputs.arch }}'
+          if [ "$arch" != amd64 ]; then dpkg --add-architecture "$arch"; fi
+          apt-get update
+          apt-get install -y --no-install-recommends make pkg-config ccache gettext binutils '${{ inputs.compiler }}' \
+            "libcrypt-dev:$arch" "libx11-dev:$arch" "libxext-dev:$arch" "libxtst-dev:$arch" "libxi-dev:$arch" "libxkbcommon-dev:$arch" "libatspi2.0-dev:$arch" "libxft-dev:$arch" "libfontconfig-dev:$arch" "libglib2.0-dev:$arch" "libgdk-pixbuf-2.0-dev:$arch"
+          if [ "$arch" != amd64 ]; then apt-get install -y "binutils-${{ inputs.triplet }}"; fi
+          if [ "$arch" = armhf ] || [ "$arch" = arm64 ]; then apt-get install -y --no-install-recommends qemu-user xvfb xauth fonts-dejavu-core; fi
+      - name: Build
+        shell: bash
+        run: |
+          set -eux
+          arch='${{ inputs.arch }}'
+          triplet='${{ inputs.triplet }}'
+          if [ "$arch" = amd64 ]; then cc=gcc; libdir=x86_64-linux-gnu; else cc="$triplet-gcc"; libdir="$triplet"; fi
+          if [ "$arch" = i386 ]; then libdir=i386-linux-gnu; fi
+          export PKG_CONFIG_LIBDIR="/usr/lib/$libdir/pkgconfig:/usr/share/pkgconfig"
+          export CC="ccache $cc" AR='${{ inputs.ar }}'
+          export CCACHE_DIR="$PWD/.ccache" CCACHE_BASEDIR="$PWD"
+          ccache --zero-stats
+          make -j"$(nproc)" all test-binaries
+          if [ "$arch" = amd64 ]; then make -j"$(nproc)" build/test-idle-shell; fi
+          ccache --show-stats
+          size build/kaarne build/desktop
+          sh scripts/package.sh "$arch" '${{ inputs.strip }}'
+      - name: Save compiler cache
+        if: steps.compiler-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ccache
+          key: ${{ steps.compiler-cache.outputs.cache-primary-key }}
+      - name: ARM execution checks
+        if: inputs.arch == 'armhf' || inputs.arch == 'arm64'
+        shell: bash
+        run: |
+          set -eux
+          triplet='${{ inputs.triplet }}'
+          if [ '${{ inputs.arch }}' = armhf ]; then qemu=qemu-arm; else qemu=qemu-aarch64; fi
+          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-input
+          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-battery
+          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-visual
+          "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/kaarne --version
+          xvfb-run -a -s '-screen 0 758x1024x16' "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-render
+          xvfb-run -a -s '-screen 0 758x1024x16' "$qemu" -L "/usr/$triplet" -E "LD_LIBRARY_PATH=/usr/lib/$triplet" build/test-idle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaarne-debian-${{ inputs.arch }}
+          path: dist/*.deb
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - name: Upload native test binaries
+        if: inputs.arch == 'amd64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kaarne-native-test-binaries
+          path: |
+            build/test-*
+            !build/test-idle-shell.o
+            build/auth_kaarne
+            build/desktop
+            build/wifi
+          if-no-files-found: error
+          retention-days: 2
+          compression-level: 0

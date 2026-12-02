@@ -58,6 +58,15 @@ with tempfile.TemporaryDirectory() as tmp:
     (child / "index.theme").write_text("[Icon Theme]\nName=Child\nDirectories=\nInherits=hicolor\n")
     inherited = subprocess.check_output([helper, "icons", "sample.desktop"], env=dict(env, KAARNE_ICON_THEME="child"))
     assert inherited == pixels[:2305]
+    # UI semantic names use the same theme lookup, preferring symbolic assets.
+    symbolic = icon / "48x48/apps/sample-symbolic.svg"
+    symbolic.write_text('<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48"><rect width="24" height="48" fill="black"/></svg>')
+    named = subprocess.check_output([helper, "icons", "@sample", "@kaarne-test-nonexistent"], env=dict(env, KAARNE_ICON_THEME="child"))
+    assert len(named) == 2 * 2305
+    assert named[0] == 1 and named[2305] == 0
+    coverage = [value >> 4 for value in named[1:2305]]
+    assert min(coverage) == 0 and max(coverage) == 15
+    assert sum(value == 15 for value in coverage) == 48 * 24
     localized = subprocess.check_output([helper, "catalog"], env=dict(env, LANGUAGE="ru", LC_ALL="C.UTF-8"), text=True)
     assert "sample.desktop\tПример\t" in localized, localized
     subprocess.run([helper, "launch", "sample.desktop"], env=env, check=True)

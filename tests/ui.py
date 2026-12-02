@@ -5,6 +5,7 @@ import re
 import subprocess
 import tempfile
 import time
+from settings_geometry import settings_location
 
 PREVIEWS = pathlib.Path("build/previews").resolve()
 PREVIEWS.mkdir(parents=True, exist_ok=True)
@@ -46,7 +47,10 @@ def check_ui(size, display, language):
                           "case \"$1\" in status) cat \"$KAARNE_TETHER_STATE\";; "
                           "on|off) echo \"$1\" > \"$KAARNE_TETHER_STATE\"; echo pending;; *) exit 2;; esac\n")
         tether.chmod(0o755)
-        env = dict(os.environ, DISPLAY=display, XDG_DATA_HOME=str(root / "data"),
+        runtime = root / "runtime"
+        runtime.mkdir(mode=0o700)
+        env = dict(os.environ, DISPLAY=display, HOME=tmp, XDG_RUNTIME_DIR=str(runtime),
+                   XDG_DATA_HOME=str(root / "data"), XDG_CACHE_HOME=str(root / "cache"),
                    KAARNE_TETHER_COMMAND=str(tether), KAARNE_TETHER_LOG=str(tether_log), KAARNE_TETHER_STATE=str(tether_state),
                    KAARNE_SYSFS_ROOT=str(root / "sys"), KAARNE_PLATFORM=str(helper), KAARNE_TEST_LOG=str(log), KAARNE_SLEEP_MODE_CONTROL="1", KAARNE_IDLE_LIGHT_CONTROL="1",
                    XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"),
@@ -76,13 +80,14 @@ def check_ui(size, display, language):
             assert pixels, "Empty image crop"
             return hashlib.sha256(pixels).hexdigest()
         def visible(name):
-            return bool(run("xdotool", "search", "--onlyvisible", "--name", "^" + name + "$"))
+            try:return bool(run("xdotool", "search", "--onlyvisible", "--name", "^" + name + "$"))
+            except subprocess.CalledProcessError:return False
         def active(wid):
             return run("xdotool", "getactivewindow") == wid
         def key(k):
             run("xdotool", "key", "--clearmodifiers", k)
             time.sleep(.2)
-        x = subprocess.Popen(["Xvfb", display, "-screen", "0", size + "x16", "-nolisten", "tcp"])
+        x = subprocess.Popen(["Xvfb","-noreset", display, "-screen", "0", size + "x16", "-nolisten", "tcp"])
         children = [x]
         try:
             wait(lambda: run("xdpyinfo"), "Xvfb")
@@ -91,7 +96,11 @@ def check_ui(size, display, language):
             rc.write_text('<openbox_config xmlns="http://openbox.org/3.4/rc"><focus><focusNew>yes</focusNew><followMouse>no</followMouse></focus><keyboard></keyboard></openbox_config>')
             wm = subprocess.Popen(["openbox", "--config-file", str(rc)], env=wm_env)
             children.append(wm)
-            wait(lambda: "(WINDOW)" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), "EWMH window manager")
+            def wm_ready():
+                if wm.poll() is not None:
+                    raise RuntimeError(f"Openbox exited during startup on {display}: {wm.returncode}")
+                return "(WINDOW)" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK")
+            wait(wm_ready, "EWMH window manager")
             shell = subprocess.Popen(["kaarne"], env=env)
             children.append(shell)
             wait(lambda: visible("Kaarne"), "Shell window")
@@ -139,15 +148,29 @@ def check_ui(size, display, language):
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open")
             capture("quick-settings")
+            assert visible("Kaarne Quick Backdrop"), "Missing backdrop"
+            # A tap in the blurred area closes only the shutter, not the
+            # underlying settings row. Both the backdrop and panel disappear.
+            outside_y=height-100
+            run("xdotool","mousemove",str(width//2),str(outside_y),"click","1")
+            wait(lambda:not visible("Kaarne Quick Settings"),"Outside tap closes shutter")
+            assert not visible("Kaarne Quick Backdrop"),"Backdrop was retained"
+            capture("settings-after-outside-tap")
+            key("Super+F3")
+            wait(lambda:visible("Kaarne Quick Settings"),"Reopen shutter")
+            capture("quick-settings")
             wait(lambda: log.exists() and log.read_text().splitlines()==["light-undim"], "Transient light recovery")
             log.unlink()
             quick = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$").splitlines()[0]
             qx, qy, qw, qh = geometry(quick)
+            qcell=(qw-48)//3
+            light_x=qx+24+qcell//2;power_x=qx+24+2*qcell+qcell//2
+            assert qy==64, "Shutter must attach to status bar"
             # The same disabled target must reject repeated pointer and keyboard activation.
-            run("xdotool", "mousemove", str(qx + 56), str(qy + 164), "click", "1")
+            run("xdotool", "mousemove", str(light_x), str(qy + 52), "click", "1")
             wait(log.exists, "Independent light power command")
             time.sleep(.15)
-            run("xdotool", "mousemove", str(qx + 56), str(qy + 164), "click", "1")
+            run("xdotool", "mousemove", str(light_x), str(qy + 52), "click", "1")
             key("Return")
             wait(lambda: (fake / "bl_power").read_text().strip() == "0", "Light enabled")
             assert log.read_text().splitlines() == ["light-on"], log.read_text()
@@ -158,7 +181,7 @@ def check_ui(size, display, language):
             capture("light-drag-before")
             bulb_crop=f"56x62+{width-162}+0"
             assert signature("quick-settings",bulb_crop)!=signature("light-drag-before",bulb_crop),"Frontlight icon did not follow power state"
-            track_x=qx+168;track_w=qw-264;track_y=qy+164
+            track_x=qx+24;track_w=qw-48;track_y=qy+200
             center=track_x+16+round((track_w-33)*.37)
             run("xdotool","mousemove",str(center+5),str(track_y),"mousedown","1")
             run("xdotool","mousemove",str(track_x+track_w+12),str(track_y+90))
@@ -171,12 +194,18 @@ def check_ui(size, display, language):
             wait(lambda:(fake/"brightness").read_text().strip()=="100","Brightness committed at release")
             assert log.read_text().splitlines()==["light-on","light-level 100"],log.read_text()
             time.sleep(.4)
+            # A hold opens Display without dispatching the short light toggle.
+            run("xdotool","mousemove",str(light_x),str(qy+52),"mousedown","1")
+            time.sleep(.65)
+            run("xdotool","mouseup","1")
+            time.sleep(.3)
+            assert log.read_text().splitlines()==["light-on","light-level 100"]
+            assert not subprocess.run(["xdotool","search","--onlyvisible","--name","^Kaarne Quick Settings$"],env=env,stdout=subprocess.DEVNULL).returncode==0
             key("Escape")
             wait(lambda: not subprocess.run(["xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$"], env=env, stdout=subprocess.DEVNULL).returncode == 0, "Quick settings closed")
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open for power")
-            key("Shift+Tab")
-            key("Return")
+            run("xdotool","mousemove",str(power_x),str(qy+52),"click","1")
             wait(lambda: active(wid), "Power view focus")
             x0, y0, w0, h0 = geometry(wid)
             capture("power")
@@ -197,36 +226,30 @@ def check_ui(size, display, language):
             assert signature("modal", nav_crop) == signature("modal-focus", nav_crop), "Focus must not re-filter backdrop"
             assert signature("power", nav_crop) == signature("modal-restored", nav_crop), "Backdrop released on close"
             wait(lambda: active(wid), "Power view restored")
-            # Open the generic Network page using the settings layout rules.
-            key("Menu")
-            x0, y0, w0, h0 = geometry(wid)
-            cols = 2 if h0 < 780 and w0 >= 800 else 1
-            per = max(1, (h0-88)//72)*cols
-            count = 11  # system settings companion is installed; no board settings adapter
-            if per < count:
-                per = max(1, (h0-88-72)//72)*cols
-            assert per >= 8
-            shown = min(per, count)
-            rows = (shown+cols-1)//cols
-            step = max(72, min(88, (h0-88-(72 if per < count else 0))//rows))
-            cw = (w0-48-(cols-1)*8)//cols
-            run("xdotool", "mousemove", str(x0+24+(7%cols)*(cw+8)+cw//2),
-                str(y0+88+(7//cols)*step+32), "click", "1")
+            # A board-neutral optional USB provider owns the tether operation.
+            groups=[["power","display","usb"],["appearance","lock","home","panels"],["input"]]
+            def open_settings(name):
+                key("Menu")
+                key("Page_Up");key("Page_Up")
+                x,y,w,h=geometry(wid)
+                page,cx,cy=settings_location(groups,w,h,name)
+                for _ in range(page):key("Page_Down")
+                run("xdotool","mousemove",str(x+cx),str(y+cy),"click","1")
+            x0,y0,w0,h0=geometry(wid)
+            open_settings("usb")
             wait(lambda: tether_log.exists() and "status" in tether_log.read_text(), "Tether capability query")
             time.sleep(.3)
-            capture("network-settings")
+            capture("usb-settings")
             # No Wi-Fi sysfs fixture is provided, so the USB switch follows
             # the heading and two text rows at y=176.
             run("xdotool", "mousemove", str(x0+w0-60), str(y0+200), "click", "1")
             wait(lambda: tether_state.read_text().strip()=="on", "Tether requested")
             wait(lambda: tether_log.read_text().splitlines().count("status")>=2, "Confirmed tether recheck")
-            capture("network-tether-on")
-            key("Menu")
-            # Power & Battery is the ninth settings row. Select deep sleep
-            # via the real settings UI and check the exact adapter contract.
-            assert per>=9
-            run("xdotool", "mousemove", str(x0+24+(8%cols)*(cw+8)+cw//2),
-                str(y0+88+(8//cols)*step+32), "click", "1")
+            capture("usb-tether-on")
+            open_settings("power")
+            # Battery header and charge line precede Power saving.
+            run("xdotool","mousemove",str(x0+w0//2),str(y0+236),"click","1")
+            time.sleep(.2)
             capture("sleep-settings-before")
             mode_width=(w0-64)//3
             run("xdotool", "mousemove", str(x0+24+2*(mode_width+8)+mode_width//2),
@@ -252,8 +275,7 @@ def check_ui(size, display, language):
             capture("dim-settings")
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick power")
-            key("Shift+Tab")
-            key("Return")
+            run("xdotool","mousemove",str(power_x),str(qy+52),"click","1")
             wait(lambda: active(wid), "Power view focus")
             run("xdotool", "mousemove", str(x0+w0//2), str(y0+216), "click", "1")
             wait(lambda: "suspend deep" in log.read_text().splitlines(), "Selected mode dispatched")
@@ -276,9 +298,8 @@ def check_ui(size, display, language):
             wait(placed, "Restored panel and workspace geometry")
             capture("windows")
             # Restore the settings view and exercise the native font slider.
-            key("Menu")
             x0,y0,w0,h0=geometry(wid)
-            run("xdotool","mousemove",str(x0+24+(3%cols)*(cw+8)+cw//2),str(y0+88+(3//cols)*step+32),"click","1")
+            open_settings("appearance")
             time.sleep(.2)
             fx=x0+96;fw=w0-192;fy=y0+388
             capture("font-drag-before")
@@ -290,18 +311,15 @@ def check_ui(size, display, language):
             run("xdotool","mouseup","1")
             wait(lambda:"font=120\n" in config.read_text(),"Font committed at release")
             # Status preferences are reachable in both screen orientations.
-            key("Menu")
-            run("xdotool","mousemove",str(x0+24+(2%cols)*(cw+8)+cw//2),str(y0+88+(2//cols)*step+32),"click","1")
-            time.sleep(.2)
-            run("xdotool","mousemove",str(x0+w0//2),str(y0+120),"click","1")
+            open_settings("panels")
+            run("xdotool","mousemove",str(x0+w0//2),str(y0+192),"click","1")
             time.sleep(.2)
             capture("status-preferences")
             run("xdotool","mousemove",str(x0+80),str(y0+264),"click","1")
             wait(lambda:"status_mask=30\n" in config.read_text(),"Clock visibility preference")
             run("xdotool","mousemove",str(x0+80),str(y0+264),"click","1")
             wait(lambda:"status_mask=31\n" in config.read_text(),"Clock visibility restored")
-            key("Menu")
-            run("xdotool","mousemove",str(x0+24+(6%cols)*(cw+8)+cw//2),str(y0+88+(6//cols)*step+32),"click","1")
+            open_settings("display")
             time.sleep(.2)
             # Ordinary Display settings use the same capture/release control.
             dx=x0+168;dw=w0-264;dy=y0+164
@@ -327,5 +345,10 @@ def check_ui(size, display, language):
                         p.kill()
                         p.wait()
 
-check_ui("758x1024", ":92", "C.UTF-8")
-check_ui("1024x758", ":93", "ru_RU.UTF-8")
+if __name__=="__main__":
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument("orientation",nargs="?",default="both",choices=("both","portrait","landscape"))
+    orientation=parser.parse_args().orientation
+    if orientation in ("both","portrait"):check_ui("758x1024", ":92", "C.UTF-8")
+    if orientation in ("both","landscape"):check_ui("1024x758", ":93", "ru_RU.UTF-8")

@@ -1,0 +1,12 @@
+[Icon Theme]
+Name=Kaarne UI
+Comment=Minimal symbolic theme derived from Tabler Icons
+Directories=scalable/actions
+Inherits=hicolor
+
+[scalable/actions]
+Size=48
+Type=Scalable
+MinSize=16
+MaxSize=128
+Context=Actions

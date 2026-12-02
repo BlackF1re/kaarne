@@ -5,6 +5,11 @@ import tempfile
 import time
 import signal
 import statistics
+import argparse
+
+parser=argparse.ArgumentParser()
+parser.add_argument('--seconds',type=int,default=15,choices=(15,65),help='Idle CPU/PSS sampling window; 65 for extended qualification')
+seconds=parser.parse_args().seconds
 
 def cmd(*args, **kw):
     return subprocess.check_output(args, text=True, **kw).strip()
@@ -28,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp:
             f"[Desktop Entry]\nType=Application\nName=Application {i:04d}\nExec=/bin/true\nCategories=Utility;\n")
     env = dict(os.environ, DISPLAY=":91", XDG_DATA_HOME=str(root / "data"),
                XDG_DATA_DIRS=str(root / "empty"), XDG_CONFIG_HOME=str(root / "config"), LC_ALL="C.UTF-8")
-    x = subprocess.Popen(["Xvfb", ":91", "-screen", "0", "760x1024x16", "-nolisten", "tcp"])
+    x = subprocess.Popen(["Xvfb","-noreset", ":91", "-screen", "0", "760x1024x16", "-nolisten", "tcp"])
     shell = None
     try:
         for i in range(100):
@@ -48,14 +53,14 @@ with tempfile.TemporaryDirectory() as tmp:
         time.sleep(2)
         before = cpu(shell.pid)
         samples = []
-        for _ in range(65):
+        for _ in range(seconds):
             time.sleep(1)
             samples.append(pss(shell.pid))
         ticks = cpu(shell.pid)-before
         hz = os.sysconf("SC_CLK_TCK")
         print(f"Resident shell PSS median: {statistics.median(samples):.0f} KiB; peak: {max(samples)} KiB")
-        print(f"Idle CPU over 65 s: {100*ticks/hz/65:.3f}% ({ticks} ticks)")
-        assert ticks <= hz * .65, "Idle CPU exceeds 1% of one core"
+        print(f"Idle CPU over {seconds} s: {100*ticks/hz/seconds:.3f}% ({ticks} ticks)")
+        assert ticks <= hz * seconds / 100, "Idle CPU exceeds 1% of one core"
         assert max(samples) <= 6144, "Resident shell PSS exceeds 6 MiB"
         cmd("xdotool", "windowfocus", wid, env=env)
         cmd("xdotool", "key", "Super+F1", env=env)

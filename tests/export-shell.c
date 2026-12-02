@@ -31,13 +31,16 @@ static void fixture(Shell *s){
 static void render(Shell *s,const char *name,int view,int quick){
     s->view=view;s->visible=1;s->quick=quick;s->app_page=0;s->damage=(KuRect){0};s->dirty=1;
     filtered_epoch=UINT64_MAX;
+    if(quick_backdrop){XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;}
     XUnmapWindow(s->d,overlay);
     trace_begin(s->d,s->root,root_w,root_h,name);
     body(s);panels(s);
-    if(quick){XMapRaised(s->d,overlay);quick_draw(s);}
+    if(quick){assert(quick_background(s));XMapRaised(s->d,overlay);quick_draw(s);}
     if(s->confirm||*s->message)modal_open(s);
     XSync(s->d,False);trace_end();
     if(modal)modal_close(s);
+    if(quick_backdrop){XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;}
+    if(quick)XUnmapWindow(s->d,overlay);
 }
 static void client_list(Shell *s,int count){
     static Window w[2];
@@ -75,23 +78,136 @@ static void audit_compact(Shell *s){
     setenv("KAARNE_NETWORK_COMMAND","/bin/true",1);setenv("KAARNE_TETHER_COMMAND","/bin/true",1);
     setenv("KAARNE_IDLE_LIGHT_CONTROL","1",1);setenv("KAARNE_IDLE_POWEROFF_CONTROL","1",1);
     s->idle_counter=1;
-    const int views[]={SETTINGS,DESKTOP,PAGES,CATEGORIES,HIDDEN,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,WIDGETS,WIDGET_SETTINGS,STATUS,PROPERTIES,FOLDER,FOLDER_CHOOSE,FOLDER_PICK,SHORTCUT,RENAME,POWER,POWER_SETTINGS,IDLE_DIM_SETTINGS,IDLE_BLANK_SETTINGS,IDLE_SLEEP_SETTINGS,IDLE_OFF_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,WINDOWS,APPS};
+    setenv("KAARNE_SYSTEM_SETTINGS_CONTROL","1",1);setenv("KAARNE_BATTERY_POLICY_CONTROL","1",1);setenv("KAARNE_SYSTEM_LOCALE_CONTROL","1",1);
+    const int views[]={SETTINGS,DESKTOP,PAGES,CATEGORIES,HIDDEN,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,WIDGETS,WIDGET_SETTINGS,STATUS,PROPERTIES,FOLDER,FOLDER_CHOOSE,FOLDER_PICK,SHORTCUT,RENAME,POWER,POWER_SETTINGS,POWERSAVE,IDLE_DIM_SETTINGS,IDLE_BLANK_SETTINGS,IDLE_SLEEP_SETTINGS,IDLE_OFF_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,USB_SETTINGS,ABOUT_SETTINGS,LOCK_VIEW,WINDOWS,APPS};
     for(int k=0;k<(int)(sizeof views/sizeof views[0]);k++){
         s->view=views[k];s->quick=0;s->app_page=0;s->damage=(KuRect){0};s->dirty=1;
         body(s);audit_targets(s,"compact",s->targets,s->target_count,s->w,s->body_h);
         int pages=body_page_max;
         for(int i=1;i<=pages&&i<16;i++){s->app_page=i;body(s);audit_targets(s,"compact page",s->targets,s->target_count,s->w,s->body_h);}
     }
+    s->view=POWER_SETTINGS;s->idle_counter=0;s->app_page=0;body(s);
+    if(companion_available()){
+        bool found=false;for(int p=0;p<=body_page_max&&!found;p++){s->app_page=p;body(s);for(int i=0;i<s->target_count;i++)if(s->targets[i].action==GENERIC_SYSTEM_SETTINGS&&s->targets[i].arg==8)found=true;}
+        assert(found);audit_targets(s,"battery protection without idle service",s->targets,s->target_count,s->w,s->body_h);
+    }
+    s->idle_counter=1;
     s->view=DESKTOP;dropdown=1;body(s);audit_targets(s,"grid choices",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
+    const int panel_views[]={TABS_SETTINGS,STATUS_LABEL_SETTINGS,NAV_SETTINGS};
+    for(int i=0;i<3;i++){
+        s->view=panel_views[i];s->app_page=0;dropdown=1;body(s);
+        audit_targets(s,"panel edge selector",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
+    }
+    assert(range_current(s,TAB_SIZE)==s->tabs_height-64);
+    assert(range_maximum(TAB_HOLD)==4700&&range_maximum(STATUS_SIZE)==32);
     s->view=SHORTCUT;select_field(s,1);body(s);audit_targets(s,"shortcut keyboard",s->targets,s->target_count,s->w,s->body_h);keyboard=0;
-    s->panel_visible=0;s->quick=1;quick_draw(s);
-    XWindowAttributes bounds;
-    assert(XGetWindowAttributes(s->d,overlay,&bounds));
-    audit_targets(s,"quick with navigation hidden",overlay_targets,noverlay,bounds.width,bounds.height);
-    s->quick=0;s->panel_visible=1;
+    int old_status=s->status_position,old_panel=s->panel_visible,old_tabs=s->tabs_visible;
+    s->panel_visible=0;s->tabs_visible=1;s->quick=1;
+    for(int edge=0;edge<4;edge++){
+        s->status_position=edge;geometry(s);quick_page=0;
+        QuickItem items[12];int count=quick_items(s,items),seen=0;
+        QuickLayout q=quick_layout(s,count);
+        assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
+        for(int page=0;page<q.pages;page++){
+            quick_page=page;quick_draw(s);
+            XWindowAttributes bounds;
+            assert(XGetWindowAttributes(s->d,overlay,&bounds));
+            audit_targets(s,"quick on every edge",overlay_targets,noverlay,bounds.width,bounds.height);
+            for(int i=0;i<noverlay;i++)if(overlay_targets[i].action!=PREV&&overlay_targets[i].action!=NEXT&&
+                !(overlay_targets[i].action==LIGHT&&overlay_targets[i].arg==0))seen++;
+        }
+        assert(seen==count);
+    }
+    s->quick=0;s->status_position=old_status;s->panel_visible=old_panel;s->tabs_visible=old_tabs;geometry(s);
     s->w=oldw;s->h=oldh;s->body_h=oldbody;
     s->font_percent=100;ku_font_scale(&s->ui,100);s->idle_counter=0;
     fprintf(stderr,"UX audit: %dx%d compact work area, 120%% text, targets in bounds and disjoint\n",max(500,root_w-192),root_h-256);
+}
+static void audit_navigation(Shell *s){
+    /* Drive the production transition dispatcher, not a separate model. */
+    history_count=0;s->view=HOME;s->confirm=0;s->message[0]=0;
+    go(s,SETTINGS);go(s,DESKTOP);go(s,PAGES);
+    assert(history_count==3&&s->view==PAGES);
+    selected_page=1;go(s,RENAME);action(s,FORM_CANCEL,0,(KuRect){0},0);
+    assert(s->view==PAGES&&selected_page==1&&history_count==3);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==DESKTOP&&history_count==2);
+    go(s,EDIT);action(s,EDIT_CANCEL,0,(KuRect){0},0);
+    assert(s->view==DESKTOP&&!editing&&history_count==2);
+    go(s,SHORTCUT);action(s,FORM_CANCEL,0,(KuRect){0},0);
+    assert(s->view==DESKTOP&&history_count==2);
+    action(s,GRID,-1,(KuRect){0},0);assert(dropdown);
+    action(s,BACK,0,(KuRect){0},0);assert(!dropdown&&s->view==DESKTOP);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==SETTINGS&&history_count==1);
+    go(s,CATEGORIES);action(s,CATEGORY,3,(KuRect){0},0);
+    assert(s->view==APPS&&s->category==3&&history_count==3);
+    action(s,APP_MENU,0,(KuRect){0},0);assert(s->view==PROPERTIES);
+    go(s,SHORTCUT);action(s,FORM_CANCEL,0,(KuRect){0},0);
+    assert(s->view==PROPERTIES&&history_count==4);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==APPS&&s->category==3&&history_count==3);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==CATEGORIES&&history_count==2);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==SETTINGS&&history_count==1);
+    open_catalog(s);assert(s->view==APPS&&!s->category&&!history_count);
+    strcpy(s->query,"reader");ku_edit_init(&s->edit,s->query,sizeof s->query);
+    s->app_page=1;go(s,CATEGORIES);action(s,CATEGORY,2,(KuRect){0},0);
+    assert(!*s->query&&s->category==2);
+    action(s,BACK,0,(KuRect){0},0);action(s,BACK,0,(KuRect){0},0);
+    assert(s->view==APPS&&!s->category&&!strcmp(s->query,"reader")&&s->app_page==1);
+    go(s,FOLDER);go(s,FOLDER_PICK);assert(!*s->query&&!s->category);
+    strcpy(s->query,"folder search");action(s,BACK,0,(KuRect){0},0);
+    assert(s->view==FOLDER&&!strcmp(s->query,"reader"));
+    go(s,HOME);assert(quick_hold(s,GO,POWER));
+    assert(s->view==POWER_SETTINGS&&history_count==2);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==SETTINGS);
+    fprintf(stderr,"UX audit: back stack, form cancellation, grid dismissal, search context and category navigation OK\n");
+}
+static unsigned long sample_pixel(Display *d,Drawable w,int x,int y){
+    XImage *im=XGetImage(d,w,x,y,1,1,AllPlanes,ZPixmap);assert(im);
+    unsigned long pixel=XGetPixel(im,0,0);XDestroyImage(im);return pixel;
+}
+static void audit_transients(Shell *s){
+    /* Real X11 icon data, including alpha and a rejected malformed record. */
+    s->theme=0;apply_theme(s);
+    Window probe=XCreateSimpleWindow(s->d,s->root,0,0,64,64,0,0,0);
+    unsigned long pixels[]={2,2,0xff000000ul,0xfffffffful,0x00000000ul,0xff000000ul};
+    XChangeProperty(s->d,probe,window_icon_atom,XA_CARDINAL,32,PropModeReplace,(unsigned char *)pixels,6);
+    Pixmap scratch=XCreatePixmap(s->d,s->root,32,32,(unsigned)DefaultDepth(s->d,DefaultScreen(s->d)));
+    ku_target(&s->ui,scratch);ku_clear(&s->ui,(KuRect){0,0,32,32});
+    assert(live_window_icon(s,probe,(KuRect){0,0,32,32},KU_PAPER));
+    assert(sample_pixel(s->d,scratch,4,4)==gray[0]);
+    assert(sample_pixel(s->d,scratch,24,4)==gray[15]);
+    assert(sample_pixel(s->d,scratch,4,24)==gray[15]);
+    pixels[0]=0xfffffffful;
+    XChangeProperty(s->d,probe,window_icon_atom,XA_CARDINAL,32,PropModeReplace,(unsigned char *)pixels,6);
+    assert(!live_window_icon(s,probe,(KuRect){0,0,32,32},KU_PAPER));
+    ku_target(&s->ui,s->win);XFreePixmap(s->d,scratch);XDestroyWindow(s->d,probe);
+    /* The blurred surface must intercept BOTH button edges. A real
+       underlying window, not a mock hit target, receives no pointer event. */
+    s->view=HOME;s->status_position=1;s->status_visible=1;s->quick=0;
+    s->confirm=0;s->message[0]=0;geometry(s);
+    int px=root_w/2-32,py=root_h-160;
+    probe=create_window(s,1,64,64);
+    XMoveWindow(s->d,probe,px,py);XSetWindowBackground(s->d,probe,gray[0]);
+    XMapRaised(s->d,probe);XClearWindow(s->d,probe);XSetInputFocus(s->d,probe,RevertToPointerRoot,CurrentTime);
+    XSync(s->d,False);
+    assert(sample_pixel(s->d,s->root,px+32,py+32)==gray[0]);
+    show_quick(s);assert(s->quick&&quick_backdrop);
+    XSync(s->d,False);
+    assert(!ku_contains((KuRect){overlay_x,overlay_y,overlay_w,overlay_h},px+32,py+32));
+    unsigned long blurred=sample_pixel(s->d,s->root,px+32,py+32);
+    assert(blurred!=gray[0]&&blurred!=gray[15]);
+    Window backdrop=quick_backdrop;
+    XTestFakeMotionEvent(s->d,DefaultScreen(s->d),px+32,py+32,CurrentTime);
+    XTestFakeButtonEvent(s->d,1,True,CurrentTime);
+    XTestFakeButtonEvent(s->d,1,False,CurrentTime);XSync(s->d,False);
+    XEvent e;
+    assert(XCheckWindowEvent(s->d,backdrop,ButtonPressMask,&e));click(s,&e.xbutton,1);
+    assert(XCheckWindowEvent(s->d,backdrop,ButtonReleaseMask,&e));click(s,&e.xbutton,0);
+    XSync(s->d,False);
+    assert(!s->quick&&!quick_backdrop);
+    assert(!XCheckWindowEvent(s->d,probe,ButtonPressMask|ButtonReleaseMask,&e));
+    Window focus;int revert;XGetInputFocus(s->d,&focus,&revert);assert(focus==probe);
+    XDestroyWindow(s->d,probe);
+    fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
 }
 int main(int argc,char **argv){
     if(argc!=3)return 2;
@@ -145,7 +261,7 @@ int main(int argc,char **argv){
     render(s,"Питание",POWER,0);
     setenv("KAARNE_IDLE_LIGHT_CONTROL","1",1);setenv("KAARNE_IDLE_POWEROFF_CONTROL","1",1);
     s->idle_counter=1; /* layout only, no alarms or platform operations */
-    render(s,"Энергосбережение",POWER_SETTINGS,0);
+    render(s,"Питание и аккумулятор",POWER_SETTINGS,0);render(s,"Энергосбережение",POWERSAVE,0);
     render(s,"Гашение экрана",IDLE_BLANK_SETTINGS,0);
     render(s,"Время до сна",IDLE_SLEEP_SETTINGS,0);
     render(s,"Автовыключение",IDLE_OFF_SETTINGS,0);
@@ -157,6 +273,6 @@ int main(int argc,char **argv){
     render(s,"Быстрые настройки",HOME,1);
     s->wifi=s->wifi_enabled=s->light=s->light_level=s->light_enabled=-1;unsetenv("KAARNE_REFRESH_COMMAND");render(s,"Быстрые настройки — без аппаратных функций",HOME,1);
     s->theme=1;apply_theme(s);render(s,"Тёмная тема",HOME,0);s->theme=2;apply_theme(s);render(s,"Монохромная тема",HOME,0);
-    audit_compact(s);
+    audit_compact(s);audit_navigation(s);audit_transients(s);
     XCloseDisplay(s->d);return 0;
 }

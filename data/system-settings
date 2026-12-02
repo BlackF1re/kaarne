@@ -1,6 +1,7 @@
 #!/usr/bin/python3
 """On-demand Kaarne system settings. No daemon, no privileged UI."""
 import datetime
+import gettext
 import glob
 import json
 import os
@@ -8,6 +9,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+
+tr = gettext.translation('kaarne', fallback=True).gettext
 
 def run(*args):
     return subprocess.run(args, text=True, capture_output=True, check=True,
@@ -45,15 +48,15 @@ def local_time(date, clock):
     value=date+" "+clock
     parsed=datetime.datetime.strptime(value,"%Y-%m-%d %H:%M:%S")
     if parsed.strftime("%Y-%m-%d %H:%M:%S") != value:
-        raise ValueError("Use YYYY-MM-DD and HH:MM:SS")
+        raise ValueError(tr("Use YYYY-MM-DD and HH:MM:SS"))
     return value
 
-DPI_VALUES=("auto","96","120","144","168","192","216")
+DPI_VALUES=("auto","72","84","96","108","120","132","144","156","168","180","192","216","240","264","288","320")
 def dpi_path():
     return Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"kaarne/application-dpi"
 
 def apply_dpi(value):
-    if value not in DPI_VALUES: raise ValueError("Unsupported DPI")
+    if value not in DPI_VALUES: raise ValueError(tr("Unsupported DPI"))
     if value=="auto":
         # Remove only the override we own; preserve all other X resources.
         resources=run("xrdb","-query")
@@ -63,8 +66,8 @@ def apply_dpi(value):
     else:
         subprocess.run(["xrdb","-nocpp","-merge"],input="Xft.dpi: "+value+"\n",text=True,check=True,timeout=12)
 
-def save_dpi(value):
-    apply_dpi(value)
+def persist_dpi(value):
+    if value not in DPI_VALUES:raise ValueError(tr("Unsupported DPI"))
     path=dpi_path()
     path.parent.mkdir(parents=True,exist_ok=True)
     import tempfile
@@ -74,6 +77,172 @@ def save_dpi(value):
         os.replace(tmp,path)
     finally:
         if os.path.exists(tmp): os.unlink(tmp)
+
+def save_dpi(value):
+    apply_dpi(value)
+    persist_dpi(value)
+
+def dpi_resource():
+    for line in run("xrdb","-query").splitlines():
+        key,sep,value=line.partition(":")
+        if sep and key.strip()=="Xft.dpi":return value.strip()
+    return None
+
+def restore_dpi_resource(value):
+    if value is None:apply_dpi("auto")
+    else:subprocess.run(["xrdb","-nocpp","-merge"],input="Xft.dpi: "+value+"\n",text=True,check=True,timeout=12)
+
+def os_release():
+    for path in ("/etc/os-release","/usr/lib/os-release"):
+        result={}
+        for line in read(path).splitlines():
+            key,sep,value=line.partition("=")
+            if sep and key in ("PRETTY_NAME","NAME","VERSION","VERSION_ID","ID"):
+                result[key]=value.strip().strip('"').strip("'")
+        if result:return result
+    return {}
+
+def font_path():
+    return dpi_path().with_name("ui-font")
+
+def import_font(path):
+    source=Path(path)
+    if source.suffix.lower() not in (".ttf",".otf") or not 0<source.stat().st_size<=16*1024*1024:
+        raise ValueError(tr("Select a TTF or OTF font under 16 MiB"))
+    if not shutil.which("fc-scan"):raise ValueError(tr("Fontconfig tools unavailable"))
+    family=run("fc-scan","--format","%{family[0]}",str(source))
+    if not family or len(family.encode())>=128 or any(ord(c)<32 for c in family):
+        raise ValueError(tr("Invalid font family"))
+    directory=Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"fonts/kaarne-ui"
+    directory.mkdir(parents=True,exist_ok=True)
+    import hashlib,tempfile
+    with source.open("rb") as file:data=file.read(16*1024*1024+1)
+    if not 0<len(data)<=16*1024*1024:raise ValueError(tr("Select a TTF or OTF font under 16 MiB"))
+    target=directory/(hashlib.sha256(data).hexdigest()+source.suffix.lower())
+    fd,tmp=tempfile.mkstemp(prefix=".font-",dir=directory)
+    try:
+        with os.fdopen(fd,"wb") as out:out.write(data)
+        os.replace(tmp,target)
+    finally:
+        if os.path.exists(tmp):os.unlink(tmp)
+    if shutil.which("fc-cache"):run("fc-cache","-f",str(directory))
+    write_keyboard_setting("ui-font",family+"\n"+str(target)+"\n")
+    return family
+
+def icon_theme_path():
+    return dpi_path().with_name("icon-theme")
+
+def installed_icon_themes():
+    roots=[Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"icons", Path.home()/".icons"]
+    roots += [Path(p)/"icons" for p in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if p.startswith("/")]
+    roots.append(Path("/usr/share/icons"))
+    names=set()
+    for root in roots:
+        try:
+            for child in root.iterdir():
+                if child.is_dir() and (child/"index.theme").is_file() and len(child.name.encode())<128 and not any(c in child.name for c in "\r\n/"):
+                    names.add(child.name)
+        except OSError:
+            pass
+    return tuple(sorted(names,key=str.casefold))
+
+def save_icon_theme(value):
+    if value and value not in installed_icon_themes():
+        raise ValueError(tr("Select an installed icon theme"))
+    path=icon_theme_path()
+    path.parent.mkdir(parents=True,exist_ok=True)
+    import tempfile
+    fd,tmp=tempfile.mkstemp(prefix=".icon-theme-",dir=path.parent)
+    try:
+        with os.fdopen(fd,"w") as out:
+            out.write(value+"\n")
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+# Curated semantic UI theme, pinned to Lucide 0.468.0. No archive extraction.
+LUCIDE_COMMIT="f12b0de177fbc2a6795e99be065887e72b237123"
+LUCIDE_LICENSE="325e8ff0aae2dde3134c1ceed780a11d7bd8f544"
+LUCIDE_ICONS=(
+    ("network-wireless","icons/wifi.svg","e46d6d32cc10ba91fddfe0fe130109fa3a0c44f0"),
+    ("network-wireless-offline","icons/wifi-off.svg","6bb8ddfa6c94f9b15b797f484c9921b7e839f0ad"),
+    ("battery","icons/battery-medium.svg","74075ffabcb6995e9c543a60a817ebc6d90cf342"),
+    ("video-display","icons/monitor.svg","e869f2f27acef115bc121a0bf62e1d01834c6b17"),
+    ("drive-removable-media","icons/usb.svg","89e40f753685452d4a0375081d60ae35f994eefa"),
+    ("preferences-desktop-theme","icons/palette.svg","74ae304021d12958be1db62e133aeaf442c26ae5"),
+    ("system-lock-screen","icons/lock.svg","b2b32d1293ad7b767e5b7907daaa2846e3898910"),
+    ("user-desktop","icons/layout-dashboard.svg","8d6065453975433d10ea8b87d38b6ce8bf360dea"),
+    ("kaarne-application-tabs","icons/panel-left.svg","60642c396f98cf4ed79689d86b1dc0377e190aa5"),
+    ("preferences-system-windows","icons/panels-top-left.svg","574e4dea55337481f976f0a12148ca56979d9cc6"),
+    ("view-top-panel","icons/panel-top.svg","13b64ec79e88174d93b11fc1d1640e110a0fc49c"),
+    ("view-bottom-panel","icons/panel-bottom.svg","e7cca3d01bd234369227d0f3d71139a91b3bd4b6"),
+    ("view-grid","icons/grid-2x2.svg","097eb5c22baa6269361f431de8d6f82135da7495"),
+    ("preferences-desktop-locale","icons/languages.svg","c3c1486ee10dc0ec0c9a94f88171e62ca8dea9c8"),
+    ("input-keyboard","icons/keyboard.svg","254582887503f763af4e284f05bc858464ff664d"),
+    ("preferences-desktop-keyboard-shortcuts","icons/command.svg","69510a926ddf8ef911aea69d0b77f1370ca25c93"),
+    ("preferences-system-time","icons/calendar-clock.svg","ce254a444c61eaffcae30171117c6241c7d3a646"),
+    ("computer","icons/id-card.svg","71a4eeaa7f0ba254cae8dbb687b7a818f7cf187e"),
+    ("utilities-system-monitor","icons/cpu.svg","3fa43e824823bdaf8d0f74c7292834ebeddf6aba"),
+    ("view-app-grid","icons/grid-3x3.svg","6c714352e2c0c787fa075148b75983dbad4fdb45"),
+    ("drive-harddisk","icons/hard-drive.svg","080a23ed748ff2c51eab263f77af4523c18846d0"),
+    ("dialog-information","icons/info.svg","2a46eac2b55a1ead226035d1efa8721f6f08bd17"),
+    ("preferences-desktop-font","icons/case-sensitive.svg","4c0487795faefaae7d4ac0bbf3dd9d5eb0f76c6e"),
+    ("view-refresh","icons/refresh-cw.svg","c27b3a9677e35fb2353167b01553d3d4cc4e3091"),
+    ("display-brightness","icons/sun.svg","3ecadd68c530e3124e6378f32954c27659b79c11"),
+    ("weather-clear-night","icons/moon.svg","17bb18352c8195f20016b9d3f09630af1ae5c249"),
+    ("system-shutdown","icons/power.svg","bacd9d5337b68211662eef2b22733dc7b99d663e"),
+    ("preferences-system","icons/settings.svg","c044792780b2e15dec321e42920bb3b4bf66b144"),
+    ("go-home","icons/house.svg","8bf34bdc8dc48c3f9b557b3caeb3edb064bffba6"),
+    ("folder","icons/folder.svg","ef69b345f200f1542ad9a2dfca7d41d036910f4b"),
+    ("utilities-terminal","icons/terminal.svg","7091ea237988d5447b32bb7de49cef336912087f"),
+    ("window-close","icons/x.svg","e31794349d3eecea1b3ae8e974b68bb8f4becda7"),
+    ("emblem-ok","icons/check.svg","5abe1527434e7b251bde0661f99af96178976d8c"),
+    ("list-add","icons/plus.svg","41f92bb93eb6626368d71c9884127bbcf7d3ccdf"),
+    ("list-remove","icons/minus.svg","75093e27c20965c9e37fb9dcef9f939746c67578"),
+    ("system-search","icons/search.svg","64bcc7250adaf8c2f39621237d6e10b56114fbc7"),
+    ("document-edit","icons/pencil.svg","7384498e8679ff3c60effccb5723ed1672544e27"),
+    ("folder-new","icons/folder-plus.svg","661ebf4d8254e17cd0f0147c5c9f6a45bbfe9fe3"),
+    ("document-new","icons/file-plus.svg","e1e83ea01af1842dc014a60f0580cc5ba0df1cd6"),
+    ("system-log-out","icons/log-out.svg","efebcc3f52b526948d8f13f4da21e5f723b2aa44"),
+    ("system-suspend","icons/moon.svg","17bb18352c8195f20016b9d3f09630af1ae5c249"),
+    ("preferences-desktop","icons/layout-template.svg","ec9481ddd5eb9a7f540a7f5af9c5a3602624f9cd"),
+    ("document-open","icons/file.svg","7daf04c2f08aa3a856a87868655102b49d54faad"),
+    ("drive-harddisk-system","icons/hard-drive.svg","080a23ed748ff2c51eab263f77af4523c18846d0"),
+)
+def download_icon_theme():
+    import hashlib
+    import tempfile
+    import time
+    from urllib.request import urlopen
+    from concurrent.futures import ThreadPoolExecutor
+    root=Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"icons"
+    root.mkdir(parents=True,exist_ok=True)
+    name="KaarneLucide-0.468.0"
+    target=root/name
+    if (target/"index.theme").is_file():return name
+    if target.exists():raise ValueError(tr("Icon theme directory already exists"))
+    deadline=time.monotonic()+120
+    def fetch(path,expected):
+        if time.monotonic()>deadline:raise TimeoutError("Download timed out")
+        url="https://raw.githubusercontent.com/lucide-icons/lucide/"+LUCIDE_COMMIT+"/"+path
+        with urlopen(url,timeout=10) as response:data=response.read(65537)
+        if len(data)>65536 or hashlib.sha1(b"blob "+str(len(data)).encode()+b"\0"+data).hexdigest()!=expected:
+            raise ValueError("Icon source verification failed: "+path)
+        return data
+    unique={p:h for _,p,h in LUCIDE_ICONS}
+    unique["LICENSE"]=LUCIDE_LICENSE
+    with tempfile.TemporaryDirectory(prefix=".kaarne-lucide-",dir=root) as tmp:
+        stage=Path(tmp)/name
+        directory=stage/"scalable/actions"
+        directory.mkdir(parents=True)
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            values=dict(zip(unique,pool.map(lambda p:fetch(p,unique[p]),unique)))
+        for semantic,path,_ in LUCIDE_ICONS:
+            (directory/(semantic+"-symbolic.svg")).write_bytes(values[path].replace(b'currentColor',b'black'))
+        (stage/"LICENSE").write_bytes(values["LICENSE"])
+        (stage/"index.theme").write_text("[Icon Theme]\nName=Kaarne Lucide\nComment=Curated semantic UI icons\nInherits=hicolor\nDirectories=scalable/actions\n\n[scalable/actions]\nSize=48\nMinSize=16\nMaxSize=128\nType=Scalable\nContext=Actions\n",encoding="utf-8")
+        os.rename(stage,target)
+    return name
 
 KEYBOARD_DEFAULTS = (450, 320, 32, 1, 6, 100)
 KEYBOARD_MIN_GAP, KEYBOARD_MAX_GAP = 2, 14
@@ -147,22 +316,22 @@ def restore_xkb():
         layouts = [tuple(pair) for pair in json.loads(saved)]
         catalog = xkb_catalog()
         if not 1 <= len(layouts) <= 4 or any(pair not in catalog for pair in layouts):
-            raise ValueError("Saved XKB layouts are unavailable")
+            raise ValueError(tr("Saved XKB layouts are unavailable"))
         set_xkb(layouts)
 
 
 def save_keyboard(hold, double, height, numbers, gap, layouts, repeat=100):
     if not (200 <= hold <= 1200 and 150 <= double <= 700 and 22 <= height <= 42):
-        raise ValueError("Invalid keyboard timings or height")
+        raise ValueError(tr("Invalid keyboard timings or height"))
     if not KEYBOARD_MIN_GAP <= gap <= KEYBOARD_MAX_GAP:
-        raise ValueError("Invalid key spacing")
+        raise ValueError(tr("Invalid key spacing"))
     if layouts is not None:
         if not 1 <= len(layouts) <= 4 or len(set(layouts)) != len(layouts):
-            raise ValueError("Select one to four different keyboard layouts")
+            raise ValueError(tr("Select one to four different keyboard layouts"))
         current = xkb_current()
         if layouts != current:
             if any(pair not in xkb_catalog() for pair in layouts):
-                raise ValueError("Select available XKB layouts")
+                raise ValueError(tr("Select available XKB layouts"))
             set_xkb(layouts)
             try:
                 write_keyboard_setting("xkb-layouts.json", json.dumps(layouts) + "\n")
@@ -178,7 +347,7 @@ BUTTON_ACTIONS=("none","Left","Right","Up","Down","Page_Up","Page_Down","Home","
 BUTTON_DEFAULTS=("Left","none","none","Right","none","none","keyboard","recent-apps","none","Menu","refresh","none")
 def save_buttons(hold,double,actions):
     if not (300<=int(hold)<=2000 and 200<=int(double)<=750 and len(actions)==12 and all(a in BUTTON_ACTIONS for a in actions)):
-        raise ValueError("Invalid button bindings")
+        raise ValueError(tr("Invalid button bindings"))
     path=dpi_path().with_name("buttons.conf")
     path.parent.mkdir(parents=True,exist_ok=True)
     import tempfile
@@ -196,7 +365,7 @@ def touch_power_available():
     return bool(path and os.environ.get("KAARNE_PLATFORM") and read(path) in ("0","1"))
 def power_key_policy(single,double,interval):
     if single not in POWER_ACTIONS or double not in POWER_ACTIONS or not 200<=int(interval)<=750:
-        raise ValueError("Invalid power button policy")
+        raise ValueError(tr("Invalid power button policy"))
     return single+" "+double+" "+str(int(interval))
 
 def power_key_path():
@@ -217,7 +386,7 @@ def save_power_key(single,double,interval):
 def battery_thresholds(warning,critical):
     w,c=int(warning),int(critical)
     if not (5<=w<=30 and 2<=c<=10 and w>c):
-        raise ValueError("Warning must exceed shutdown; ranges 5–30 and 2–10 percent")
+        raise ValueError(tr("Warning must exceed shutdown; ranges 5–30 and 2–10 percent"))
     return str(w),str(c)
 
 def platform(op,*args):
@@ -230,13 +399,24 @@ def platform(op,*args):
     if op=="hostname": return run("hostnamectl","hostname",*args)
     if op=="governor":
         choices,_=governors()
-        if len(args)!=1 or args[0] not in choices: raise ValueError("Unsupported governor")
+        if len(args)!=1 or args[0] not in choices: raise ValueError(tr("Unsupported governor"))
         policies=sorted(Path("/sys/devices/system/cpu/cpufreq").glob("policy*/scaling_governor"))
         if not policies or not all(os.access(p,os.W_OK) for p in policies):
-            raise PermissionError("No authorized CPU settings provider")
+            raise PermissionError(tr("No authorized CPU settings provider"))
         for p in policies: p.write_text(args[0]+"\n")
         return ""
-    raise ValueError("Unsupported operation")
+    raise ValueError(tr("Unsupported operation"))
+
+def action_labels(actions):
+    names={"none":tr("No action"),"keyboard":tr("On-screen keyboard"),
+           "refresh":tr("Full refresh"),"light-toggle":tr("Toggle frontlight"),
+           "recent-apps":tr("Windows"),"desktop-home":tr("Home screen"),
+           "applications":tr("Applications"),"touch-toggle":tr("Touchscreen power"),
+           "lock":tr("Lock"),"light":tr("Toggle frontlight"),"sleep":tr("Sleep"),
+           "poweroff":tr("Power off")}
+    labels={a:names.get(a,a) for a in actions}
+    reverse={v:k for k,v in labels.items()}
+    return lambda a:labels.get(a,a),lambda a:reverse.get(a,a)
 
 def main(bindings=False, initial_page=None):
     import tkinter as tk
@@ -244,7 +424,7 @@ def main(bindings=False, initial_page=None):
     import queue
     import threading
     root=tk.Tk(className="KaarneKeyBindings" if bindings else "KaarneSystemSettings")
-    root.title("Kaarne — Key bindings" if bindings else "Kaarne — System settings")
+    root.title("Kaarne UI — "+(tr("Key bindings") if bindings else tr("System settings")))
     # Use a stable class on the managed wrapper; titles can be localized.
     root.wm_attributes("-type","normal")
     root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(790,root.winfo_screenheight()-80)}")
@@ -256,62 +436,51 @@ def main(bindings=False, initial_page=None):
     paper=colors["paper"];muted=colors["muted"];ink=colors["ink"]
     secondary=colors["secondary"];title=colors["title"]
     status=tk.StringVar(value="")
-    tk.Label(root,text="Key bindings" if bindings else "System settings",font=title,anchor="w",bg=paper,fg=ink).pack(fill="x",padx=24,pady=8)
-    # A single selector avoids clipped multi-tab headers on narrow readers.
-    section=tk.StringVar(); chooser=ttk.Combobox(root,textvariable=section,state="readonly");chooser.pack(fill="x",padx=24,pady=8)
-    page_host=ttk.Frame(root);page_host.pack(fill="both",expand=True,padx=24)
+    # The shell is the canonical navigation surface. A deep link opens a
+    # single focused section; the standalone invocation retains its selector.
+    heading=tk.StringVar(value=tr(initial_page) if initial_page else (tr("Key bindings") if bindings else tr("System settings")))
+    theme["header"](root,heading,lambda:close())
+    Choice=theme["Choice"];Stepper=theme["Stepper"]
+    section=tk.StringVar(); chooser=Choice(root,textvariable=section,state="readonly")
+    if initial_page is None: chooser.pack(fill="x",padx=24,pady=8)
+    page_host=ttk.Frame(root);page_host.pack(side="top",fill="both",expand=True,padx=24,pady=(0,8))
     pages={}; refreshers={}; initialized=set()
+    def selected_name():
+        return next((name for name in pages if tr(name)==section.get()),None)
     def choose(_=None):
         for frame in pages.values(): frame.pack_forget()
-        name=section.get()
+        name=selected_name()
         if name in pages:
+            heading.set(tr(name))
             pages[name].pack(fill="both",expand=True)
+            pages[name].reset()
             if name not in initialized and name in refreshers and not busy:
                 initialized.add(name);refreshers[name]()
     chooser.bind("<<ComboboxSelected>>",choose)
     tk.Label(root,textvariable=status,font=secondary,wraplength=max(240,min(540,root.winfo_screenwidth()-80)),anchor="w",justify="left",bg=paper,fg=muted).pack(fill="x",padx=24,pady=6)
     def close():
-        if busy and mutating:status.set("An operation is in progress. Close after it completes.")
+        if busy and mutating:status.set(tr("An operation is in progress. Close after it completes."))
         else:root.destroy()
     root.protocol("WM_DELETE_WINDOW",close)
     root.bind("<Escape>",lambda _:close())
-    ttk.Button(root,text="Close",command=close).pack(fill="x",padx=24,pady=8)
     def page(title):
-        outer=ttk.Frame(page_host);pages[title]=outer
-        canvas=tk.Canvas(outer,bg=paper,highlightthickness=0)
-        bar=ttk.Scrollbar(outer,orient="vertical",command=canvas.yview)
-        bar.pack(side="right",fill="y");canvas.pack(side="left",fill="both",expand=True)
-        canvas.configure(yscrollcommand=bar.set)
-        p=ttk.Frame(canvas,padding=8);item=canvas.create_window(0,0,anchor="nw",window=p)
-        p.bind("<Configure>",lambda _:canvas.configure(scrollregion=canvas.bbox("all")))
-        canvas.bind("<Configure>",lambda e:canvas.itemconfigure(item,width=e.width))
-        canvas.bind("<Button-4>",lambda _:canvas.yview_scroll(-1,"pages"))
-        canvas.bind("<Button-5>",lambda _:canvas.yview_scroll(1,"pages"))
-        # Wheel events over controls are forwarded only for non-editing widgets.
-        def wheel(e):
-            if e.widget.winfo_class() not in ("TCombobox","TEntry","Listbox","Entry","Scrollbar","TScrollbar"):
-                canvas.yview_scroll(-1 if e.num==4 else 1,"pages");return "break"
-        def bind_wheel(parent):
-            for child in parent.winfo_children():
-                if not getattr(child,"_kaarne_wheel",False):
-                    child.bind("<Button-4>",wheel,add="+");child.bind("<Button-5>",wheel,add="+");child._kaarne_wheel=True
-                bind_wheel(child)
-        outer.bind("<Map>",lambda _:bind_wheel(p))
-        chooser.configure(values=tuple(pages));return p
+        outer=theme["PagedForm"](page_host);pages[title]=outer
+        chooser.configure(values=tuple(tr(name) for name in pages));return outer.content
     def label(p,text):
-        widget=ttk.Label(p,text=text,wraplength=520)
+        widget=ttk.Label(p,text=tr(text),wraplength=520)
+        widget._kaarne_wrap=True;widget._kaarne_keep_next=True
         widget.pack(fill="x",pady=(12,4))
-        widget.bind("<Configure>",lambda e:widget.configure(wraplength=max(80,e.width-8)) if int(widget.cget("wraplength"))!=max(80,e.width-8) else None)
     action_buttons=[]
     busy=False;mutating=False;results=queue.Queue()
     def button(p,text,fn):
-        b=ttk.Button(p,text=text,command=fn);action_buttons.append(b);return b
+        primary=text.startswith("Apply") or text in ("Set date and time",)
+        b=ttk.Button(p,text=tr(text),command=fn,style="Primary.TButton" if primary else "TButton");action_buttons.append(b);return b
     def fail(exc):
-        status.set("Operation failed: "+(getattr(exc,"stderr",None) or str(exc)).strip()[:400])
-    def work(fn,done=None,*,mutation=False):
+        status.set(tr("Operation failed: ")+(getattr(exc,"stderr",None) or str(exc)).strip()[:400])
+    def work(fn,done=None,*,mutation=False,on_error=None):
         nonlocal busy,mutating
         if busy:return
-        busy=True;mutating=mutation;status.set("Applying…" if mutation else "Loading…")
+        busy=True;mutating=mutation;status.set(tr("Applying…") if mutation else tr("Loading…"))
         # Capture which buttons were usable; permission-disabled actions
         # must remain disabled after a different operation.
         enabled=[b for b in action_buttons if not b.instate(["disabled"])]
@@ -326,13 +495,15 @@ def main(bindings=False, initial_page=None):
             except queue.Empty:root.after(60,collect);return
             busy=False;mutating=False
             for b in enabled:b.state(["!disabled"])
-            if error:fail(error)
+            if error:
+                fail(error)
+                if on_error:on_error()
             else:
-                status.set("Saved" if mutation else "")
+                status.set(tr("Saved") if mutation else "")
                 if done:
                     try:done(value)
                     except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError) as exc:fail(exc)
-            name=section.get()
+            name=selected_name()
             if not busy and name in refreshers and name not in initialized:
                 initialized.add(name);refreshers[name]()
         root.after(60,collect)
@@ -343,7 +514,7 @@ def main(bindings=False, initial_page=None):
         try:fn()
         except (OSError,ValueError,subprocess.SubprocessError) as exc:fail(exc)
     custom=bool(os.environ.get("KAARNE_PLATFORM") and os.environ.get("KAARNE_SYSTEM_SETTINGS_CONTROL")=="1")
-    if custom and os.environ.get("KAARNE_SYSTEM_LOCALE_CONTROL")=="1":
+    if not bindings and custom and os.environ.get("KAARNE_SYSTEM_LOCALE_CONTROL")=="1":
         p=page("System language")
         locales={"English":"en_US.UTF-8","Русский":"ru_RU.UTF-8"}
         current=os.environ.get("LANG","")
@@ -352,92 +523,254 @@ def main(bindings=False, initial_page=None):
             ttk.Radiobutton(p,text=name,value=name,variable=language).pack(anchor="w",pady=8)
         label(p,"Applies at the next sign-in. Applications need their own translations.")
         button(p,"Apply",lambda:act(platform,"locale",locales[language.get()])).pack(fill="x",pady=8)
+    if not bindings:
+        p=page("Font")
+        label(p,"Interface font")
+        font_name=tk.StringVar(value=(read(font_path()).splitlines() or [tr("System default")])[0])
+        ttk.Label(p,textvariable=font_name).pack(fill="x",pady=8)
+        def pick_font():
+            path=theme["choose_file"](root,tr("Choose font"),{".ttf",".otf"})
+            if path:work(lambda:import_font(path),font_name.set,mutation=True)
+        def reset_font():
+            def reset():font_path().unlink(missing_ok=True);return tr("System default")
+            work(reset,font_name.set,mutation=True)
+        button(p,"Choose font",pick_font).pack(fill="x",pady=4)
+        button(p,"System default",reset_font).pack(fill="x",pady=4)
+        label(p,"The font applies to new settings windows and the desktop when this window closes.")
+        p=page("About system")
+        # Decode the existing repository banner with the disposable GdkPixbuf
+        # helper. Tk receives PNG; no SVG renderer is loaded into the shell.
+        helper=Path("/usr/libexec/kaarne/desktop")
+        banner=Path("/usr/share/kaarne/banner.svg")
+        if helper.is_file() and banner.is_file():
+            try:
+                data=subprocess.check_output([str(helper),"banner",str(banner)],timeout=5)
+                image=tk.PhotoImage(master=root,data=data)
+                picture=ttk.Label(p,image=image,anchor="center");picture.image=image;picture.pack(fill="x",pady=8)
+            except (OSError,subprocess.SubprocessError,tk.TclError):pass
+        release=os_release()
+        for name,value in ((tr("Kaarne UI"),"0.2.0"),(tr("Operating system"),release.get("PRETTY_NAME",release.get("NAME",""))),
+                           (tr("Kernel"),os.uname().release),(tr("Session"),"X11")):
+            if value:
+                row=ttk.Frame(p);row.pack(fill="x",pady=4)
+                ttk.Label(row,text=name,font=colors["secondary"],foreground=muted).pack(anchor="w")
+                ttk.Label(row,text=value,wraplength=520).pack(anchor="w")
+        p=page("Icon theme")
+        label(p,"Icon theme")
+        names=installed_icon_themes()
+        default=tr("System default")
+        icon_choice=tk.StringVar(value=read(icon_theme_path()) or default)
+        selection=Choice(p,textvariable=icon_choice,values=(default,*names),state="readonly")
+        selection.pack(fill="x",pady=8)
+        b=button(p,"Apply",lambda:act(save_icon_theme,"" if icon_choice.get()==default else icon_choice.get()))
+        b.pack(fill="x",pady=8)
+        if os.environ.get("KAARNE_ICON_THEME"):
+            b.state(["disabled"]);selection.state(["disabled"])
+            label(p,"The session environment overrides this setting.")
+        else:
+            label(p,"Applied when this window closes. Missing symbols use the Kaarne UI fallback.")
+            def downloaded(name):
+                selection.configure(values=(default,*installed_icon_themes()))
+                icon_choice.set(name)
+            button(p,"Download Lucide icons",lambda:work(download_icon_theme,downloaded,mutation=True)).pack(fill="x",pady=8)
     # CPU: intersection of available governors; no guessing hardware or frequency.
     choices,current=governors() if not bindings else ([],[])
     if choices:
         p=page("CPU");label(p,"CPU frequency governor")
         value=tk.StringVar(value=current[0] if len(set(current))==1 else "")
-        select=ttk.Combobox(p,values=choices,textvariable=value,state="readonly");select.pack(fill="x",pady=8)
+        radios=[]
+        for governor in choices:
+            radio=ttk.Radiobutton(p,text=governor,value=governor,variable=value)
+            radio.pack(fill="x",pady=4);radios.append(radio)
         def refresh_cpu():
             _,actual=governors()
-            status.set("Current: "+", ".join(sorted(set(actual))))
-        b=button(p,"Apply",lambda:act(platform,"governor",value.get(),refresh=refresh_cpu));b.pack(fill="x",pady=8)
-        if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")): b.state(["disabled"])
+            value.set(actual[0] if actual and len(set(actual))==1 else "")
+        def apply_governor():
+            requested=value.get()
+            if requested not in choices:return
+            work(lambda:platform("governor",requested),lambda _:refresh_cpu(),mutation=True,on_error=refresh_cpu)
+        b=button(p,"Apply",apply_governor);b.pack(fill="x",pady=8)
+        if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")):
+            b.state(["disabled"])
+            for radio in radios:radio.state(["disabled"])
     # Time, NTP and hostname: standard systemd interfaces.
     if not bindings and shutil.which("timedatectl"):
         p=page("Date & time")
         summary=tk.StringVar()
-        ttk.Label(p,textvariable=summary,wraplength=520).pack(fill="x")
+        summary_label=ttk.Label(p,textvariable=summary,wraplength=520);summary_label._kaarne_wrap=True;summary_label.pack(fill="x")
+        ntp=tk.BooleanVar();ntp_actual=[False];time_known=[False]
+        def show_time(result):
+            state=dict(line.split("=",1) for line in result.splitlines() if "=" in line)
+            if "Timezone" in state:zone.set(state["Timezone"])
+            if "NTP" in state:
+                ntp_actual[0]=state["NTP"]=="yes";ntp.set(ntp_actual[0]);time_known[0]=True
+                ntp_button.state(["!disabled"] if state.get("CanNTP","yes")=="yes" else ["disabled"])
+            summary.set(tr("Time synchronized") if state.get("NTPSynchronized")=="yes" else "")
         def refresh_time():
-            work(lambda:run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized"),summary.set)
-        for title,op in [("Enable automatic time","true"),("Disable automatic time","false")]:
-            button(p,title,lambda op=op:act(platform,"ntp",op,refresh=refresh_time)).pack(fill="x",pady=4)
+            work(lambda:run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized","-p","CanNTP"),show_time)
         label(p,"Time zone")
         zone=tk.StringVar(value=read("/etc/timezone"))
         zones=[]
-        combo=ttk.Combobox(p,textvariable=zone,values=zones);combo.pack(fill="x")
+        combo=Choice(p,textvariable=zone,values=zones);combo.pack(fill="x")
         def load_time():
             def fetch():return run("timedatectl","list-timezones").splitlines()
             def loaded(values):
                 zones[:]=values;combo.configure(values=zones);refresh_time()
             work(fetch,loaded)
         refreshers["Date & time"]=load_time
-        button(p,"Refresh",load_time).pack(fill="x",pady=4)
         def filter_zones(_):
             combo["values"]=[x for x in zones if zone.get().casefold() in x.casefold()]
         combo.bind("<KeyRelease>",filter_zones)
         def set_zone():
-            if zone.get() not in zones: raise ValueError("Select an available time zone")
+            if zone.get() not in zones: raise ValueError(tr("Select an available time zone"))
             act(platform,"timezone",zone.get(),refresh=refresh_time)
         button(p,"Apply time zone",lambda:validated(set_zone)).pack(fill="x",pady=4)
-        now=datetime.datetime.now()
-        date=tk.StringVar(value=now.strftime("%Y-%m-%d"));clock=tk.StringVar(value=now.strftime("%H:%M:%S"))
-        label(p,"Local date and time (automatic time must be off)")
-        row=ttk.Frame(p);row.pack(fill="x")
-        ttk.Entry(row,textvariable=date,width=12).pack(side="left",fill="x",expand=True)
-        ttk.Entry(row,textvariable=clock,width=10).pack(side="left",fill="x",expand=True)
-        button(p,"Set date and time",lambda:validated(lambda:act(platform,"set-time",local_time(date.get(),clock.get()),refresh=refresh_time))).pack(fill="x",pady=4)
+        def toggle_ntp():
+            requested=ntp.get();ntp.set(ntp_actual[0])
+            if busy or not time_known[0]:return
+            ntp_button.state(["disabled"])
+            def finished():
+                ntp_button.state(["!disabled"])
+            def success(_):
+                finished();refresh_time()
+            work(lambda:platform("ntp","true" if requested else "false"),success,mutation=True,on_error=finished)
+        ntp_button=ttk.Checkbutton(p,text=tr("Automatic time (NTP)"),variable=ntp,command=toggle_ntp)
+        ntp_button.pack(fill="x",pady=8);ntp_button.state(["disabled"])
+
     if not bindings and shutil.which("hostnamectl"):
         p=page("Identity");label(p,"Computer name")
         hostname=tk.StringVar(value=os.uname().nodename)
         ttk.Entry(p,textvariable=hostname).pack(fill="x")
         button(p,"Apply hostname",lambda:act(platform,"hostname",hostname.get())).pack(fill="x",pady=8)
+        for adapter in sorted(Path("/sys/class/net").glob("*")):
+            if adapter.name=="lo" or not (adapter/"device").exists():continue
+            address=read(adapter/"address")
+            if address:
+                label(p,adapter.name)
+                ttk.Label(p,text=address).pack(fill="x",pady=4)
     # Storage adapter has a narrowly scoped removable-media contract.
     storage=os.environ.get("KAARNE_STORAGE_COMMAND")
-    if not bindings and (storage or (shutil.which("lsblk") and shutil.which("udisksctl"))):
-        p=page("Storage");label(p,"Removable storage")
-        listframe,listing=theme["scroll_list"](p,colors,height=7);listframe.pack(fill="both",expand=True)
+    if not bindings and (storage or shutil.which("lsblk")):
+        p=page("Storage");label(p,"Disks and partitions")
+        listframe,listing=theme["paged_list"](p,colors,height=7);listframe.pack(fill="both",expand=True)
         devices=[]
         def list_devices():
             if storage:
                 raw=json.loads(run(storage,"list"))
-                return [(x["path"],x.get("label",""),x.get("size",""),x.get("mountpoints",[])) for x in raw]
-            return removable_devices(json.loads(run("lsblk","-J","-o","PATH,TYPE,RM,HOTPLUG,FSTYPE,LABEL,SIZE,MOUNTPOINTS")))
+                removable=[(x["path"],x.get("label",""),x.get("size",""),x.get("mountpoints",[])) for x in raw]
+            else:removable=[]
+            can_mount=bool(storage or shutil.which("udisksctl"))
+            info={}
+            try:
+                data=json.loads(run("lsblk","-J","-b","-o","PATH,TYPE,RM,HOTPLUG,FSTYPE,LABEL,SIZE,FSSIZE,FSUSED,FSAVAIL,FSUSE%,MOUNTPOINTS"))
+                if not storage and can_mount:removable=removable_devices(data)
+                def visit(node,parent=None):
+                    path=node.get("path","")
+                    if path.startswith("/dev/") and node.get("type") in ("disk","part","crypt","lvm") or path.startswith("/dev/") and str(node.get("type","")).startswith("raid"):
+                        info[path]=dict(node,parent=parent)
+                    for child in node.get("children",[]):visit(child,path)
+
+                for node in data.get("blockdevices",[]):visit(node)
+            except (OSError,ValueError,subprocess.SubprocessError):pass
+            records=[]
+            by_path={d[0]:d for d in removable}
+            for path,node in info.items():
+                record=by_path.pop(path,(path,node.get("label") or "",node.get("size") or "",[p for p in node.get("mountpoints") or [] if p]))
+                records.append((record,path in {x[0] for x in removable},node))
+            records.extend((record,True,{}) for record in by_path.values())
+            return records
         def show_devices(values):
             nonlocal devices
             devices=values;listing.delete(0,"end")
-            for dev,name,size,points in devices:
-                listing.insert("end",f"{dev} {name} {size} "+("Mounted" if points else "Not mounted"))
+            for (dev,name,size,points),allowed,info in devices:
+                listing.insert("end",("  ↳ " if info.get("parent") else "")+f"{dev} {name or ''} {info.get('fstype') or ''}".strip())
+            detail.set("");meter.set(None)
+            mount_button.state(["disabled"]);unmount_button.state(["disabled"])
+            if devices:listing.selection_set(0);show_device()
+        detail=tk.StringVar()
+        detail_label=ttk.Label(p,textvariable=detail,wraplength=520);detail_label._kaarne_wrap=True
+        detail_label.pack(fill="x",pady=8)
+        meter=theme["UsageBar"](p);meter.pack(fill="x",pady=4)
+        def readable_bytes(value):
+            try:
+                n=int(value)
+                return f"{n/1024**3:.2f} GiB" if n>=1024**3 else f"{n/1024**2:.1f} MiB"
+            except (ValueError,TypeError):return str(value or "—")
+        def show_device(*_):
+            selected=listing.curselection()
+            if not selected:return
+            (dev,name,size,points),allowed,info=devices[selected[0]]
+            fs=info.get("fstype") or "—"
+            pct=info.get("fsuse%")
+            try:used=max(0,min(100,int(str(pct).rstrip("%"))))
+            except (ValueError,TypeError):used=None
+            capacity=readable_bytes(info.get("size",size))
+            used_size=readable_bytes(info.get("fsused"))
+            free_size=readable_bytes(info.get("fsavail"))
+            detail.set(f"{dev}  ·  {fs}\n{tr('Capacity')}: {capacity}\n{tr('Used')}: {used_size}  ·  {tr('Available')}: {free_size}"+("\n"+", ".join(points) if points else ""))
+            meter.set(used)
+            mount_button.state(["!disabled" if allowed and not points else "disabled"])
+            unmount_button.state(["!disabled" if allowed and points else "disabled"])
+            pages["Storage"].schedule()
+        listing.bind("<<ListboxSelect>>",show_device)
         def refresh_storage():
             work(list_devices,show_devices)
         def storage_action(op):
             selected=listing.curselection()
-            if not selected: raise ValueError("Select a device")
-            dev,_,_,points=devices[selected[0]]
-            if op=="mount" and points: raise ValueError("Already mounted")
-            if op=="unmount" and not points: raise ValueError("Not mounted")
+            if not selected: raise ValueError(tr("Select a device"))
+            (dev,_,_,points),allowed,_=devices[selected[0]]
+            if not allowed:raise ValueError(tr("Only authorized removable media can be mounted or unmounted"))
+            if op=="mount" and points: raise ValueError(tr("Already mounted"))
+            if op=="unmount" and not points: raise ValueError(tr("Not mounted"))
             args=(storage,op,dev) if storage else ("udisksctl",op,"-b",dev,"--no-user-interaction")
             act(run,*args,refresh=refresh_storage)
-        for title,op in [("Mount","mount"),("Unmount safely","unmount")]:
-            button(p,title,lambda op=op:validated(lambda:storage_action(op))).pack(fill="x",pady=4)
+        mount_button=button(p,"Mount",lambda:validated(lambda:storage_action("mount")));mount_button.pack(fill="x",pady=4)
+        unmount_button=button(p,"Unmount safely",lambda:validated(lambda:storage_action("unmount")));unmount_button.pack(fill="x",pady=4)
+        mount_button.state(["disabled"]);unmount_button.state(["disabled"])
         button(p,"Refresh",refresh_storage).pack(fill="x",pady=4)
         refreshers["Storage"]=refresh_storage
     if not bindings and shutil.which("xrdb"):
         p=page("Scaling")
         label(p,"Application DPI (new application windows)")
         dpi=tk.StringVar(value=read(dpi_path()) or "auto")
-        ttk.Combobox(p,textvariable=dpi,values=DPI_VALUES,state="readonly").pack(fill="x")
-        button(p,"Apply DPI",lambda:act(save_dpi,dpi.get())).pack(fill="x",pady=8)
+        choice=Choice(p,textvariable=dpi,values=DPI_VALUES,state="readonly");choice.pack(fill="x")
+        def preview_dpi():
+            value=dpi.get()
+            if value not in DPI_VALUES or busy:return
+            try:
+                previous=dpi_resource()
+                apply_dpi(value)
+                accepted=False
+                try:
+                    win,finish,wait=theme["dialog"](root,tr("Confirm DPI"))
+                    remaining=tk.StringVar(master=win)
+                    ttk.Label(win,text=tr("Keep this display scale? New application windows use it."),wraplength=560).pack(fill="x",padx=24,pady=8)
+                    ttk.Label(win,text="Aa 123",font=(colors["body"][0],-max(16,min(72,round(24*(96 if value=="auto" else int(value))/96)))),anchor="center").pack(fill="x",padx=24,pady=8)
+                    ttk.Label(win,textvariable=remaining).pack(fill="x",padx=24,pady=8)
+                    import time
+                    deadline=time.monotonic()+10
+                    ttk.Button(win,text=tr("Keep"),style="Primary.TButton",command=lambda:finish(time.monotonic()<deadline)).pack(fill="x",padx=24,pady=4)
+                    ttk.Button(win,text=tr("Revert"),command=lambda:finish(False)).pack(fill="x",padx=24,pady=4)
+                    def tick():
+                        import math
+                        left=max(0,math.ceil(deadline-time.monotonic()))
+                        remaining.set(tr("Reverting in %d s")%left)
+                        if not left:finish(False)
+                        else:win.after(150,tick)
+                    tick()
+                    accepted=bool(wait())
+                    if accepted:persist_dpi(value)
+                except Exception:
+                    accepted=False
+                    raise
+                finally:
+                    if not accepted:
+                        restore_dpi_resource(previous)
+                        dpi.set(read(dpi_path()) or "auto")
+                status.set(tr("Saved") if accepted else tr("Display scale restored"))
+            except (OSError,ValueError,subprocess.SubprocessError,tk.TclError) as exc:fail(exc)
+        choice.bind("<<ComboboxSelected>>",lambda e:preview_dpi())
+        label(p,"Select a scale. It is saved only after confirmation within 10 seconds.")
     if not bindings and shutil.which("kaarne-keyboard"):
         p=page("Keyboard")
         h,d,percent,number_row,gap,repeat_ms=keyboard_preferences()
@@ -447,23 +780,23 @@ def main(bindings=False, initial_page=None):
         numbers=tk.BooleanVar(value=number_row)
         key_gap=tk.IntVar(value=gap)
         label(p,"Hold time (ms)")
-        ttk.Combobox(p,textvariable=keyboard_hold,values=KEYBOARD_HOLD,state="readonly").pack(fill="x")
+        Choice(p,textvariable=keyboard_hold,values=KEYBOARD_HOLD,state="readonly").pack(fill="x")
         label(p,"Shift double-tap time (ms)")
-        ttk.Combobox(p,textvariable=keyboard_double,values=KEYBOARD_DOUBLE,state="readonly").pack(fill="x")
+        Choice(p,textvariable=keyboard_double,values=KEYBOARD_DOUBLE,state="readonly").pack(fill="x")
         label(p,"Keyboard height (% of screen)")
-        ttk.Spinbox(p,textvariable=height,from_=22,to=42,state="readonly").pack(fill="x")
-        ttk.Checkbutton(p,text="Show number row",variable=numbers).pack(anchor="w",pady=6)
+        Stepper(p,textvariable=height,from_=22,to=42,state="readonly").pack(fill="x")
+        ttk.Checkbutton(p,text=tr("Show number row"),variable=numbers).pack(anchor="w",pady=6)
         label(p,"Key spacing (px)")
-        ttk.Spinbox(p,textvariable=key_gap,from_=KEYBOARD_MIN_GAP,to=KEYBOARD_MAX_GAP,
+        Stepper(p,textvariable=key_gap,from_=KEYBOARD_MIN_GAP,to=KEYBOARD_MAX_GAP,
                     increment=1,state="readonly").pack(fill="x")
         repeat=tk.IntVar(value=repeat_ms)
         label(p,"Backspace repeat interval (ms)")
-        ttk.Spinbox(p,textvariable=repeat,from_=50,to=500,increment=10,state="readonly").pack(fill="x")
+        Stepper(p,textvariable=repeat,from_=50,to=500,increment=10,state="readonly").pack(fill="x")
         preview=tk.BooleanVar()
         def hide_preview():
             run("kaarne-keyboard","--hide-for",str(root.winfo_id()))
             preview.set(False)
-            preview_button.configure(text="Preview")
+            preview_button.configure(text=tr("Preview"))
         def toggle_preview():
             if preview.get():
                 hide_preview()
@@ -471,11 +804,11 @@ def main(bindings=False, initial_page=None):
                 run("kaarne-keyboard","--preview-for",str(root.winfo_id()),str(height.get()),
                     str(int(numbers.get())),str(key_gap.get()))
                 preview.set(True)
-                preview_button.configure(text="Close preview")
+                preview_button.configure(text=tr("Close preview"))
         preview_button=button(p,"Preview",lambda:validated(toggle_preview))
         preview_button.pack(fill="x",pady=4)
         def close_keyboard_preview(*_):
-            if preview.get() and section.get()!="Keyboard":
+            if preview.get() and selected_name()!="Keyboard":
                 hide_preview()
         section.trace_add("write",close_keyboard_preview)
         def keyboard_on_destroy(event):
@@ -502,7 +835,7 @@ def main(bindings=False, initial_page=None):
                     field.configure(values=values,state="normal")
             for _ in range(4):
                 variable=tk.StringVar()
-                field=ttk.Combobox(p,textvariable=variable,state="disabled")
+                field=Choice(p,textvariable=variable,state="disabled")
                 field.pack(fill="x",pady=2)
                 def filter_layouts(*_,variable=variable,field=field):
                     value=variable.get()
@@ -517,7 +850,7 @@ def main(bindings=False, initial_page=None):
             if by_label:
                 names=[v.get() for v,_ in layout_fields if v.get()]
                 if any(name not in by_label for name in names):
-                    raise ValueError("Select a layout from the system list")
+                    raise ValueError(tr("Select a layout from the system list"))
                 layouts=[by_label[name] for name in names]
             if preview.get():
                 hide_preview()
@@ -533,19 +866,18 @@ def main(bindings=False, initial_page=None):
         hold=tk.StringVar(value=raw[0]);double=tk.StringVar(value=raw[1])
         label(p,"Hold / double interval (ms)")
         timers=ttk.Frame(p);timers.pack(fill="x")
-        ttk.Combobox(timers,textvariable=hold,values=(300,500,750,1000,1500,2000),state="readonly",width=6).pack(side="left")
-        ttk.Combobox(timers,textvariable=double,values=(200,250,300,350,400,450,500,600,750),state="readonly",width=6).pack(side="left")
-        display_action=lambda a: "Touchscreen power" if a=="touch-toggle" else a
-        stored_action=lambda a: "touch-toggle" if a=="Touchscreen power" else a
+        Choice(timers,textvariable=hold,values=(300,500,750,1000,1500,2000),state="readonly",width=6).pack(side="left")
+        Choice(timers,textvariable=double,values=(200,250,300,350,400,450,500,600,750),state="readonly",width=6).pack(side="left")
+        display_action,stored_action=action_labels(BUTTON_ACTIONS)
         entries=[tk.StringVar(value=display_action(a)) for a in raw[2:]]
         available=tuple(a for a in BUTTON_ACTIONS if a!="touch-toggle" or (touch_power_available() and not os.environ.get("KAARNE_POINTER_FALLBACK")))
         if "touch-toggle" in available: label(p,"Touchscreen power: repeat the same physical gesture to restore touch. Reboot also restores it.")
-        for k,name in enumerate(("Left","Right","Home","Menu")):
-            label(p,name+" — short / hold / double")
-            for j,gesture in enumerate(("Short","Hold","Double")):
+        for k,name in enumerate((tr("Left"),tr("Right"),tr("Home"),tr("Menu"))):
+            label(p,name+tr(" — short / hold / double"))
+            for j,gesture in enumerate((tr("Short"),tr("Hold"),tr("Double"))):
                 line=ttk.Frame(p);line.pack(fill="x",pady=4)
-                ttk.Label(line,text=gesture,width=7).pack(side="left")
-                ttk.Combobox(line,textvariable=entries[k*3+j],values=tuple(map(display_action,available)),state="readonly",width=10).pack(side="left",expand=True,fill="x")
+                ttk.Label(line,text=gesture,width=9).pack(side="left")
+                Choice(line,textvariable=entries[k*3+j],values=tuple(map(display_action,available)),state="readonly",width=10).pack(side="left",expand=True,fill="x")
         button(p,"Apply",lambda:act(save_buttons,hold.get(),double.get(),[stored_action(v.get()) for v in entries])).pack(fill="x",pady=8)
     if os.environ.get("KAARNE_POWER_KEY_CONTROL")=="1":
         p=page("Power button")
@@ -554,16 +886,15 @@ def main(bindings=False, initial_page=None):
             power_key_policy(single,power_double,interval)
         except ValueError:
             single,power_double,interval="lock","light","350"
-        display_action=lambda a: "Touchscreen power" if a=="touch-toggle" else a
-        stored_action=lambda a: "touch-toggle" if a=="Touchscreen power" else a
+        display_action,stored_action=action_labels(POWER_ACTIONS)
         s=tk.StringVar(value=display_action(single));d=tk.StringVar(value=display_action(power_double));i=tk.StringVar(value=interval)
         power_choices=tuple(a for a in POWER_ACTIONS if a!="touch-toggle" or touch_power_available())
         label(p,"Single press")
-        ttk.Combobox(p,textvariable=s,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
+        Choice(p,textvariable=s,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
         label(p,"Double press")
-        ttk.Combobox(p,textvariable=d,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
+        Choice(p,textvariable=d,values=tuple(map(display_action,power_choices)),state="readonly").pack(fill="x")
         label(p,"Double-press interval (ms)")
-        ttk.Combobox(p,textvariable=i,values=(200,250,300,350,400,450,500,600,750),state="readonly").pack(fill="x")
+        Choice(p,textvariable=i,values=(200,250,300,350,400,450,500,600,750),state="readonly").pack(fill="x")
         button(p,"Apply",lambda:act(save_power_key,stored_action(s.get()),stored_action(d.get()),i.get())).pack(fill="x",pady=8)
         label(p,"Sleep uses the mode selected in Power & Battery.")
     if not bindings and custom and os.environ.get("KAARNE_BATTERY_POLICY_CONTROL")=="1":
@@ -578,12 +909,25 @@ def main(bindings=False, initial_page=None):
         refreshers["Battery"]=refresh_battery
         button(p,"Refresh",refresh_battery).pack(fill="x",pady=4)
         label(p,"Warning (%)")
-        ttk.Combobox(p,textvariable=w,values=tuple(range(5,31)),state="readonly").pack(fill="x")
+        Choice(p,textvariable=w,values=tuple(range(5,31)),state="readonly").pack(fill="x")
         label(p,"Shutdown (%)")
-        ttk.Combobox(p,textvariable=c,values=tuple(range(2,11)),state="readonly").pack(fill="x")
+        Choice(p,textvariable=c,values=tuple(range(2,11)),state="readonly").pack(fill="x")
         button(p,"Apply thresholds",lambda:validated(lambda:act(platform,"battery-settings",*battery_thresholds(w.get(),c.get()),refresh=refresh_battery))).pack(fill="x",pady=8)
         label(p,"Emergency protection remains active even when the desktop is closed.")
-    if pages: section.set(initial_page if initial_page in pages else next(iter(pages)));choose()
+    if initial_page is not None:
+        root.title("Kaarne UI — "+tr(initial_page))
+        if initial_page in pages:
+            section.set(tr(initial_page));choose()
+        else:
+            status.set(tr("This section is not available on this system."))
+    elif pages:
+        section.set(tr(next(iter(pages))));choose()
+    else:
+        status.set(tr("No settings are available on this system."))
+    # The focused section has real geometry before its first input event.
+    root.update_idletasks()
+    active=pages.get(selected_name())
+    if active is not None:active.reflow()
     root.mainloop()
 
 if __name__=="__main__":
@@ -596,6 +940,8 @@ if __name__=="__main__":
         main(True)
     elif sys.argv[1:]==["--locale"]:
         main(initial_page="System language")
+    elif len(sys.argv)==3 and sys.argv[1]=="--section" and sys.argv[2] in ("System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery","Icon theme","Font","About system"):
+        main(initial_page=sys.argv[2])
     elif len(sys.argv)==1:
         main()
     else:

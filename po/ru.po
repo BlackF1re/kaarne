@@ -704,3 +704,492 @@ msgstr "Не удалось открыть настройки; см. журна�
 
 msgid "Quick settings: Super + F3"
 msgstr "Быстрые настройки: Super + F3"
+
+msgid "USB"
+msgstr "USB"
+
+msgid "Personalization"
+msgstr "Персонализация"
+
+msgid "Home screen"
+msgstr "Главный экран"
+
+msgid "Date & time"
+msgstr "Дата и время"
+
+msgid "Identity"
+msgstr "Идентификация"
+
+msgid "Performance"
+msgstr "Производительность"
+
+msgid "About system"
+msgstr "О системе"
+
+msgid "Connection and device"
+msgstr "Подключение и устройство"
+
+msgid "Interface"
+msgstr "Интерфейс"
+
+msgid "Input"
+msgstr "Ввод"
+
+msgid "Application DPI"
+msgstr "DPI приложений"
+
+msgid "Icon theme"
+msgstr "Тема пиктограмм"
+
+msgid "Battery protection"
+msgstr "Защита аккумулятора"
+
+msgid "Warning and shutdown thresholds"
+msgstr "Пороги предупреждения и выключения"
+
+msgid "Close the open settings window before opening another section."
+msgstr "Закрой открытое окно настроек перед переходом в другой раздел."
+
+msgid "Use YYYY-MM-DD and HH:MM:SS"
+msgstr "Используй форматы ГГГГ-ММ-ДД и ЧЧ:ММ:СС"
+
+msgid "Unsupported DPI"
+msgstr "Неподдерживаемое значение DPI"
+
+msgid "Select an installed icon theme"
+msgstr "Выбери установленную тему пиктограмм"
+
+msgid "Saved XKB layouts are unavailable"
+msgstr "Сохранённые раскладки XKB недоступны"
+
+msgid "Invalid keyboard timings or height"
+msgstr "Некорректные интервалы или высота клавиатуры"
+
+msgid "Invalid key spacing"
+msgstr "Некорректное расстояние между клавишами"
+
+msgid "Select one to four different keyboard layouts"
+msgstr "Выбери от одной до четырёх различных раскладок"
+
+msgid "Select available XKB layouts"
+msgstr "Выбери доступные раскладки XKB"
+
+msgid "Invalid button bindings"
+msgstr "Некорректное назначение кнопок"
+
+msgid "Invalid power button policy"
+msgstr "Некорректные настройки кнопки питания"
+
+msgid "Warning must exceed shutdown; ranges 5–30 and 2–10 percent"
+msgstr "Порог предупреждения должен превышать порог выключения; диапазоны 5–30 и 2–10 процентов"
+
+msgid "Unsupported governor"
+msgstr "Неподдерживаемый режим управления частотой"
+
+msgid "No authorized CPU settings provider"
+msgstr "Нет авторизованного провайдера настроек процессора"
+
+msgid "Unsupported operation"
+msgstr "Неподдерживаемая операция"
+
+msgid "No action"
+msgstr "Без действия"
+
+msgid "Toggle frontlight"
+msgstr "Переключить подсветку"
+
+msgid "Touchscreen power"
+msgstr "Питание сенсора"
+
+msgid "An operation is in progress. Close after it completes."
+msgstr "Выполняется операция. Закрой окно после её завершения."
+
+msgid "Operation failed: "
+msgstr "Ошибка операции: "
+
+msgid "Saved"
+msgstr "Сохранено"
+
+msgid "Current: "
+msgstr "Текущее значение: "
+
+msgid "Enable automatic time"
+msgstr "Включить автоматическое время"
+
+msgid "Disable automatic time"
+msgstr "Выключить автоматическое время"
+
+msgid "Select an available time zone"
+msgstr "Выбери доступный часовой пояс"
+
+msgid "Mounted"
+msgstr "Подключено"
+
+msgid "Not mounted"
+msgstr "Не подключено"
+
+msgid "Select a device"
+msgstr "Выбери устройство"
+
+msgid "Already mounted"
+msgstr "Уже подключено"
+
+msgid "Mount"
+msgstr "Подключить"
+
+msgid "Unmount safely"
+msgstr "Безопасно отключить"
+
+msgid "Show number row"
+msgstr "Показывать ряд цифр"
+
+msgid "Preview"
+msgstr "Предпросмотр"
+
+msgid "Close preview"
+msgstr "Закрыть предпросмотр"
+
+msgid "Select a layout from the system list"
+msgstr "Выбери раскладку из системного списка"
+
+msgid "Menu"
+msgstr "Меню"
+
+msgid " — short / hold / double"
+msgstr " — нажатие / удержание / двойное нажатие"
+
+msgid "Short"
+msgstr "Нажатие"
+
+msgid "Hold"
+msgstr "Удержание"
+
+msgid "Double"
+msgstr "Двойное"
+
+msgid "This section is not available on this system."
+msgstr "Этот раздел недоступен в данной системе."
+
+msgid "No settings are available on this system."
+msgstr "В данной системе нет доступных настроек."
+
+msgid "System language"
+msgstr "Язык системы"
+
+msgid "CPU"
+msgstr "Процессор"
+
+msgid "Scaling"
+msgstr "Масштабирование"
+
+msgid "Buttons"
+msgstr "Кнопки"
+
+msgid "Power button"
+msgstr "Кнопка питания"
+
+msgid "Applies at the next sign-in. Applications need their own translations."
+msgstr "Применяется при следующем входе. Приложения используют собственные переводы."
+
+msgid "Apply"
+msgstr "Применить"
+
+msgid "The session environment overrides this setting."
+msgstr "Эта настройка переопределена окружением сеанса."
+
+msgid "Applied when this window closes. Missing symbols use the Kaarne UI fallback."
+msgstr "Применяется после закрытия окна. Недостающие пиктограммы берутся из резервной темы Kaarne UI."
+
+msgid "CPU frequency governor"
+msgstr "Режим управления частотой процессора"
+
+msgid "Time zone"
+msgstr "Часовой пояс"
+
+msgid "Refresh"
+msgstr "Обновить"
+
+msgid "Apply time zone"
+msgstr "Применить часовой пояс"
+
+msgid "Local date and time (automatic time must be off)"
+msgstr "Местная дата и время (автоматическое время должно быть выключено)"
+
+msgid "Set date and time"
+msgstr "Установить дату и время"
+
+msgid "Computer name"
+msgstr "Имя компьютера"
+
+msgid "Apply hostname"
+msgstr "Применить имя компьютера"
+
+msgid "Removable storage"
+msgstr "Съёмные накопители"
+
+msgid "Application DPI (new application windows)"
+msgstr "DPI приложений (для новых окон)"
+
+msgid "Apply DPI"
+msgstr "Применить DPI"
+
+msgid "Hold time (ms)"
+msgstr "Время удержания (мс)"
+
+msgid "Shift double-tap time (ms)"
+msgstr "Интервал двойного нажатия Shift (мс)"
+
+msgid "Keyboard height (% of screen)"
+msgstr "Высота клавиатуры (% экрана)"
+
+msgid "Key spacing (px)"
+msgstr "Расстояние между клавишами (пкс)"
+
+msgid "Backspace repeat interval (ms)"
+msgstr "Интервал повтора Backspace (мс)"
+
+msgid "Keyboard layouts (up to four, in switching order)"
+msgstr "Раскладки клавиатуры (до четырёх, в порядке переключения)"
+
+msgid "Hold / double interval (ms)"
+msgstr "Интервалы удержания и двойного нажатия (мс)"
+
+msgid "Touchscreen power: repeat the same physical gesture to restore touch. Reboot also restores it."
+msgstr "Питание сенсора: повтори то же действие физической кнопкой, чтобы вернуть сенсорный ввод. Перезагрузка также восстанавливает его."
+
+msgid "Single press"
+msgstr "Одиночное нажатие"
+
+msgid "Double press"
+msgstr "Двойное нажатие"
+
+msgid "Double-press interval (ms)"
+msgstr "Интервал двойного нажатия (мс)"
+
+msgid "Sleep uses the mode selected in Power & Battery."
+msgstr "Сон использует режим из раздела «Питание и аккумулятор»."
+
+msgid "System-enforced warning and shutdown thresholds while discharging"
+msgstr "Системные пороги предупреждения и выключения при разряде"
+
+msgid "Warning (%)"
+msgstr "Предупреждение (%)"
+
+msgid "Shutdown (%)"
+msgstr "Выключение (%)"
+
+msgid "Apply thresholds"
+msgstr "Применить пороги"
+
+msgid "Emergency protection remains active even when the desktop is closed."
+msgstr "Аварийная защита действует даже при закрытом окружении."
+
+msgid "Wi-Fi networks"
+msgstr "Сети Wi-Fi"
+
+msgid "Open network"
+msgstr "Открытая сеть"
+
+msgid "Saved network"
+msgstr "Сохранённая сеть"
+
+msgid "Connecting…"
+msgstr "Подключение…"
+
+msgid "Disconnecting…"
+msgstr "Отключение…"
+
+msgid "Roaming…"
+msgstr "Переключение сети…"
+
+msgid "No iwd station. Enable Wi-Fi first."
+msgstr "Нет доступного адаптера iwd. Сначала включи Wi-Fi."
+
+msgid "Working…"
+msgstr "Выполняется…"
+
+msgid "Invalid network response"
+msgstr "Некорректный ответ сетевой службы"
+
+msgid "Enterprise network must be provisioned by the system administrator."
+msgstr "Корпоративную сеть должен настроить системный администратор."
+
+msgid "Wi-Fi password"
+msgstr "Пароль Wi-Fi"
+
+msgid "Password (leave empty for saved credentials):"
+msgstr "Пароль (оставь пустым для сохранённых данных):"
+
+msgid "Invalid password"
+msgstr "Некорректный пароль"
+
+msgid "Scan"
+msgstr "Поиск сетей"
+
+msgid "Connect"
+msgstr "Подключиться"
+
+msgid "Disconnect"
+msgstr "Отключиться"
+
+msgid "Choose, rotate, zoom and drag to crop"
+msgstr "Выбери изображение, поверни, увеличь и перетащи для кадрирования"
+
+msgid "Zoom"
+msgstr "Масштаб"
+
+msgid "Choose image"
+msgstr "Выбрать изображение"
+
+msgid "Rotate 90°"
+msgstr "Повернуть на 90°"
+
+msgid "Save image"
+msgstr "Сохранить"
+
+msgid "Use white screen"
+msgstr "Белый экран"
+
+msgid "Images"
+msgstr "Изображения"
+
+msgid "All files"
+msgstr "Все файлы"
+
+msgid "Image exceeds the 12 megapixel memory limit"
+msgstr "Изображение превышает ограничение в 12 мегапикселей"
+
+msgid "Image error"
+msgstr "Ошибка изображения"
+
+msgid "Choose an image first."
+msgstr "Сначала выбери изображение."
+
+msgid "Power-off screen updated"
+msgstr "Изображение выключения обновлено"
+
+msgid "Save failed"
+msgstr "Не удалось сохранить"
+
+msgid "Replace the saved power-off image with a white screen?"
+msgstr "Заменить сохранённое изображение выключения белым экраном?"
+
+msgid "White power-off screen selected"
+msgstr "Выбран белый экран выключения"
+
+msgid "Saving…"
+msgstr "Сохранение…"
+
+msgid "Charge: %d%%"
+msgstr "Заряд: %d%%"
+
+msgid "Battery voltage: %.2f V"
+msgstr "Напряжение аккумулятора: %.2f В"
+
+msgid "Input voltage: %.2f V"
+msgstr "Входное напряжение: %.2f В"
+
+msgid "CPU governor"
+msgstr "Регулятор частоты процессора"
+
+msgid "Power saving"
+msgstr "Энергосбережение"
+
+msgid "Panel size: %d px"
+msgstr "Размер панели: %d пкс"
+
+msgid "Unsupported file type"
+msgstr "Неподдерживаемый тип файла"
+
+msgid "Font"
+msgstr "Шрифт"
+
+msgid "Interface font"
+msgstr "Шрифт интерфейса"
+
+msgid "Choose font"
+msgstr "Выбрать шрифт"
+
+msgid "Select a TTF or OTF font under 16 MiB"
+msgstr "Выбери TTF или OTF до 16 МиБ"
+
+msgid "Fontconfig tools unavailable"
+msgstr "Утилиты Fontconfig недоступны"
+
+msgid "Invalid font family"
+msgstr "Некорректное семейство шрифта"
+
+msgid "The font applies to new settings windows and the desktop when this window closes."
+msgstr "Шрифт применяется в новых окнах настроек и на рабочем столе после закрытия этого окна."
+
+msgid "Operating system"
+msgstr "Операционная система"
+
+msgid "Kernel"
+msgstr "Ядро"
+
+msgid "Session"
+msgstr "Сеанс"
+
+msgid "Kaarne UI"
+msgstr "Kaarne UI"
+
+msgid "Time synchronized"
+msgstr "Время синхронизировано"
+
+msgid "Automatic time (NTP)"
+msgstr "Автоматическое время (NTP)"
+
+msgid "Confirm DPI"
+msgstr "Подтверждение масштаба"
+
+msgid "Keep this display scale? New application windows use it."
+msgstr "Сохранить масштаб? Он применяется к новым окнам приложений."
+
+msgid "Keep"
+msgstr "Сохранить"
+
+msgid "Revert"
+msgstr "Вернуть"
+
+msgid "Reverting in %d s"
+msgstr "Возврат через %d с"
+
+msgid "Display scale restored"
+msgstr "Масштаб восстановлен"
+
+msgid "Select a scale. It is saved only after confirmation within 10 seconds."
+msgstr "Выбери масштаб. Он сохраняется только при подтверждении в течение 10 секунд."
+
+msgid "Disks and partitions"
+msgstr "Диски и разделы"
+
+msgid "Capacity"
+msgstr "Объём"
+
+msgid "Available"
+msgstr "Свободно"
+
+msgid "Only authorized removable media can be mounted or unmounted"
+msgstr "Монтировать и извлекать можно только разрешённые съёмные накопители"
+
+msgid "Download Lucide icons"
+msgstr "Загрузить пиктограммы Lucide"
+
+msgid "Icon theme directory already exists"
+msgstr "Каталог темы пиктограмм уже существует"
+
+msgid "Used"
+msgstr "Занято"
+
+msgid "Default"
+msgstr "По умолчанию"
+
+msgid "Light sleep"
+msgstr "Лёгкий сон"
+
+msgid "Charge label"
+msgstr "Процент заряда"
+
+msgid "Wi-Fi signal"
+msgstr "Сигнал Wi-Fi"

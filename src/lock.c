@@ -51,6 +51,19 @@ static int random_bytes(void *buf,size_t n){
     }
     return 1;
 }
+static void setup_theme(Lock *l){
+    char path[4096];const char *end=strrchr(l->path,'/');if(!end)return;
+    int n=snprintf(path,sizeof path,"%.*s/desktop.conf",(int)(end-l->path),l->path);
+    if(n<=0||(size_t)n>=sizeof path)return;
+    FILE *file=fopen(path,"r");if(!file)return;
+    char line[512];int theme=0,font=100,v;
+    while(fgets(line,sizeof line,file)){
+        if(sscanf(line,"theme=%d",&v)==1&&v>=0&&v<=2)theme=v;
+        if(sscanf(line,"font=%d",&v)==1&&v>=85&&v<=120)font=v;
+    }
+    fclose(file);ku_theme(&l->ui,theme);ku_font_scale(&l->ui,font);
+    XSetWindowBackground(l->d,l->win,l->ui.colors[KU_PAPER].pixel);
+}
 static int config_path(char *p,size_t n){
     const char *base=getenv("XDG_CONFIG_HOME");int len;
     if(base&&base[0]=='/')len=snprintf(p,n,"%s/kaarne/lock.conf",base);
@@ -189,14 +202,18 @@ static void draw(Lock *l){
     l->previous_stage=l->stage;l->previous_pattern=l->cfg.pattern;l->previous_rows=l->cfg.rows;l->previous_cols=l->cfg.cols;l->previous_w=w;l->previous_h=h;
     memset(l->controls,0,sizeof l->controls);memset(l->keys,0,sizeof l->keys);
     if(l->stage==0){
-        int wide=min(600,w-32),x=(w-wide)/2,step=min(68,max(42,(h-100)/9)),y=64;
-        label(l,(KuRect){0,4,w,56},KU_TITLE,_("Screen lock"));
+        int wide=min(600,w-48),x=(w-wide)/2,step=68,y=64;
+        bool compact=h<620&&w>=440;
+        if(h<460&&!compact)step=min(68,max(42,(h-68)/7));
+        ku_icon_button(c,(KuRect){24,0,64,64},KU_LEFT,0);
+        ku_text(c,(KuRect){104,0,w-128,64},KU_TITLE,KU_INK,_("Screen lock"),false);
         const char *names[]={_("Pattern"),_("Shuffle digits"),_("Show digits"),_("Show connecting lines"),_("Show selected points")};
         int values[]={l->cfg.pattern,l->cfg.shuffle,l->cfg.reveal,l->cfg.lines,l->cfg.points};
         for(int i=0;i<5;i++){
-            l->controls[i]=(KuRect){x,y,wide,step-4};
-            ku_checkbox(c,l->controls[i],names[i],values[i]?KU_SELECTED:0);y+=step;
+            l->controls[i]=(KuRect){x+(compact?(i%2)*(wide/2+4):0),y+(compact?i/2:i)*step,compact?wide/2-4:wide,step-4};
+            ku_checkbox(c,l->controls[i],names[i],values[i]?KU_SELECTED:0);
         }
+        y+=(compact?3:5)*step;
         char str[64];snprintf(str,sizeof str,_("Grid columns: %d"),l->cfg.cols);
         l->controls[5]=(KuRect){x,y,wide/2-4,step-4};
         ku_button(c,l->controls[5],str,KU_SECONDARY_BUTTON,0);
@@ -274,6 +291,7 @@ static int press(Lock *l,int x,int y){
     if(l->retry&&(long)(ms()-l->retry)<0)return 0;
     if(*l->notice){l->notice[0]=0;l->dirty=1;}
     if(l->stage==0){
+        if(ku_contains((KuRect){24,0,64,64},x,y))return -1;
         for(int i=0;i<9;i++)if(ku_contains(l->controls[i],x,y)){
             switch(i){
             case 0:l->cfg.pattern^=1;break;case 1:l->cfg.shuffle^=1;break;case 2:l->cfg.reveal^=1;break;
@@ -359,6 +377,7 @@ int main(int argc,char **argv){
     if(!XGetWindowAttributes(l.d,l.win,&wa)||wa.width<240||wa.height<320){fprintf(stderr,"Kaarne: unable to create lock surface\n");return 1;}
     l.w=wa.width;l.h=wa.height;
     if(!ku_open(&l.ui,l.d,l.win,wa.visual,wa.colormap)){fprintf(stderr,"Kaarne: unable to initialize lock canvas\n");return 1;}
+    if(l.setup)setup_theme(&l);
     l.dirty=2;int result=0,was=1;
     while(!result){
         while(XPending(l.d)){

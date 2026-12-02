@@ -63,6 +63,84 @@ static int list(void){
     }
     g_variant_unref(objects);g_variant_unref(r);return 0;
 }
+/* Read-only network identity. Never activate either daemon just for a label.
+ * The shell runs this disposable client with a bounded deadline. */
+#define NM "org.freedesktop.NetworkManager"
+static GVariant *read_call(const char *dest,const char *path,const char *iface,const char *method,GVariant *args,const GVariantType *type){
+    return g_dbus_connection_call_sync(bus,dest,path,iface,method,args,type,G_DBUS_CALL_FLAGS_NO_AUTO_START,700,NULL,NULL);
+}
+static GVariant *read_property(const char *dest,const char *path,const char *iface,const char *name){
+    GVariant *r=read_call(dest,path,"org.freedesktop.DBus.Properties","Get",g_variant_new("(ss)",iface,name),G_VARIANT_TYPE("(v)"));
+    if(!r)return NULL;
+    GVariant *box=g_variant_get_child_value(r,0),*v=g_variant_get_variant(box);
+    g_variant_unref(box);g_variant_unref(r);return v;
+}
+static int emit_ssid(const char *data,gsize len){
+    if(!data||!len||len>32||!g_utf8_validate(data,(gssize)len,NULL))return 1;
+    for(const char *p=data;p<data+len;p=g_utf8_next_char(p))
+        if(g_unichar_iscntrl(g_utf8_get_char(p)))return 1;
+    return fwrite(data,1,len,stdout)==len&&fflush(stdout)==0?0:1;
+}
+static int nm_ssid(const char *iface){
+    GVariant *dev=read_call(NM,"/org/freedesktop/NetworkManager",NM,"GetDeviceByIpIface",g_variant_new("(s)",iface),G_VARIANT_TYPE("(o)"));
+    if(!dev)return 1;
+    const char *path;g_variant_get(dev,"(&o)",&path);
+    GVariant *ap=read_property(NM,path,NM ".Device.Wireless","ActiveAccessPoint");
+    g_variant_unref(dev);
+    if(!ap)return 1;
+    int rc=1;
+    if(g_variant_is_of_type(ap,G_VARIANT_TYPE_OBJECT_PATH)){
+        path=g_variant_get_string(ap,NULL);
+        if(strcmp(path,"/")){
+            GVariant *ssid=read_property(NM,path,NM ".AccessPoint","Ssid");
+            if(ssid){
+                if(g_variant_is_of_type(ssid,G_VARIANT_TYPE("ay"))){
+                    gsize len=0;const char *bytes=g_variant_get_fixed_array(ssid,&len,1);
+                    rc=emit_ssid(bytes,len);
+                }
+                g_variant_unref(ssid);
+            }
+        }
+    }
+    g_variant_unref(ap);return rc;
+}
+static int iwd_ssid(const char *iface){
+    GVariant *r=read_call(IWD,"/","org.freedesktop.DBus.ObjectManager","GetManagedObjects",NULL,G_VARIANT_TYPE("(a{oa{sa{sv}}})"));
+    if(!r)return 1;
+    GVariant *objects=g_variant_get_child_value(r,0),*ifaces;
+    GVariantIter iter;const char *path;char *connected=NULL;
+    g_variant_iter_init(&iter,objects);
+    while(g_variant_iter_next(&iter,"{&o@a{sa{sv}}}",&path,&ifaces)){
+        GVariant *device=g_variant_lookup_value(ifaces,IWD ".Device",G_VARIANT_TYPE("a{sv}"));
+        GVariant *station=g_variant_lookup_value(ifaces,IWD ".Station",G_VARIANT_TYPE("a{sv}"));
+        const char *name,*network_path;
+        if(device&&station&&g_variant_lookup(device,"Name","&s",&name)&&!strcmp(name,iface)&&
+           g_variant_lookup(station,"ConnectedNetwork","&o",&network_path)&&strcmp(network_path,"/")){
+            g_free(connected);connected=g_strdup(network_path);
+        }
+        if(device)g_variant_unref(device);
+        if(station)g_variant_unref(station);
+        g_variant_unref(ifaces);
+        if(connected)break;
+    }
+    int rc=1;
+    if(connected){
+        g_variant_iter_init(&iter,objects);
+        while(g_variant_iter_next(&iter,"{&o@a{sa{sv}}}",&path,&ifaces)){
+            gboolean match=!strcmp(path,connected);
+            if(match){
+                GVariant *net=g_variant_lookup_value(ifaces,IWD ".Network",G_VARIANT_TYPE("a{sv}"));
+                const char *name;
+                if(net){
+                    if(g_variant_lookup(net,"Name","&s",&name))rc=emit_ssid(name,strlen(name));
+                    g_variant_unref(net);
+                }
+            }
+            g_variant_unref(ifaces);if(match)break;
+        }
+    }
+    g_free(connected);g_variant_unref(objects);g_variant_unref(r);return rc;
+}
 static void agent(GDBusConnection *c,const gchar *sender,const gchar *path,const gchar *iface,
                   const gchar *method,GVariant *params,GDBusMethodInvocation *inv,gpointer data){
     (void)c;(void)path;(void)iface;(void)data;
@@ -119,9 +197,17 @@ static int connect_network(const char *path){
 }
 int main(int argc,char **argv){
     if(argc<2||argc>3)return 2;
-    if(argc==3&&(!g_variant_is_object_path(argv[2])||!g_str_has_prefix(argv[2],"/net/connman/iwd/")))return 2;
+    gboolean ssid=argc==3&&!strcmp(argv[1],"ssid");
+    if(ssid){
+        if(!*argv[2]||strlen(argv[2])>15||!g_utf8_validate(argv[2],-1,NULL))return 2;
+    }else if(argc==3&&(!g_variant_is_object_path(argv[2])||!g_str_has_prefix(argv[2],"/net/connman/iwd/")))return 2;
     GError *err=NULL;bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,&err);
     if(!bus){if(err){fprintf(stderr,"%s\n",err->message);g_error_free(err);}return 1;}
+    if(ssid){
+        int rc=nm_ssid(argv[2]);
+        if(rc)rc=iwd_ssid(argv[2]);
+        g_object_unref(bus);return rc;
+    }
     /* A call to the well-known name allows the system bus to activate iwd.
        The credential exchange still uses the pinned unique owner. */
     if (argc == 2 && !strcmp(argv[1], "list")) {

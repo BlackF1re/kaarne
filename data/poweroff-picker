@@ -1,10 +1,12 @@
 #!/usr/bin/python3
 """On-demand portrait power-off image picker. Decoder runs as reader."""
 import os
+import gettext
+import runpy
 from pathlib import Path
 import tempfile
 import tkinter as tk
-from tkinter import filedialog, messagebox
+from tkinter import ttk
 from PIL import Image, ImageOps, ImageTk
 
 W, H = 758, 1024  # replaced from the actual display in main()
@@ -12,6 +14,11 @@ PW, PH = 300, 405
 CONFIG = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")/"kaarne"/"poweroff.png"
 # Keep decompression bounded on a 256 MiB device.
 Image.MAX_IMAGE_PIXELS = 12_000_000
+tr = gettext.translation('kaarne', fallback=True).gettext
+
+def preview_size(w,h):
+    scale=min(1,405/h,400/w,max(80,h-540)/h if w<h else max(80,h-230)/h)
+    return max(1,int(w*scale)),max(1,int(h*scale))
 
 class Picker:
     def __init__(self, root):
@@ -20,40 +27,59 @@ class Picker:
         self.preview = None
         self.x = self.y = 0.5
         self.zoom = tk.DoubleVar(value=1)
-        root.title("Power-off image")
-        root.configure(bg="white")
-        root.option_add("*Font", ("Liberation Sans", 15))
-        root.option_add("*Background", "white")
-        root.option_add("*Foreground", "black")
-        root.option_add("*activeBackground", "black")
-        root.option_add("*activeForeground", "white")
-        tk.Label(root, text="Choose, rotate, zoom and drag to crop").pack(pady=8)
-        self.canvas = tk.Canvas(root, width=PW, height=PH, bg="white",
-                                highlightthickness=1, highlightbackground="black")
-        self.canvas.pack(padx=15, pady=4)
+        root.title("Kaarne UI — "+tr("Power-off image"))
+        theme_path=Path(__file__).with_name("tk-theme.py")
+        if not theme_path.is_file():
+            theme_path=Path(__file__).resolve().parent.parent/"libexec/kaarne/tk-theme.py"
+        self.theme=runpy.run_path(str(theme_path))
+        colors=self.theme["apply"](root)
+        paper,ink=colors["paper"],colors["ink"]
+        wide=W>=H and W>=800
+        width=min(W-16,880 if wide else 700)
+        height=min(H-48,800 if wide else 940)
+        root.geometry(f"{width}x{height}")
+        root.bind("<Escape>",lambda event:root.destroy())
+        heading=tk.StringVar(value=tr("Power-off image"))
+        self.theme["header"](root,heading,root.destroy)
+        intro=tk.Label(root,text=tr("Choose, rotate, zoom and drag to crop"),font=colors["secondary"],
+                       anchor="w",justify="left",wraplength=width-48,bg=paper,fg=colors["muted"])
+        intro.pack(fill="x",padx=24,pady=(0,8))
+        body=ttk.Frame(root);body.pack(fill="both",expand=True,padx=24)
+        preview=ttk.Frame(body);actions=ttk.Frame(body)
+        if wide:
+            preview.pack(side="left",fill="both",expand=True)
+            actions.pack(side="right",fill="y",padx=(12,0))
+        else:
+            preview.pack(fill="both",expand=True)
+            actions.pack(fill="x",pady=(4,0))
+        self.canvas=tk.Canvas(preview,width=PW,height=PH,bg="white",highlightthickness=2,highlightbackground=colors["control"])
+        self.canvas.pack(padx=4,pady=4)
         self.canvas.bind("<ButtonPress-1>", self.press)
         self.canvas.bind("<ButtonRelease-1>", self.release)
-        self.scale = tk.Scale(root, from_=1, to=4, resolution=0.1,
-                              variable=self.zoom, orient="horizontal",
-                              length=400, label="Zoom")
-        self.scale.pack()
-        # Tk owns the drag capture; re-render the expensive image only on commit.
-        self.scale.bind("<ButtonRelease-1>", lambda e: self.root.after_idle(self.draw))
-        self.scale.bind("<KeyRelease>", lambda e: self.root.after_idle(self.draw))
-        for title, action in (("Choose image", self.choose), ("Rotate 90°", self.rotate),
-                              ("Save image", self.save), ("Use white screen", self.clear),
-                              ("Close", root.destroy)):
-            tk.Button(root, text=title, command=action, pady=5).pack(fill="x", padx=15, pady=3)
+        self.scale=self.theme["Slider"](preview,from_=1,to=4,variable=self.zoom,
+                                         length=min(400,width-64),label=tr("Zoom"))
+        self.scale.pack(pady=4)
+        self.scale.bind("<ButtonRelease-1>",lambda e:self.root.after_idle(self.draw),add="+")
+        self.scale.bind("<KeyRelease>",lambda e:self.root.after_idle(self.draw),add="+")
+        cols=1 if wide or width<600 else 2
+        for col in range(cols):actions.columnconfigure(col,weight=1,uniform="action")
+        commands=((tr("Choose image"),self.choose),(tr("Rotate 90°"),self.rotate),
+                  (tr("Save image"),self.save),(tr("Use white screen"),self.clear))
+        for n,(label,action) in enumerate(commands):
+            ttk.Button(actions,text=label,command=action,style="Primary.TButton" if n==2 else "TButton").grid(row=n//cols,column=n%cols,sticky="ew",padx=4,pady=4)
+        self.status=tk.StringVar()
+        status=tk.Label(root,textvariable=self.status,font=colors["secondary"],wraplength=width-48,
+                        anchor="w",justify="left",bg=paper,fg=colors["muted"])
+        status.pack(fill="x",padx=24,pady=(0,6))
 
     def choose(self):
-        path = filedialog.askopenfilename(filetypes=[
-            ("Images", "*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff"), ("All files", "*")])
+        path = self.theme["choose_image"](self.root)
         if not path:
             return
         try:
             with Image.open(path) as img:
                 if img.width * img.height > Image.MAX_IMAGE_PIXELS:
-                    raise ValueError("Image exceeds the 12 megapixel memory limit")
+                    raise ValueError(tr("Image exceeds the 12 megapixel memory limit"))
                 img.draft("RGB", (2 * W, 2 * H))
                 img = ImageOps.exif_transpose(img)
                 img.thumbnail((3072, 3072), Image.Resampling.LANCZOS)
@@ -63,9 +89,9 @@ class Picker:
                 self.source = background.convert("L")
             self.zoom.set(1)
             self.x = self.y = 0.5
-            self.draw()
+            self.draw();self.status.set("")
         except Exception as exc:
-            messagebox.showerror("Image error", str(exc))
+            self.status.set(tr("Image error")+": "+str(exc)[:240])
 
     def box(self):
         w, h = self.source.size
@@ -108,7 +134,7 @@ class Picker:
 
     def save(self):
         if self.source is None:
-            messagebox.showinfo("Choose image", "Choose an image first.")
+            self.status.set(tr("Choose an image first."))
             return
         try:
             CONFIG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -121,20 +147,24 @@ class Picker:
                     os.replace(tmp,CONFIG)
                 finally:
                     tmp.unlink(missing_ok=True)
-            messagebox.showinfo("Saved", "Power-off screen updated")
+            self.status.set(tr("Power-off screen updated"))
         except OSError as exc:
-            messagebox.showerror("Save failed",str(exc))
+            self.status.set(tr("Save failed")+": "+str(exc)[:240])
 
     def clear(self):
-        CONFIG.unlink(missing_ok=True)
-        messagebox.showinfo("Saved", "White power-off screen selected")
+        if CONFIG.exists() and not self.theme["confirm"](self.root,tr("Use white screen"),tr("Replace the saved power-off image with a white screen?")):
+            return
+        try:
+            CONFIG.unlink(missing_ok=True)
+            self.status.set(tr("White power-off screen selected"))
+        except OSError as exc:
+            self.status.set(tr("Save failed")+": "+str(exc)[:240])
 
 if __name__ == "__main__":
     root = tk.Tk()
     W,H=root.winfo_screenwidth(),root.winfo_screenheight()
     if W>4096 or H>4096:
         root.destroy();raise SystemExit('Display exceeds image size limit')
-    scale=min(1,405/H,400/W)
-    PW,PH=max(1,int(W*scale)),max(1,int(H*scale))
+    PW,PH=preview_size(W,H)
     Picker(root)
     root.mainloop()

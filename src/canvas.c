@@ -2,10 +2,29 @@
 #include "kaarne/ui.h"
 #include <fontconfig/fontconfig.h>
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 static const unsigned char shades[KU_COLOR_COUNT]={255,238,204,119,85,153,34,0};
 static const int sizes[KU_FONT_COUNT]={18,20,24,32};
 
+static void font_preference(KuCanvas *c){
+    strcpy(c->font_family,"Roboto");
+    const char *base=getenv("XDG_CONFIG_HOME"),*home=getenv("HOME");
+    char path[4096];int n;
+    if(base&&*base)n=snprintf(path,sizeof path,"%s/kaarne/ui-font",base);
+    else if(home&&*home)n=snprintf(path,sizeof path,"%s/.config/kaarne/ui-font",home);
+    else return;
+    if(n<0||(size_t)n>=sizeof path)return;
+    FILE *file=fopen(path,"r");if(!file)return;
+    char family[128],font[4096];
+    if(fgets(family,sizeof family,file)&&strchr(family,'\n')&&fgets(font,sizeof font,file)&&strchr(font,'\n')){
+        family[strcspn(family,"\r\n")]=0;font[strcspn(font,"\r\n")]=0;
+        if(*family&&font[0]=='/'&&FcConfigAppFontAddFile(NULL,(const FcChar8 *)font))
+            snprintf(c->font_family,sizeof c->font_family,"%s",family);
+    }
+    fclose(file);
+}
 static XftFont *font_open(KuCanvas *c,const char *family,int size,bool bold) {
     return XftFontOpen(c->display,DefaultScreen(c->display),
         XFT_FAMILY,XftTypeString,family,
@@ -27,11 +46,24 @@ bool ku_open(KuCanvas *c,Display *d,Drawable target,Visual *v,Colormap map) {
         if(!XftColorAllocValue(d,v,map,&color,&c->colors[i]))goto fail;
         c->allocated++;
     }
-    c->fonts[KU_BODY]=font_open(c,"Roboto",sizes[KU_BODY],false);
+    font_preference(c);
+    c->fonts[KU_BODY]=font_open(c,c->font_family,sizes[KU_BODY],false);
     if(!c->fonts[KU_BODY])goto fail;
     return true;
 fail:
     ku_close(c);return false;
+}
+void ku_theme(KuCanvas *c,int theme){
+    static const int light[]={15,14,12,7,5,9,2,0};
+    static const int dark[]={0,2,4,8,11,6,13,15};
+    for(int i=0;i<KU_COLOR_COUNT;i++){
+        int n=(theme==1?dark:light)[i];if(theme==2)n=n>=8?15:0;
+        XRenderColor color={(unsigned short)(n*4369u),(unsigned short)(n*4369u),(unsigned short)(n*4369u),65535};
+        XftColor next;
+        if(XftColorAllocValue(c->display,c->visual,c->colormap,&color,&next)){
+            XftColorFree(c->display,c->visual,c->colormap,&c->colors[i]);c->colors[i]=next;
+        }
+    }
 }
 void ku_close(KuCanvas *c) {
     if(!c||!c->display)return;
@@ -119,9 +151,14 @@ void ku_font_scale(KuCanvas *c,int percent){
     }
     c->font_percent=percent;
 }
+void ku_reload_font(KuCanvas *c){
+    if(!c)return;
+    for(int i=0;i<KU_FONT_COUNT;i++){if(c->fonts[i])XftFontClose(c->display,c->fonts[i]);c->fonts[i]=NULL;}
+    font_preference(c);
+}
 static XftFont *pick(KuCanvas *c,KuFont f,FcChar32 cp){
     int size=(sizes[f]*c->font_percent+50)/100;
-    if(!c->fonts[f])c->fonts[f]=font_open(c,"Roboto",size,f==KU_TITLE);
+    if(!c->fonts[f])c->fonts[f]=font_open(c,c->font_family[0]?c->font_family:"Roboto",size,f==KU_TITLE);
     XftFont *a=c->fonts[f];
     if(a&&XftCharExists(c->display,a,cp))return a;
     if(!c->fallback[f])c->fallback[f]=font_open(c,"DejaVu Sans",size,f==KU_TITLE);
@@ -289,6 +326,12 @@ static void path(KuCanvas *c,KuRect r,const Point *p,size_t n,KuColor col){
 void ku_icon(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
     if(!good(r))return;
     if(c->clipped){KuRect q=ku_intersect(r,c->clip);if(!q.w||!q.h)return;}
+    if(c->icon_renderer&&c->icon_renderer(c->icon_context,r,icon,col))return;
+    ku_icon_native(c,r,icon,col);
+}
+void ku_icon_native(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
+    if(!good(r))return;
+    if(c->clipped){KuRect q=ku_intersect(r,c->clip);if(!q.w||!q.h)return;}
     int side=min(r.w,r.h);
     r=(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side};
     bool clipped=c->clipped;KuRect old=c->clip;
@@ -314,12 +357,16 @@ void ku_icon(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
     case KU_TERMINAL:P({3,5},{21,5},{21,20},{3,20},{3,5});P({6,9},{10,12},{6,15});P({12,15},{18,15});break;
     case KU_LEFT:P({15,5},{8,12},{15,19});break;
     case KU_RIGHT:P({9,5},{16,12},{9,19});break;
-    case KU_DOWN:P({5,9},{12,16},{19,9});break;
+    case KU_DOWN:P({3,9},{12,15},{21,9});break;
+    case KU_UP:P({3,15},{12,9},{21,15});break;
     case KU_CLOSE:P({6,6},{18,18});P({18,6},{6,18});break;
     case KU_CHECK:P({4,12},{9,17},{20,6});break;
     case KU_PLUS:P({12,4},{12,20});P({4,12},{20,12});break;
     case KU_MINUS:P({4,12},{20,12});break;
     case KU_SEARCH:P({5,5},{10,3},{15,5},{17,10},{15,15},{10,17},{5,15},{3,10},{5,5});P({15,15},{21,21});break;
+    case KU_MOON:P({13,3},{8,4},{4,8},{3,13},{5,18},{9,21},{14,21},{19,18},{21,14},{16,15},{12,12},{11,8},{13,3});break;
+    case KU_LOCK:P({5,11},{19,11},{19,21},{5,21},{5,11});P({8,11},{8,6},{10,3},{14,3},{16,6},{16,11});P({12,15},{12,18});break;
+    case KU_WIFI_OFF:P({2,8},{7,5},{12,4},{17,5},{22,8});P({5,12},{9,10},{15,10},{19,12});P({9,16},{12,14},{15,16});P({12,19},{12,20});P({3,3},{21,21});break;
     }
     restore_clip(c,clipped,old);
 }

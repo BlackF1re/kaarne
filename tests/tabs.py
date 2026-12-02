@@ -3,7 +3,8 @@ def check(position, display):
     with tempfile.TemporaryDirectory() as tmp:
         p=pathlib.Path(tmp); cfg=p/"config/kaarne";cfg.mkdir(parents=True)
         (cfg/"desktop.conf").write_text(f"version=1\ntabs=1\ntabs_position={position}\ntabs_hold=300\nposition=0\n")
-        env=dict(os.environ,DISPLAY=display,XDG_CONFIG_HOME=str(p/"config"),XDG_DATA_HOME=str(p/"data"),XDG_DATA_DIRS="/usr/share",LC_ALL="C.UTF-8")
+        runtime=p/"runtime";runtime.mkdir(mode=0o700)
+        env=dict(os.environ,DISPLAY=display,HOME=str(p),XDG_RUNTIME_DIR=str(runtime),XDG_CACHE_HOME=str(p/"cache"),XDG_CONFIG_HOME=str(p/"config"),XDG_DATA_HOME=str(p/"data"),XDG_DATA_DIRS="/usr/share",LC_ALL="C.UTF-8")
         children=[]
         def run(*args): return subprocess.check_output(args,env=env,stderr=subprocess.DEVNULL,text=True,timeout=8).strip()
         def wait(fn,label):
@@ -23,7 +24,7 @@ def check(position, display):
         def spawn(*args):
             child=subprocess.Popen(args,env=env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL);children.append(child);return child
         try:
-            spawn("Xvfb",display,"-screen","0","758x1024x16","-nolisten","tcp")
+            spawn("Xvfb","-noreset",display,"-screen","0","758x1024x16","-nolisten","tcp")
             wait(lambda:run("xdpyinfo"),"X server")
             spawn("openbox")
             wait(lambda:"(WINDOW)" in run("xprop","-root","_NET_SUPPORTING_WM_CHECK"),"WM")
@@ -41,8 +42,17 @@ def check(position, display):
             x,y,w,h=geom(tabs)
             run("xdotool","mousemove",str(x+min(30,w//2)),str(y+30),"click","1")
             wait(lambda:active(a),"Tab activation")
-            run("xdotool","mousedown","1");time.sleep(.4);run("xdotool","mouseup","1")
-            wait(lambda:not pathlib.Path("/proc/"+str(children[-2].pid)).exists() or children[-2].poll() is not None,"Hold closes app")
+            # Moving off a tab cancels a long press, even when released
+            # back on the original tab. Holding must close BEFORE release.
+            run("xdotool","mousedown","1")
+            run("xdotool","mousemove",str(x+w+20 if position==2 else x+30),str(y+30 if position==2 else y+h+20))
+            time.sleep(.5)
+            run("xdotool","mousemove",str(x+min(30,w//2)),str(y+30),"mouseup","1")
+            assert children[-2].poll() is None,"Moving off a tab closed it"
+            run("xdotool","mousedown","1")
+            try:
+                wait(lambda:children[-2].poll() is not None,"Hold closes app before release")
+            finally:run("xdotool","mouseup","1")
             previews=pathlib.Path("build/previews");previews.mkdir(parents=True,exist_ok=True)
             run("import","-window","root",str(previews/f"tabs-edge-{position}.png"))
             # A very long title forces overflow. The dedicated end target

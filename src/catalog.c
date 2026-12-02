@@ -18,6 +18,9 @@
 #ifndef KAARNE_HELPER
 #define KAARNE_HELPER "/usr/libexec/kaarne/desktop"
 #endif
+#ifndef KAARNE_WIFI_HELPER
+#define KAARNE_WIFI_HELPER "/usr/libexec/kaarne/wifi"
+#endif
 #define JOB_LIMIT (8u*1024u*1024u)
 
 static unsigned hash_id(const char *id){
@@ -110,6 +113,20 @@ int icons_start(Shell *s,const int *apps,int n){
     for(int i=0;i<count;i++)s->job.ids[i]=strdup(args[2+i]);
     return 1;
 }
+/* The same disposable helper, bounded cache and cancellation path as app icons. */
+int ui_icons_start(Shell *s,const char *const *names,int n){
+    if(s->job.fd>=0)return 0;
+    char *args[ICON_CACHE+3]={KAARNE_HELPER,"icons"};
+    int count=0;
+    for(int i=0;i<n&&count<ICON_CACHE;i++){
+        if(!names[i]||names[i][0]!='@'||icon_get(s,names[i]))continue;
+        args[2+count++]=(char *)names[i];
+    }
+    if(!count||!start(s,2,args))return 0;
+    s->job.count=count;
+    for(int i=0;i<count;i++)s->job.ids[i]=strdup(args[2+i]);
+    return 1;
+}
 int run_command(Shell *s,const char *file,const char *op,const char *value){
     if(!file||!*file)return 0;
     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
@@ -129,12 +146,18 @@ int connectivity_command(Shell *s,const char *file,int custom){
     if(!start(s,10,args))return 0;
     s->job.deadline=now_ms()+5000;return 1;
 }
+int ssid_command(Shell *s){
+    if(access(KAARNE_WIFI_HELPER,X_OK)!=0)return 0;
+    char *args[]={KAARNE_WIFI_HELPER,"ssid",s->wifi_interface,NULL};
+    if(!start(s,11,args))return 0;
+    s->job.deadline=now_ms()+4000;return 1;
+}
 int job_wait_ms(Shell *s){
     if(s->job.fd<0)return -1;
     uint64_t now=now_ms();return now>=s->job.deadline?0:(int)(s->job.deadline-now);
 }
 void job_timeout(Shell *s){
-    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==10){s->wifi_connectivity=0;return;}if(kind==5||kind==6)s->form_ready=1;if(kind==7)s->tether_state=-1;if(kind==8)s->idle_restore_pending=true;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
+    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==10){s->wifi_connectivity=0;return;}if(kind==11){s->wifi_ssid[0]=0;s->dirty=1;s->damage=(KuRect){0};return;}if(kind==5||kind==6)s->form_ready=1;if(kind==7)s->tether_state=-1;if(kind==8)s->idle_restore_pending=true;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
 }
 int request_details(Shell *s,int i){
     if(i<0||i>=s->app_count)return 0;
@@ -233,6 +256,18 @@ void job_read(Shell *s){
         if(n==5){snprintf(s->form_name,sizeof s->form_name,"%s",fields[0]);snprintf(s->form_exec,sizeof s->form_exec,"%s",fields[1]);snprintf(s->form_path,sizeof s->form_path,"%s",fields[2]);snprintf(s->form_icon,sizeof s->form_icon,"%s",fields[3]);s->form_terminal=atoi(fields[4])!=0;s->form_ready=1;}
     }else if(ok&&j->kind==6){s->need_catalog=1;s->form_ready=2;}
     else if(!ok&&(j->kind==5||j->kind==6)){s->form_ready=1;snprintf(s->message,sizeof s->message,"%s",_("Shortcut operation failed"));}
+    else if(j->kind==11){
+        bool valid=ok&&j->data&&j->len>0&&j->len<sizeof s->wifi_ssid;
+        for(size_t i=0;valid&&i<j->len;i++)
+            if((unsigned char)j->data[i]<32||j->data[i]==127)valid=false;
+        char name[sizeof s->wifi_ssid]={0};
+        if(valid)memcpy(name,j->data,j->len);
+        if(strcmp(name,s->wifi_ssid)){
+            memcpy(s->wifi_ssid,name,sizeof name);
+            s->dirty=1;s->damage=(KuRect){0};
+        }
+        job_cancel(s);return;
+    }
     else if(j->kind==10){
         s->wifi_connectivity=0;
         if(ok&&j->data){

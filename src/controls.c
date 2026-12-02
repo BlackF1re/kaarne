@@ -60,12 +60,13 @@ void ku_field(KuCanvas *c,KuRect r,const char *text,unsigned f){
     if(f&KU_ERROR)ku_surface(c,(KuRect){r.x+16,r.y+r.h-7,r.w-32,3},0,KU_INK,KU_INK,0);
 }
 void ku_dropdown(KuCanvas *c,KuRect r,const char *text,bool expanded,unsigned f){
-    ku_surface(c,r,16,KU_PAPER,border(f),stroke(f));
-    ku_text(c,(KuRect){r.x+16,r.y+4,r.w-80,r.h-8},KU_BODY,fg(f),text,false);
-    ku_icon(c,(KuRect){r.x+r.w-48,r.y+(r.h-32)/2,32,32},expanded?KU_MINUS:KU_DOWN,fg(f));
+    ku_surface(c,r,12,expanded?KU_SURFACE:KU_PAPER,border(f),f&KU_FOCUSED?3:1);
+    ku_text(c,(KuRect){r.x+16,r.y+4,r.w-72,r.h-8},KU_BODY,fg(f),text,false);
+    ku_icon(c,(KuRect){r.x+r.w-44,r.y+(r.h-24)/2,24,24},expanded?KU_UP:KU_DOWN,fg(f));
 }
 void ku_option(KuCanvas *c,KuRect r,const char *text,unsigned f){
-    ku_surface(c,r,8,f&KU_SELECTED?KU_SURFACE:KU_PAPER,KU_INK,f&KU_FOCUSED?3:0);
+    KuRect inner={r.x+4,r.y+2,r.w-8,r.h-4};
+    ku_surface(c,inner,8,f&KU_SELECTED?KU_SURFACE:KU_PAPER,KU_INK,f&KU_FOCUSED?3:0);
     ku_text(c,(KuRect){r.x+16,r.y+4,r.w-64,r.h-8},KU_BODY,fg(f),text,false);
     if(f&KU_SELECTED)ku_icon(c,(KuRect){r.x+r.w-40,r.y+(r.h-24)/2,24,24},KU_CHECK,fg(f));
 }

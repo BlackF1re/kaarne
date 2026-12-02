@@ -2,9 +2,9 @@ CC ?= cc
 AR ?= ar
 PKG_CONFIG ?= pkg-config
 CFLAGS ?= -Os
-CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig xext xtst)
+CPPFLAGS += -Iinclude $(shell $(PKG_CONFIG) --cflags x11 xft fontconfig xext xtst xrender)
 CFLAGS += -std=c11 -Wall -Wextra -Wpedantic -Werror -ffunction-sections -fdata-sections
-UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig xext xtst)
+UI_LIBS := $(shell $(PKG_CONFIG) --libs x11 xft fontconfig xext xtst xrender)
 DESKTOP_FLAGS := $(shell $(PKG_CONFIG) --cflags gio-unix-2.0 gdk-pixbuf-2.0)
 DESKTOP_LIBS := $(shell $(PKG_CONFIG) --libs gio-unix-2.0 gdk-pixbuf-2.0)
 LDFLAGS += -Wl,--gc-sections
@@ -17,7 +17,7 @@ SHELL_OBJS := $(addprefix $(BUILD)/,shell.o catalog.o config.o battery.o visual.
 LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
-.PHONY: all clean check test-binaries install pot
+.PHONY: all clean check check-built test-binaries install pot
 all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/kaarne-keyboard $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
 
 $(BUILD):
@@ -29,7 +29,7 @@ $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
 $(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h
 $(BUILD)/shell.o: src/visual.h src/buttons.h
 $(BUILD)/visual.o: src/visual.h
-$(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DLOCALEDIR=\"$(LOCALEDIR)\"
+$(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\"
 
 $(BUILD)/libkaarne-ui.a: $(UI)
 	$(AR) rcs $@ $^
@@ -37,11 +37,18 @@ $(BUILD)/libkaarne-ui.a: $(UI)
 $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
+# Isolated shell fixture, never used by all/install/package.
+$(BUILD)/test-idle-shell.o: src/shell.c src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h include/kaarne/ui.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\" -DKAARNE_TEST_FAST_IDLE -c $< -o $@
+
+$(BUILD)/test-idle-shell: $(BUILD)/test-idle-shell.o $(filter-out $(BUILD)/shell.o,$(SHELL_OBJS)) $(BUILD)/libkaarne-ui.a
+	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
+
 $(BUILD)/kaarne-keyboard: src/keyboard.c $(BUILD)/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags atspi-2 gio-2.0 xi xkbcommon) $(LDFLAGS) $^ $(UI_LIBS) $(shell $(PKG_CONFIG) --libs atspi-2 gio-2.0 xi xkbcommon) -o $@
 
 $(BUILD)/desktop: src/desktop.c | $(BUILD)
-	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
+	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) -DKAARNE_UI_ICON_DIR=\"$(PREFIX)/share/icons/KaarneUI/scalable/actions\" $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
 
 $(BUILD)/wifi: src/wifi.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
@@ -52,8 +59,8 @@ $(BUILD)/auth_kaarne: src/lock.c $(BUILD)/visual.o $(BUILD)/libkaarne-ui.a
 $(BUILD)/saver_kaarne: src/saver.c $(BUILD)/visual.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
-$(BUILD)/test-visual: tests/visual.c src/visual.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/visual.c -o $@
+$(BUILD)/test-visual: tests/visual.c $(BUILD)/visual.o | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
 $(BUILD)/locale/%/LC_MESSAGES/kaarne.mo: po/%.po
 	mkdir -p $(dir $@)
@@ -77,6 +84,10 @@ $(BUILD)/test-buttons: tests/buttons.c src/buttons.h | $(BUILD)
 test-binaries: $(BUILD)/test-buttons $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual
 
 check: all test-binaries
+	$(MAKE) check-built
+
+# CI checks the exact binaries from the native package build without rebuilding.
+check-built:
 	sh tests/platform.sh
 	$(BUILD)/test-battery
 	$(BUILD)/test-buttons
@@ -88,6 +99,7 @@ check: all test-binaries
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
 	python3 tests/catalog.py $(BUILD)/desktop
 	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/catalog.c src/controls.c src/lock.c
+	xgettext --join-existing --language=Python --keyword=tr --keyword=page:1 --keyword=label:2 --keyword=button:2 --from-code=UTF-8 -o $(BUILD)/messages.pot data/system-settings data/wifi-settings data/poweroff-picker data/tk-theme.py
 	msgcmp --no-fuzzy-matching po/ru.po $(BUILD)/messages.pot
 
 install: all
@@ -107,7 +119,13 @@ install: all
 	ln -sf ../libexec/kaarne/auth_kaarne $(DESTDIR)$(PREFIX)/bin/kaarne-lock-settings
 	install -Dm755 data/lock $(DESTDIR)$(PREFIX)/bin/kaarne-lock
 	install -Dm755 data/session-event $(DESTDIR)$(PREFIX)/bin/kaarne-session-event
+	install -Dm644 assets/banner.svg $(DESTDIR)$(PREFIX)/share/kaarne/banner.svg
 	install -Dm644 assets/kaarne.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/256x256/apps/kaarne.png
+	install -Dm644 data/icons/KaarneUI/index.theme $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/index.theme
+	install -Dm644 data/icons/KaarneUI/LICENSE $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/LICENSE
+	install -Dm644 data/icons/KaarneUI/README.md $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/README.md
+	install -d $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/scalable/actions
+	install -m644 data/icons/KaarneUI/scalable/actions/*.svg $(DESTDIR)$(PREFIX)/share/icons/KaarneUI/scalable/actions/
 	install -Dm644 data/kaarne.desktop $(DESTDIR)$(PREFIX)/share/xsessions/kaarne.desktop
 	install -Dm755 data/kaarne-session $(DESTDIR)$(PREFIX)/bin/kaarne-session
 	install -Dm755 data/platform $(DESTDIR)$(LIBEXECDIR)/platform
@@ -115,6 +133,7 @@ install: all
 
 pot:
 	xgettext --language=C --keyword=_ --keyword=N_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/catalog.c src/controls.c src/lock.c
+	xgettext --join-existing --language=Python --keyword=tr --keyword=page:1 --keyword=label:2 --keyword=button:2 --from-code=UTF-8 -o po/kaarne.pot data/system-settings data/wifi-settings data/poweroff-picker data/tk-theme.py
 
 clean:
 	rm -rf $(BUILD)

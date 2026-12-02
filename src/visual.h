@@ -19,6 +19,12 @@ static inline unsigned kv_pixel(const uint8_t *src,int w,int h,int x,int y){
     }
     return ((sum+32768)>>16)>>4;
 }
+/* Separable evaluation of the exact original integer kernel. No intermediate
+ * rounding. Only three horizontal rows and three x indices per column. */
+typedef struct {uint16_t *rows;int *indices;int tag[3];int w;} KvFilter;
+int kv_filter_init(KvFilter *,int);
+void kv_filter_line(KvFilter *,const uint8_t *,int,int,uint8_t *);
+void kv_filter_free(KvFilter *);
 int kv_capture(const char *path);
 Pixmap kv_backdrop(Display *d,Window win);
 Pixmap kv_screen_backdrop(Display *d,Window root);

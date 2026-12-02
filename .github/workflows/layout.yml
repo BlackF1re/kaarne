@@ -1,5 +1,13 @@
 name: Editable layouts
-on: [push, pull_request, workflow_dispatch]
+on:
+  push:
+    branches: [main]
+    tags: ['*']
+  pull_request:
+  workflow_dispatch:
+concurrency:
+  group: layouts-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   export:
     runs-on: ubuntu-latest

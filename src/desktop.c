@@ -13,6 +13,9 @@
 #include <sys/stat.h>
 
 #define ICON_SIZE 48
+#ifndef KAARNE_UI_ICON_DIR
+#define KAARNE_UI_ICON_DIR "/usr/share/icons/KaarneUI/scalable/actions"
+#endif
 #define MAX_APPS 4096
 /* Keep desktop entry parsing and image codecs outside the resident shell. */
 static void field(const char *s){
@@ -214,9 +217,21 @@ static GdkPixbuf *load_icon(const char *id,const char *theme){
     GdkPixbuf *p=decode_icon(path);
     g_free(path);return p;
 }
+static char *saved_icon_theme(void){
+    char *path=g_build_filename(g_get_user_config_dir(),"kaarne","icon-theme",NULL);
+    FILE *f=g_fopen(path,"r");g_free(path);if(!f)return NULL;
+    char name[128]={0};
+    char *result=NULL;
+    if(fgets(name,sizeof name,f)&&(strchr(name,'\n')||feof(f))){
+        g_strstrip(name);
+        if(*name&&!strchr(name,'/')&&strcmp(name,".")&&strcmp(name,".."))result=g_strdup(name);
+    }
+    fclose(f);return result;
+}
 static int icons(int argc,char **argv){
     init_roots();
     const char *theme=getenv("KAARNE_ICON_THEME");char *configured=NULL;
+    if(!theme||!*theme){configured=saved_icon_theme();theme=configured;}
     if(!theme||!*theme){
         GKeyFile *settings=g_key_file_new();
         char *path=g_build_filename(g_get_user_config_dir(),"gtk-3.0","settings.ini",NULL);
@@ -226,18 +241,36 @@ static int icons(int argc,char **argv){
     for(int i=0;i<argc&&i<64;i++){
         unsigned char pixels[ICON_SIZE*ICON_SIZE];
         memset(pixels,15,sizeof pixels);
-        GdkPixbuf *p=load_icon(argv[i],theme);
+        GdkPixbuf *p=NULL;gboolean named=argv[i][0]=='@';
+        if(named){
+            /* UI names are semantic, not desktop IDs. Prefer symbolic assets. */
+            const char *name=argv[i]+1;
+            if(*name&&!strchr(name,'/')){
+                char *symbolic=g_strconcat(name,"-symbolic",NULL);
+                char *path=find_icon(symbolic,theme);
+                if(!path)path=find_icon(name,theme);
+                if(!path)path=candidate(KAARNE_UI_ICON_DIR,symbolic);
+                g_free(symbolic);
+                if(path){p=decode_icon(path);g_free(path);}
+            }
+        }else p=load_icon(argv[i],theme);
         unsigned char found=p?1:0;
         if(p){
             int w=gdk_pixbuf_get_width(p),h=gdk_pixbuf_get_height(p);
             int stride=gdk_pixbuf_get_rowstride(p),n=gdk_pixbuf_get_n_channels(p);
             const guchar *src=gdk_pixbuf_read_pixels(p);
             if(w>ICON_SIZE||h>ICON_SIZE||n<3)found=0;
-            else for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            else {
+                gboolean transparent=FALSE;
+                if(named&&n==4)for(int y=0;y<h&&!transparent;y++)for(int x=0;x<w;x++)
+                    if(src[y*stride+x*n+3]<250){transparent=TRUE;break;}
+                for(int y=0;y<h;y++)for(int x=0;x<w;x++){
                 const guchar *s=src+y*stride+x*n;
                 unsigned gray=(77u*s[0]+150u*s[1]+29u*s[2])>>8;
                 unsigned alpha=n==4?s[3]:255;
+                if(named&&!transparent)alpha=255-gray;
                 pixels[(y+(ICON_SIZE-h)/2)*ICON_SIZE+x+(ICON_SIZE-w)/2]=(unsigned char)(((alpha+8)/17)*16+(gray+8)/17);
+                }
             }
             g_object_unref(p);
         }
@@ -309,6 +342,15 @@ static int autostart(void){
 }
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");
+    if(argc==3&&!strcmp(argv[1],"banner")){
+        GError *error=NULL;GdkPixbuf *p=gdk_pixbuf_new_from_file_at_scale(argv[2],540,160,TRUE,&error);
+        if(!p){if(error)g_error_free(error);return 1;}
+        gchar *data=NULL;gsize size=0;gboolean ok=gdk_pixbuf_save_to_buffer(p,&data,&size,"png",&error,NULL);
+        g_object_unref(p);
+        int rc=ok&&size<=512*1024&&fwrite(data,1,size,stdout)==size?0:1;
+        if(error)g_error_free(error);
+        g_free(data);return rc;
+    }
     if(argc==2&&!strcmp(argv[1],"catalog"))return catalog();
     if(argc==2&&!strcmp(argv[1],"autostart"))return autostart();
     if(argc==3&&!strcmp(argv[1],"launch"))return launch(argv[2]);

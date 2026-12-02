@@ -27,7 +27,7 @@ typedef enum { KU_HORIZONTAL, KU_VERTICAL } KuAxis;
 typedef enum { KU_HOME, KU_GRID, KU_WINDOWS, KU_SETTINGS, KU_WIFI,
     KU_BATTERY, KU_SUN, KU_KEYBOARD, KU_REFRESH, KU_POWER, KU_FOLDER,
     KU_TERMINAL, KU_LEFT, KU_RIGHT, KU_DOWN, KU_CLOSE, KU_CHECK,
-    KU_PLUS, KU_MINUS, KU_SEARCH } KuIcon;
+    KU_PLUS, KU_MINUS, KU_SEARCH, KU_MOON, KU_LOCK, KU_WIFI_OFF, KU_UP } KuIcon;
 
 typedef struct {
     Display *display;
@@ -38,9 +38,11 @@ typedef struct {
     XftDraw *draw;
     XftColor colors[KU_COLOR_COUNT];
     XftFont *fonts[KU_FONT_COUNT], *fallback[KU_FONT_COUNT];
-    unsigned allocated; int font_percent;
+    unsigned allocated; int font_percent; char font_family[128];
     KuRect clip;
     bool clipped;
+    bool (*icon_renderer)(void *, KuRect, KuIcon, KuColor);
+    void *icon_context;
 } KuCanvas;
 
 /* Caller owns the display, drawable and event loop. Zero-init before open. */
@@ -48,6 +50,8 @@ bool ku_open(KuCanvas *, Display *, Drawable, Visual *, Colormap);
 void ku_close(KuCanvas *);
 void ku_target(KuCanvas *, Drawable);
 void ku_font_scale(KuCanvas *, int percent);
+void ku_theme(KuCanvas *, int theme);
+void ku_reload_font(KuCanvas *);
 void ku_clip(KuCanvas *, KuRect);
 void ku_unclip(KuCanvas *);
 void ku_clear(KuCanvas *, KuRect);
@@ -55,6 +59,7 @@ void ku_surface(KuCanvas *, KuRect, int radius, KuColor fill, KuColor border, in
 int ku_text_width(KuCanvas *, KuFont, const char *);
 void ku_text(KuCanvas *, KuRect, KuFont, KuColor, const char *, bool center);
 void ku_icon(KuCanvas *, KuRect, KuIcon, KuColor);
+void ku_icon_native(KuCanvas *, KuRect, KuIcon, KuColor);
 void ku_wifi_status(KuCanvas *, KuRect, int bars, int state);
 void ku_light_status(KuCanvas *, KuRect, bool on, KuColor);
 void ku_round_control(KuCanvas *, KuRect, int kind, unsigned flags);

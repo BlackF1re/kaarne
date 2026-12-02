@@ -58,18 +58,19 @@ void config_load(Shell *s){
             else if(sscanf(line,"labels=%d",&v)==1)s->show_labels=!!v;
             else if(sscanf(line,"theme=%d",&v)==1)s->theme=bounded(v,0,2,0);
             else if(sscanf(line,"widgets=%d",&v)==1)s->widget_mask=bounded(v,0,63,3);
-            else if(sscanf(line,"panel=%d",&v)==1)s->panel_height=bounded(v,64,96,72);
+            else if(sscanf(line,"panel=%d",&v)==1)s->panel_height=bounded(v,64,112,72);
             else if(sscanf(line,"visible=%d",&v)==1)s->panel_visible=!!v;
             else if(sscanf(line,"position=%d",&v)==1)s->panel_position=bounded(v,0,3,0);
             else if(sscanf(line,"status_visible=%d",&v)==1)s->status_visible=!!v;
+            else if(sscanf(line,"status_extra=%d",&v)==1)s->status_extra=bounded(v,0,32,0);
             else if(sscanf(line,"status_position=%d",&v)==1)s->status_position=bounded(v,-1,3,-1);
             else if(sscanf(line,"status_mask=%d",&v)==1)s->status_mask=bounded(v,0,STATUS_ALL,STATUS_ALL);
             else if(sscanf(line,"battery_label=%d",&v)==1)s->battery_label_visible=!!v;
             else if(sscanf(line,"wifi_label=%d",&v)==1)s->wifi_label_visible=!!v;
             else if(sscanf(line,"tabs=%d",&v)==1)s->tabs_visible=!!v;
             else if(sscanf(line,"tabs_position=%d",&v)==1)s->tabs_position=bounded(v,0,3,1);
-            else if(sscanf(line,"tabs_height=%d",&v)==1)s->tabs_height=bounded(v,64,96,64);
-            else if(sscanf(line,"tabs_hold=%d",&v)==1)s->tabs_hold=bounded(v,300,2000,750);
+            else if(sscanf(line,"tabs_height=%d",&v)==1)s->tabs_height=bounded(v,64,144,64);
+            else if(sscanf(line,"tabs_hold=%d",&v)==1)s->tabs_hold=bounded(v,300,5000,750);
             else if(sscanf(line,"keys=%d",&v)==1)s->panel_keys=bounded(v,1,15,7);
             else if(sscanf(line,"font=%d",&v)==1)s->font_percent=bounded(v,85,120,100);
             else if(sscanf(line,"idle_minutes=%d",&v)==1)s->idle_minutes=bounded(v,0,999,0);
@@ -112,7 +113,7 @@ int config_save(Shell *s){
     FILE *f=fdopen(fd,"w");if(!f){int err=errno;close(fd);unlink(tmp);return save_error(s,err);}
     fprintf(f,"version=1\ncolumns=%d\nrows=%d\nauto=%d\nlabels=%d\ntheme=%d\nwidgets=%d\npanel=%d\nvisible=%d\npage=%d\nstart=%d\ncount=%d\nposition=%d\nkeys=%d\nfont=%d\n",
         s->columns,s->rows,s->auto_add,s->show_labels,s->theme,s->widget_mask,s->panel_height,s->panel_visible,s->page,s->start_page,s->slot_count,s->panel_position,s->panel_keys,s->font_percent);
-    fprintf(f,"status_mask=%d\nstatus_position=%d\nstatus_visible=%d\n",s->status_mask,s->status_position,s->status_visible);
+    fprintf(f,"status_mask=%d\nstatus_position=%d\nstatus_visible=%d\nstatus_extra=%d\n",s->status_mask,s->status_position,s->status_visible,s->status_extra);
     fprintf(f,"battery_label=%d\nwifi_label=%d\ntabs=%d\ntabs_position=%d\ntabs_height=%d\ntabs_hold=%d\n",s->battery_label_visible,s->wifi_label_visible,s->tabs_visible,s->tabs_position,s->tabs_height,s->tabs_hold);
     fprintf(f,"idle_minutes=%d\nsleep_mode=%d\nidle_dim_minutes=%d\nidle_dim_percent=%d\nidle_blank_minutes=%d\nidle_off_minutes=%d\n",s->idle_minutes,s->sleep_mode,s->idle_dim_minutes,s->idle_dim_percent,s->idle_blank_minutes,s->idle_off_minutes);
     for(int i=0;i<FOLDER_LIMIT;i++)if(s->folder_names[i])fprintf(f,"folder_name=%d %s\n",i,s->folder_names[i]);

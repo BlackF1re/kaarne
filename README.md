@@ -1,51 +1,55 @@
 <p align="center">
-  <img src="assets/banner.svg" alt="Kaarne — a Linux desktop for electronic paper" width="100%">
+  <img src="assets/banner.svg" alt="Kaarne UI — A Linux desktop for electronic paper. By BlackF1re." width="100%">
 </p>
 
 <p align="center">
   <a href="https://github.com/BlackF1re/kaarne/actions/workflows/build.yml"><img alt="Build" src="https://github.com/BlackF1re/kaarne/actions/workflows/build.yml/badge.svg"></a>
-  <a href="LICENSE"><img alt="License: GPL-2.0-or-later" src="https://img.shields.io/badge/license-GPL--2.0--or--later-555555"></a>
   <img alt="X11" src="https://img.shields.io/badge/display-X11-555555">
-  <img alt="Language: C11" src="https://img.shields.io/badge/language-C11-555555">
+  <img alt="C11" src="https://img.shields.io/badge/language-C11-555555">
+  <a href="LICENSE"><img alt="GPL-2.0-or-later" src="https://img.shields.io/badge/license-GPL--2.0--or--later-555555"></a>
 </p>
 
-An ultra-lightweight, full-featured Linux desktop environment bringing a modern user experience to E-Ink devices.
+**Kaarne UI** is an independent, lightweight Linux desktop environment designed for electronic paper. Familiar Linux applications, a quiet interface and a small resource footprint — on E Ink and conventional X11 displays alike.
 
-## Features
+## Designed for paper
 
-- Native X11 shell with a paged workspace, application catalog and window switching.
-- XDG desktop entries, localized metadata, themed icons and standard application launching.
-- Rounded grayscale controls, visible focus, static feedback and discrete navigation.
-- Configurable pages, folders, custom shortcuts, navigation panel, widgets and themes.
-- GNU gettext localization, XIM input and an on-screen keyboard.
-- XDG autostart, EWMH window navigation and fullscreen panels.
-- Experimental touch PIN and pattern authentication through XSecureLock. The default locker remains system authentication until the touch integration is qualified. For isolated testing, set `KAARNE_TOUCH_LOCK=1` after enrollment; do not use it on a production session.
-- Event-driven catalog updates and bounded icon cache.
+- **Clarity.** Grayscale controls, large touch targets and deliberate, animation-free navigation.
+- **Freedom.** Customizable workspaces, folders, widgets, themes and edge-mounted panels.
+- **Familiarity.** An application catalog, window tabs, quick settings, system settings and an on-screen keyboard.
+- **Efficiency.** A native C11 shell, event-driven rendering and on-demand helpers. No compositor required; a 6 MiB resident shell memory budget.
 
-## Install
+## Get Kaarne UI
 
-Download the Debian package for your architecture from [GitHub Actions](https://github.com/BlackF1re/kaarne/actions/workflows/build.yml).
+Download and extract the Debian 13 package for your architecture from [**GitHub Actions**](https://github.com/BlackF1re/kaarne/actions/workflows/build.yml).
 
 ```sh
-sudo apt install ./kaarne_0.2.0_armhf.deb
+sudo apt install ./kaarne_*.deb
 ```
 
-Choose **Kaarne** in the X11 session selector, or run `kaarne` in an existing X11 session.
+Select **Kaarne UI** at login, or run `kaarne` inside an existing X11 session with an EWMH-compatible window manager.
 
-Packages: amd64, arm64, armhf, i386, riscv64, ppc64el, s390x.
+amd64 · arm64 · armhf · i386 · riscv64 · ppc64el · s390x
 
-## Build
+<details>
+<summary>Build from source</summary>
 
 ```sh
-sudo apt install build-essential pkg-config gettext libx11-dev libxft-dev \
-    libfontconfig-dev libxext-dev libcrypt-dev libglib2.0-dev libgdk-pixbuf-2.0-dev
+sudo apt install build-essential pkg-config gettext libcrypt-dev libx11-dev \
+    libxext-dev libxtst-dev libxi-dev libxkbcommon-dev libatspi2.0-dev \
+    libxft-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev
 make -j"$(nproc)"
 ```
 
-## Documentation
+</details>
 
-[Architecture](docs/architecture.md) · [Design system](docs/design-system.md) · [Controls](docs/controls.md) · [Integration](docs/integration.md) · [Localization](docs/localization.md)
+## Explore
 
-## License
+[Design system](docs/design-system.md) · [Architecture](docs/architecture.md) · [Integration](docs/integration.md) · [Navigation](docs/navigation.md) · [Control API](docs/controls.md) · [Localization](docs/localization.md)
 
-[GPL-2.0-or-later](LICENSE)
+Interface previews are available in the `kaarne-ui-previews` and `kaarne-settings-previews` artifacts of the [Build workflow](https://github.com/BlackF1re/kaarne/actions/workflows/build.yml).
+
+Hardware integration and experimental session locking are documented in [Integration](docs/integration.md).
+
+---
+
+Free and open-source software under the [GPL-2.0-or-later](LICENSE).

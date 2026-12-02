@@ -1,5 +1,5 @@
 """Launch the real companion under Xvfb with all capability pages present."""
-import os, runpy, tempfile, time
+import os, runpy, tempfile, time, subprocess
 from pathlib import Path
 import tkinter as tk
 from tkinter import ttk
@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as directory:
         requests.append(args)
         if args[:2]==("timedatectl","list-timezones"):
             time.sleep(.35);return "Etc/UTC\nAsia/Tomsk"
-        if args[:2]==("timedatectl","show"):return "Timezone=Etc/UTC"
+        if args[:2]==("timedatectl","show"):return "Timezone=Etc/UTC\nNTP=yes\nCanNTP=yes\nNTPSynchronized=yes"
         if args==("setxkbmap","-query"):return "layout: us,ru"
         if args[:2]==("/mock/storage","list"):return '[{"path":"/dev/mock","label":"Card","size":"8G","mountpoints":[]}]'
         if args[:2]==("/mock/provider","battery-status"):return "10 3"
@@ -37,8 +37,20 @@ with tempfile.TemporaryDirectory() as directory:
             for c in w.winfo_children():
                 yield c
                 yield from descendants(c)
+        def reveal(predicate):
+            root.update()
+            target=next((w for w in descendants(root) if predicate(w) and w.winfo_viewable()),None)
+            if target:return target
+            form=next(w for w in descendants(root) if hasattr(w,"groups") and hasattr(w,"bar") and w.winfo_viewable())
+            for _ in range(len(form.groups)):
+                if form.index+1>=len(form.groups):
+                    while form.index:form.bar.previous.invoke();root.update()
+                else:form.bar.next.invoke();root.update()
+                target=next((w for w in descendants(root) if predicate(w) and w.winfo_viewable()),None)
+                if target:return target
+            raise AssertionError("Control is not reachable through pagination")
         def button(label):
-            return next(w for w in descendants(root) if isinstance(w,ttk.Button) and w.cget("text")==label and w.winfo_viewable())
+            return reveal(lambda w:isinstance(w,ttk.Button) and w.cget("text")==label)
         selector=None
         def choose(name):
             selector.set(name);selector.event_generate("<<ComboboxSelected>>");root.update()
@@ -52,8 +64,9 @@ with tempfile.TemporaryDirectory() as directory:
         def check():
             nonlocal selector
             selector=next(w for w in root.winfo_children() if isinstance(w,ttk.Combobox))
-            assert set(selector.cget("values"))=={"CPU","Date & time","Identity","Storage","Scaling","Keyboard","Buttons","Power button","Battery"}
+            assert set(selector.cget("values"))=={"CPU","Date & time","Identity","Storage","Scaling","Keyboard","Buttons","Power button","Battery","Icon theme","Font","About system"}
             assert root.cget("bg")=="#000000"
+            assert not any(isinstance(w,(tk.Scrollbar,ttk.Scrollbar,tk.Listbox,ttk.Spinbox)) for w in descendants(root))
             choose("Date & time")
             # Slow service must not block UI selection and event dispatch.
             start=time.monotonic();choose("Identity")
@@ -64,8 +77,7 @@ with tempfile.TemporaryDirectory() as directory:
             wait(lambda:not button("Apply hostname").instate(["disabled"]))
             choose("Keyboard")
             wait(lambda: not button("Apply").instate(["disabled"]))
-            spacing=next(w for w in descendants(root) if isinstance(w,ttk.Spinbox)
-                         and w.winfo_viewable() and int(w.cget("to"))==14)
+            spacing=reveal(lambda w:getattr(w,"maximum",None)==14 and hasattr(w,"step"))
             assert spacing.get()=="6"
             spacing.set("11")
             button("Preview").invoke()
@@ -84,14 +96,33 @@ with tempfile.TemporaryDirectory() as directory:
             assert (config/"power-button.conf").read_text().strip()=="sleep poweroff 350"
             choose("Storage");wait(lambda:any(x[:2]==("/mock/storage","list") for x in requests))
             wait(lambda:not button("Refresh").instate(["disabled"]))
-            assert any(isinstance(x,tk.Listbox) and x.size()==1 for x in descendants(root))
+            assert any(hasattr(x,"rows") and hasattr(x,"curselection") and x.size()==1 for x in descendants(root))
             choose("Battery");wait(lambda:any(x[:2]==("/mock/provider","battery-status") for x in requests))
             wait(lambda:not button("Apply thresholds").instate(["disabled"]))
             button("Apply thresholds").invoke()
             wait(lambda:("/mock/provider","battery-settings","10","3") in requests)
+            wait(lambda:not button("Apply thresholds").instate(["disabled"]))
+            previews=Path("build/settings-previews");previews.mkdir(parents=True,exist_ok=True)
+            screen=f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}"
+            for name in selector.cget("values"):
+                choose(name)
+                form=next(w for w in descendants(root) if hasattr(w,"groups") and hasattr(w,"bar") and w.winfo_viewable())
+                root.update_idletasks();form.reflow();root.update()
+                seen=set()
+                for page in range(len(form.groups)):
+                    root.update()
+                    for w in form.content.pack_slaves():
+                        assert w.winfo_viewable(),(name,page,"invisible",str(w))
+                        assert w.winfo_y()+w.winfo_height()<=form.content.winfo_height(),(name,page,"clipped",str(w))
+                        seen.add(w)
+                    # Capture the actual Tk/X11 window, not a mock.
+                    if os.environ.get("KAARNE_CAPTURE_SETTINGS")=="1":
+                        subprocess.run(["import","-window",hex(root.winfo_id()),str(previews/f"{screen}-{name.replace(' ','-')}-{page+1}.png")],check=True,timeout=8)
+                    if page+1<len(form.groups):form.bar.next.invoke()
+                assert len(seen)==len(form.items),(name,"inaccessible widgets")
             root.quit()
         root.after(100,check)
-        root.after(20000,lambda:(errors.append("UI timeout"),root.quit()))
+        root.after(35000,lambda:(errors.append("UI timeout"),root.quit()))
         return root
     tk.Tk=new_root
     try:g["main"]()
