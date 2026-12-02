@@ -3,6 +3,7 @@
 #include "shell.h"
 #include "buttons.h"
 #include <X11/extensions/XTest.h>
+#include <X11/extensions/shape.h>
 #include "visual.h"
 #include <sys/socket.h>
 #include <sys/ioctl.h>
@@ -48,7 +49,10 @@ enum {
     FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
-static Window overlay,modal,modal_previous_focus,sleep_cover,tabs_dock;
+static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
+static uint32_t quick_previous_target;
+static bool quick_outside_pressed;
+static void quick_close(Shell *,bool);
 static Window tab_press;
 static unsigned long tab_press_time;
 static KuRect tab_rects[256];
@@ -843,6 +847,7 @@ static void lifecycle(Shell *s,const XClientMessageEvent *e){
     long op=e->data.l[0];bool ok=true;
     if(op==1){idle_blank_close(s);}
     else if(op==2||op==3){
+        if(s->quick)quick_close(s,false);
         slider_cancel(s);session_suspending=true;touch_pending=false;ka_buttons_cancel(&physical_keys);power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
         s->idle_sleep.pending=s->idle_dim.pending=s->idle_blank.pending=s->idle_off.pending=false;
         if(op==3)ok=show_sleep_cover(s);
@@ -1564,16 +1569,13 @@ static int npanel,noverlay;
 static int status_thickness(Shell *s){return s->status_position>=2?80:64;}
 static int quick_edge(Shell *s);
 static void draw_status_separator(Shell *s,KuRect r,int offset,bool vertical){
-    if(!s->quick){ku_surface(&s->ui,r,0,KU_LINE,KU_LINE,0);return;}
-    int length=vertical?r.h:r.w,begin=clamp((vertical?overlay_y:overlay_x)-offset,0,length);
-    int end=clamp((vertical?overlay_y+overlay_h:overlay_x+overlay_w)-offset,0,length);
-    if(vertical){
-        ku_surface(&s->ui,(KuRect){r.x,r.y,r.w,begin},0,KU_LINE,KU_LINE,0);
-        ku_surface(&s->ui,(KuRect){r.x,r.y+end,r.w,length-end},0,KU_LINE,KU_LINE,0);
-    }else{
-        ku_surface(&s->ui,(KuRect){r.x,r.y,begin,r.h},0,KU_LINE,KU_LINE,0);
-        ku_surface(&s->ui,(KuRect){r.x+end,r.y,length-end,r.h},0,KU_LINE,KU_LINE,0);
+    (void)offset;
+    /* Quiet single-pixel seam; indicators remain fully sharp. */
+    if(s->quick){
+        if(vertical){if(s->status_position==2)r.x+=r.w-1;r.w=1;}
+        else {if(quick_edge(s)==1)r.y+=r.h-1;r.h=1;}
     }
+    ku_surface(&s->ui,r,0,KU_LINE,KU_LINE,0);
 }
 static bool status_battery(Shell *s){return (s->status_mask&STATUS_BATTERY)&&s->battery>=0;}
 static void draw_battery(Shell *s){
@@ -1847,8 +1849,8 @@ static void quick_draw(Shell *s){
         if(yy+step>overlay_h)break;
         QuickItem *q=&items[i+quick_page*layout.capacity];KuRect r={x+4,yy,cell-8,step};
         KuRect circle={x+(cell-diam)/2,yy,diam,diam};
-        KuColor bg=q->on?KU_INK:KU_PAPER;
-        KuColor fg=q->on?KU_PAPER:KU_INK;
+        KuColor bg=q->on?(s->theme==2?KU_INK:KU_SURFACE):KU_PAPER;
+        KuColor fg=q->on&&s->theme==2?KU_PAPER:KU_INK;
         if(!q->enabled){bg=KU_SURFACE;fg=KU_DISABLED;}
         if(flags(s))ku_surface(&s->ui,(KuRect){circle.x-4,circle.y-4,diam+8,diam+8},(diam+8)/2,KU_PAPER,KU_INK,2);
         ku_surface(&s->ui,circle,diam/2,bg,KU_CONTROL,2);
@@ -1919,6 +1921,7 @@ static void geometry(Shell *s){
     XWindowAttributes a;
     if(!XGetWindowAttributes(s->d,s->root,&a))return;
     if(modal&&(a.width!=modal_w||a.height!=modal_h))modal_close(s);
+    if(s->quick&&(a.width!=root_w||a.height!=root_h))quick_close(s,true);
     root_w=a.width;root_h=a.height;
     if(s->blank.window)XMoveResizeWindow(s->d,s->blank.window,0,0,(unsigned)max(1,root_w),(unsigned)max(1,root_h));
     memset(margins,0,sizeof margins);
@@ -1937,13 +1940,61 @@ static void geometry(Shell *s){
     quick_geometry(s);
     s->dirty=1;s->damage=(KuRect){0};
 }
+/* One filtered snapshot, one temporary server pixmap. No compositing loop.
+ * Cut the visible status dock out of the backdrop, keeping it live and sharp. */
+static bool quick_background(Shell *s){
+    Pixmap bg=kv_screen_backdrop(s->d,s->root);
+    quick_backdrop=create_window(s,1,root_w,root_h);
+    if(!quick_backdrop){if(bg)XFreePixmap(s->d,bg);return false;}
+    XStoreName(s->d,quick_backdrop,"Kaarne Quick Backdrop");
+    if(bg){XSetWindowBackgroundPixmap(s->d,quick_backdrop,bg);XFreePixmap(s->d,bg);}
+    else XSetWindowBackground(s->d,quick_backdrop,gray[12]);
+    bool raise_status=false;
+    if(s->status_visible&&!panel_mode&&!fullscreen_active){
+        XWindowAttributes a;Window child;int x,y,ev,err;
+        if(XGetWindowAttributes(s->d,s->top,&a)&&a.map_state==IsViewable&&
+           XTranslateCoordinates(s->d,s->top,s->root,0,0,&x,&y,&child)){
+            if(XShapeQueryExtension(s->d,&ev,&err)){
+                int l=clamp(x,0,root_w),t=clamp(y,0,root_h);
+                int r=clamp(x+a.width,l,root_w),b=clamp(y+a.height,t,root_h);
+                XRectangle rect[4];int n=0;
+                if(t)rect[n++]=(XRectangle){0,0,(unsigned short)root_w,(unsigned short)t};
+                if(b<root_h)rect[n++]=(XRectangle){0,(short)b,(unsigned short)root_w,(unsigned short)(root_h-b)};
+                if(l&&b>t)rect[n++]=(XRectangle){0,(short)t,(unsigned short)l,(unsigned short)(b-t)};
+                if(r<root_w&&b>t)rect[n++]=(XRectangle){(short)r,(short)t,(unsigned short)(root_w-r),(unsigned short)(b-t)};
+                XShapeCombineRectangles(s->d,quick_backdrop,ShapeBounding,0,0,rect,n,ShapeSet,Unsorted);
+            }else raise_status=true;
+        }
+    }
+    XMapRaised(s->d,quick_backdrop);
+    if(raise_status)XRaiseWindow(s->d,s->top);
+    return true;
+}
+static void quick_close(Shell *s,bool restore_focus){
+    if(!s->quick&&!quick_backdrop)return;
+    slider_cancel(s);s->quick=0;quick_outside_pressed=false;
+    XUnmapWindow(s->d,overlay);
+    if(quick_backdrop){XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;}
+    ku_cancel(&s->input);pressed_window=None;s->input.focus=quick_previous_target;
+    draw_panels(s,1,0);
+    if(restore_focus){
+        Window w=quick_previous_focus;XWindowAttributes a;
+        if(w&&w!=PointerRoot&&w!=overlay&&XGetWindowAttributes(s->d,w,&a)&&a.map_state==IsViewable)
+            XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);
+        else {w=active_window(s);if(w&&XGetWindowAttributes(s->d,w,&a)&&a.map_state==IsViewable)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
+    }
+    quick_previous_focus=None;quick_previous_target=0;s->dirty=1;s->damage=(KuRect){0};
+}
 static void show_quick(Shell *s){
+    if(s->quick){quick_close(s,true);return;}
+    if(modal||session_suspending||s->blank.window||s->confirm||*s->message)return;
     slider_cancel(s);
-    s->quick=!s->quick;
-    if(s->quick){
-        s->message[0]=0;s->input.focus=0;quick_page=0;ssid_due=0;
-        sample(s);quick_geometry(s);draw_panels(s,1,0);XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
-    }else {XUnmapWindow(s->d,overlay);draw_panels(s,1,0);s->message[0]=0;s->input.focus=0;Window w=active_window(s);if(w)XSetInputFocus(s->d,w,RevertToPointerRoot,CurrentTime);}
+    int revert;XGetInputFocus(s->d,&quick_previous_focus,&revert);
+    quick_previous_target=s->input.focus;
+    if(!quick_background(s))return;
+    s->quick=1;s->input.focus=0;quick_page=0;ssid_due=0;
+    sample(s);quick_geometry(s);draw_panels(s,1,0);
+    XMapRaised(s->d,overlay);XSetInputFocus(s->d,overlay,RevertToPointerRoot,CurrentTime);quick_draw(s);
     ku_cancel(&s->input);
 }
 static void snapshot_clear(void){
@@ -2312,6 +2363,13 @@ static bool quick_hold(Shell *s,int a,int arg){
     go(s,view);return true;
 }
 static void click(Shell *s,XButtonEvent *e,int press){
+    if(quick_backdrop&&e->window==quick_backdrop){
+        if(!modal&&s->quick&&e->button==Button1){
+            if(press)quick_outside_pressed=true;
+            else if(quick_outside_pressed)quick_close(s,true);
+        }
+        return; /* consume the entire gesture, never replay to the app */
+    }
     if(press&&(s->job.kind==10||s->job.kind==11))job_cancel(s);
     if(slider.drag.active){
         if(!press&&e->button==Button1){
@@ -2591,7 +2649,7 @@ static void event(Shell *s,XEvent *e){
     case UnmapNotify:if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
     case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible){s->dirty=1;s->damage=(KuRect){0};}draw_panels(s,0,1);}break;
     case FocusIn:if(e->xfocus.window==s->win&&s->ic)XSetICFocus(s->ic);break;
-    case FocusOut:if(e->xfocus.window==overlay&&s->quick&&!modal&&e->xfocus.mode==NotifyNormal&&e->xfocus.detail!=NotifyInferior){slider_cancel(s);s->quick=0;XUnmapWindow(s->d,overlay);draw_panels(s,1,0);ku_cancel(&s->input);s->input.focus=0;s->dirty=1;s->damage=(KuRect){0};}
+    case FocusOut:if(e->xfocus.window==overlay&&s->quick&&!modal&&e->xfocus.mode==NotifyNormal&&e->xfocus.detail!=NotifyInferior){quick_close(s,false);}
         if(slider.drag.active&&e->xfocus.window==slider.window&&e->xfocus.mode==NotifyNormal)slider_cancel(s);
         if(e->xfocus.window==s->win&&s->ic)XUnsetICFocus(s->ic);
         ku_cancel(&s->input);break;
@@ -2708,6 +2766,7 @@ int main(int argc,char **argv){
                 idle_blank_close(s);request_sleep(s,true);
             }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_blank)){
                 s->idle_dim.pending=false;
+                if(s->quick)quick_close(s,true);
                 if(ka_blank_open(s->d,s->root,&s->blank,root_w,root_h)&&idle_light_available()){
                     if(idle_light_command(s,helper,false,"100"))s->idle_dim_active=true;
                 }
@@ -2799,7 +2858,7 @@ int main(int argc,char **argv){
     }
     ka_idle_destroy(s->d,&s->idle_sleep);ka_idle_destroy(s->d,&s->idle_dim);
     ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
-    ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
+    quick_close(s,false);ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
     modal_close(s);if(battery_fd>=0)close(battery_fd);
     job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);

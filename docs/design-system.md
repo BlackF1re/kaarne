@@ -91,3 +91,7 @@ Quick settings distinguish selected states by inverted foreground and background
 SSID display uses the asynchronous standard NetworkManager/iwd query with the kernel fallback. Unknown or invalid names remain a generic Wi-Fi label; absence of a service does not show a modal failure.
 
 The power-off picker uses the shared companion theme, a two-column action area on tall displays and a side action area on wide displays. Preview scaling preserves the actual display aspect ratio; saving and crop calculations retain the existing bounded decoder and atomic replacement. Feedback is inline; clearing an existing saved image requires confirmation. The editable-layout exporter follows the nested widget hierarchy and tests actual slider drag.
+
+### Transient backdrops
+
+The shutter reuses the existing four-bit reflected filter used by dialogs and sleep covers. A filtered root snapshot is captured once before mapping the overlay, with a Shape bounding cutout for the live status bar. On systems without Shape the status dock is raised instead. A separate full-screen backdrop consumes outside taps through release; it is destroyed on dismissal, external focus loss, rotation, idle blank or sleep preparation. The status bar and shutter meet at a single-pixel separator. Active circles use the surface token (inverted only for strict monochrome). Idle blank remains a genuinely blank screen, not a sleep artwork screen. No compositor or additional daemon is required.

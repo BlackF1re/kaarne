@@ -31,13 +31,16 @@ static void fixture(Shell *s){
 static void render(Shell *s,const char *name,int view,int quick){
     s->view=view;s->visible=1;s->quick=quick;s->app_page=0;s->damage=(KuRect){0};s->dirty=1;
     filtered_epoch=UINT64_MAX;
+    if(quick_backdrop){XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;}
     XUnmapWindow(s->d,overlay);
     trace_begin(s->d,s->root,root_w,root_h,name);
     body(s);panels(s);
-    if(quick){XMapRaised(s->d,overlay);quick_draw(s);}
+    if(quick){assert(quick_background(s));XMapRaised(s->d,overlay);quick_draw(s);}
     if(s->confirm||*s->message)modal_open(s);
     XSync(s->d,False);trace_end();
     if(modal)modal_close(s);
+    if(quick_backdrop){XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;}
+    if(quick)XUnmapWindow(s->d,overlay);
 }
 static void client_list(Shell *s,int count){
     static Window w[2];

@@ -140,6 +140,17 @@ def check_ui(size, display, language):
             key("Super+F3")
             wait(lambda: visible("Kaarne Quick Settings"), "Quick settings open")
             capture("quick-settings")
+            assert visible("Kaarne Quick Backdrop"), "Missing backdrop"
+            # A tap in the blurred area closes only the shutter, not the
+            # underlying settings row. Both the backdrop and panel disappear.
+            outside_y=height-100
+            run("xdotool","mousemove",str(width//2),str(outside_y),"click","1")
+            wait(lambda:not visible("Kaarne Quick Settings"),"Outside tap closes shutter")
+            assert not visible("Kaarne Quick Backdrop"),"Backdrop was retained"
+            capture("settings-after-outside-tap")
+            key("Super+F3")
+            wait(lambda:visible("Kaarne Quick Settings"),"Reopen shutter")
+            capture("quick-settings")
             wait(lambda: log.exists() and log.read_text().splitlines()==["light-undim"], "Transient light recovery")
             log.unlink()
             quick = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$").splitlines()[0]
