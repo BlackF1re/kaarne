@@ -56,7 +56,7 @@ typedef struct {
     KsCatalog *extensions;
     Job job;
     pid_t launch_pid;
-    pid_t settings_pid[2];int settings_section[2];bool settings_return;
+    bool settings_return;
 } Shell;
 int catalog_start(Shell *);
 int icons_start(Shell *,const int *,int);

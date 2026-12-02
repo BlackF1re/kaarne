@@ -115,7 +115,7 @@ static bool apply_xkb(const char *layouts,const char *variants){
 static bool restore_xkb(void){
     g_autofree char *saved=pref("xkb-layouts.conf");
     if(*saved){
-        char *v=strchr(saved,'\n');if(!v)return false;
+        char *v=strchr(saved,'\n');if(!v)return apply_xkb(saved,"");
         *v++=0;return apply_xkb(saved,v);
     }
     /* Migrate the old JSON array of [layout, variant] pairs; only the
@@ -244,7 +244,7 @@ static bool icon_read(void){
     for(GList *l=keys;l;l=l->next)if(strcmp(l->data,"default"))option("theme",l->data,l->data);
     g_autofree char *saved=pref("icon-theme");const char *override=getenv("KAARNE_ICON_THEME");
     const char *name=override&&*override?override:saved;
-    if(*name&&!g_hash_table_contains(t,name))option("theme",name,name);
+    if(*name&&strcmp(name,"default")&&!g_hash_table_contains(t,name))option("theme",name,name);
     if(override&&*override){printf("disabled\ttheme\tdefault\n");for(GList *l=keys;l;l=l->next)if(strcmp(l->data,"default"))printf("disabled\ttheme\t%s\n",(char *)l->data);}
     value("theme",*name?name:"default");g_list_free(keys);g_hash_table_unref(t);return true;
 }
@@ -322,7 +322,7 @@ static bool buttons_read(bool power_only){
     for(int i=0;i<KA_KEYS;i++)for(int j=0;j<KA_GESTURES;j++){
         char id[16];snprintf(id,sizeof id,"k%d%d",i,j);
         bool found=false;for(int k=0;actions[k];k++){option(id,actions[k],actions[k]);if(!strcmp(actions[k],b.action[i][j]))found=true;}
-        system_options(id,false);if(allowed_system(b.action[i][j],false))found=true;
+        system_options(id,false);if(allowed_system(b.action[i][j],false)&&(strcmp(b.action[i][j],"sys-touch-power")||(getenv("KAARNE_TOUCH_POWER_STATE")&&!getenv("KAARNE_POINTER_FALLBACK"))))found=true;
         if(!found)option(id,b.action[i][j],b.action[i][j]);
         value(id,b.action[i][j]);
     }

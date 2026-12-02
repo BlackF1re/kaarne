@@ -20,7 +20,6 @@ for size in 758x1024 1024x758; do
     build/export-shell "$1" "$2-shell"
     build/export-lock "$1" "$2-lock" "$1/$2-shell-backdrop.pgm"
     build/export-saver "$1" "$2-saver" "$1/$2-shell-backdrop.pgm"
-    python3 tests/export-picker.py "$1" "$2-picker"
   ' bash "$out" "$size"
 done
 python3 tests/export-drawio.py "$out" "$(git rev-parse HEAD)"

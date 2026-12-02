@@ -170,7 +170,7 @@ static void extension_result(Shell *s,int kind,bool ok,const char *data,size_t l
     KsCatalog *c=s->extensions;if(!c||c->job_page<0||c->job_page>=c->count)return;
     KsPage *p=c->pages[c->job_page];c->job_page=-1;
     if(kind==KS_READ_JOB){p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;}
-    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));}
+    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
     if(!file||!*file)return 0;
@@ -261,10 +261,7 @@ void job_reap(Shell *s){
                 s->dirty=1;s->damage=(KuRect){0};
             }
         }
-        for(int i=0;i<2;i++)if(pid==s->settings_pid[i]){
-            s->settings_pid[i]=0;s->settings_return=true;
-            if(!WIFEXITED(status)||WEXITSTATUS(status)!=0){snprintf(s->message,sizeof s->message,"%s",_("Unable to open settings; see the session log"));s->dirty=1;s->damage=(KuRect){0};}
-        }
+
     }
 }
 void job_read(Shell *s){

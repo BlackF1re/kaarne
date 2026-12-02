@@ -18,7 +18,7 @@ LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
 .PHONY: all clean check check-built test-binaries install pot
-all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/kaarne-keyboard $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
+all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/kaarne-keyboard $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/settings-backend $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
 
 $(BUILD):
 	mkdir -p $@
@@ -52,6 +52,9 @@ $(BUILD)/desktop: src/desktop.c | $(BUILD)
 
 $(BUILD)/wifi: src/wifi.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
+
+$(BUILD)/settings-backend: src/settings-backend.c src/buttons.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DESKTOP_FLAGS) -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" $(LDFLAGS) $< $(UI_LIBS) $(DESKTOP_LIBS) -o $@
 
 $(BUILD)/auth_kaarne: src/lock.c $(BUILD)/visual.o $(BUILD)/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DLOCALEDIR=\"$(LOCALEDIR)\" $(LDFLAGS) $^ $(UI_LIBS) -lcrypt -o $@
@@ -103,7 +106,6 @@ check-built:
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
 	python3 tests/catalog.py $(BUILD)/desktop
 	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/catalog.c src/controls.c src/lock.c
-	xgettext --join-existing --language=Python --keyword=tr --keyword=page:1 --keyword=label:2 --keyword=button:2 --from-code=UTF-8 -o $(BUILD)/messages.pot data/system-settings data/wifi-settings data/poweroff-picker data/tk-theme.py
 	msgcmp --no-fuzzy-matching po/ru.po $(BUILD)/messages.pot
 
 install: all
@@ -111,14 +113,12 @@ install: all
 	install -Dm755 $(BUILD)/kaarne-keyboard $(DESTDIR)$(PREFIX)/bin/kaarne-keyboard
 	install -Dm755 $(BUILD)/desktop $(DESTDIR)$(LIBEXECDIR)/desktop
 	install -Dm755 $(BUILD)/wifi $(DESTDIR)$(LIBEXECDIR)/wifi
-	install -Dm755 data/wifi-settings $(DESTDIR)$(PREFIX)/bin/kaarne-wifi-settings
-	install -Dm644 data/tk-theme.py $(DESTDIR)$(LIBEXECDIR)/tk-theme.py
+	install -Dm755 $(BUILD)/settings-backend $(DESTDIR)$(LIBEXECDIR)/settings-backend
+	install -Dm644 data/builtin-settings.tsv $(DESTDIR)$(PREFIX)/share/kaarne/builtin-settings.tsv
+	ln -sf ../libexec/kaarne/settings-backend $(DESTDIR)$(PREFIX)/bin/kaarne-poweroff-frame
 	install -Dm755 $(BUILD)/auth_kaarne $(DESTDIR)$(LIBEXECDIR)/auth_kaarne
 	install -Dm755 $(BUILD)/saver_kaarne $(DESTDIR)$(LIBEXECDIR)/saver_kaarne
 	install -Dm755 data/lock-wake-parent $(DESTDIR)$(LIBEXECDIR)/lock-wake-parent
-	install -Dm755 data/system-settings $(DESTDIR)$(PREFIX)/bin/kaarne-system-settings
-	install -Dm755 data/poweroff-picker $(DESTDIR)$(PREFIX)/bin/kaarne-poweroff-picker
-	install -Dm755 data/poweroff-frame $(DESTDIR)$(PREFIX)/bin/kaarne-poweroff-frame
 	install -d $(DESTDIR)$(PREFIX)/bin
 	ln -sf ../libexec/kaarne/auth_kaarne $(DESTDIR)$(PREFIX)/bin/kaarne-lock-settings
 	install -Dm755 data/lock $(DESTDIR)$(PREFIX)/bin/kaarne-lock
@@ -137,7 +137,6 @@ install: all
 
 pot:
 	xgettext --language=C --keyword=_ --keyword=N_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/catalog.c src/controls.c src/lock.c
-	xgettext --join-existing --language=Python --keyword=tr --keyword=page:1 --keyword=label:2 --keyword=button:2 --from-code=UTF-8 -o po/kaarne.pot data/system-settings data/wifi-settings data/poweroff-picker data/tk-theme.py
 
 clean:
 	rm -rf $(BUILD)

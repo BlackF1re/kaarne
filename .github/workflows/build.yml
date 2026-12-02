@@ -144,15 +144,10 @@ jobs:
           set -eux
           make check-built PKG_CONFIG=true
           dbus-run-session -- xvfb-run -a -s "-noreset -screen 0 760x1024x16" python3 tests/keyboard.py /usr/bin/kaarne-keyboard
-          KAARNE_CAPTURE_SETTINGS=1 xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/system_settings_ui.py
-          KAARNE_CAPTURE_SETTINGS=1 xvfb-run -a -s "-noreset -screen 0 1024x758x16" python3 tests/system_settings_ui.py
-          xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/system_settings_sections.py
-          xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/companion_controls.py
-          xvfb-run -a -s "-noreset -screen 0 1024x758x16" python3 tests/companion_controls.py
           xvfb-run -a -s "-noreset -screen 0 760x1024x16 -nolisten tcp" python3 tests/docks.py openbox
           python3 tests/touch_power.py
-          python3 tests/system_settings.py
-          python3 tests/wifi_settings.py
+          xvfb-run -a -s "-noreset -screen 0 758x1024x16" sh tests/native-settings.sh
+          xvfb-run -a -s "-noreset -screen 0 1024x758x16" sh tests/native-settings.sh
           dbus-run-session -- python3 tests/wifi_ssid.py build/wifi
       - uses: actions/upload-artifact@v4
         if: always() && matrix.suite == 'interface'
@@ -161,13 +156,6 @@ jobs:
           path: |
             build/previews/*.png
             build/ui-*.log
-          if-no-files-found: warn
-          retention-days: 14
-      - uses: actions/upload-artifact@v4
-        if: always() && matrix.suite == 'controls'
-        with:
-          name: kaarne-settings-previews
-          path: build/settings-previews/*.png
           if-no-files-found: warn
           retention-days: 14
       - uses: actions/upload-artifact@v4

@@ -87,10 +87,6 @@ static void audit_compact(Shell *s){
         for(int i=1;i<=pages&&i<16;i++){s->app_page=i;body(s);audit_targets(s,"compact page",s->targets,s->target_count,s->w,s->body_h);}
     }
     s->view=POWER_SETTINGS;s->idle_counter=0;s->app_page=0;body(s);
-    if(companion_available()){
-        bool found=false;for(int p=0;p<=body_page_max&&!found;p++){s->app_page=p;body(s);for(int i=0;i<s->target_count;i++)if(s->targets[i].action==GENERIC_SYSTEM_SETTINGS&&s->targets[i].arg==8)found=true;}
-        assert(found);audit_targets(s,"battery protection without idle service",s->targets,s->target_count,s->w,s->body_h);
-    }
     s->idle_counter=1;
     s->view=DESKTOP;dropdown=1;body(s);audit_targets(s,"grid choices",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
     const int panel_views[]={TABS_SETTINGS,STATUS_LABEL_SETTINGS,NAV_SETTINGS};
