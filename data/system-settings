@@ -924,10 +924,7 @@ def main(bindings=False, initial_page=None):
         section.set(tr(next(iter(pages))));choose()
     else:
         status.set(tr("No settings are available on this system."))
-    # The focused section has real geometry before its first input event.
     root.update_idletasks()
-    active=pages.get(selected_name())
-    if active is not None:active.reflow()
     root.mainloop()
 
 if __name__=="__main__":
