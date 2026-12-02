@@ -22,7 +22,9 @@ typedef struct {
 } KsPage;
 typedef struct {
     KsPage *pages[KS_PAGES]; int count,current,choice,return_page,job_page;
-    int confirm_field,edit_field;
+    int confirm_field,edit_field,gesture_key;
+    unsigned char gestures[32];
+    char filter[KS_VALUE];
 } KsCatalog;
 KsCatalog *ks_load(const char *path,bool russian);
 void ks_free(KsCatalog *);

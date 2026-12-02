@@ -16,12 +16,27 @@ static void extension_view(Shell *s){
     KsCatalog *c=s->extensions;
     int w=s->w-48;
     bool busy=extension_busy(s)||p->refresh,ready=p->loaded&&!busy;
+    if(c->gesture_key>=0){
+        const char *names[]={_("Single press"),_("Long press"),_("Double press")};
+        int y=heading(s,_("Key bindings"),1);
+        for(int j=0;j<3;j++,y+=72){KuRect r={24,y,w,64};ku_option(&s->ui,r,names[j],c->gestures[c->gesture_key]==j?KU_SELECTED:flags(s));target_enabled(s,r,EXT_GESTURE_PICK,j,true);}
+        return;
+    }
     if(c->choice>=0&&c->choice<p->count){
         KsField *f=&p->fields[c->choice];int y=heading(s,f->label,1);
+        if(f->dynamic&&f->option_count>8){
+            KuRect search={24,y,w,64};
+            if(c->edit_field==-2)ku_edit_field(&s->ui,search,c->filter,s->form_edit.cursor,KU_FOCUSED);
+            else ku_field(&s->ui,search,*c->filter?c->filter:_("Search"),flags(s));
+            target_enabled(s,search,EXT_FILTER,0,ready);y+=72;
+        }
+        int count=0,indices[KS_OPTIONS];
+        for(int i=0;i<f->option_count;i++)if(!*c->filter||contains_fold(f->options[i].label,c->filter)||contains_fold(f->options[i].id,c->filter))indices[count++]=i;
         int per=max(1,(s->body_h-y-72)/72);
-        int pages=max(1,(f->option_count+per-1)/per);
+        int pages=max(1,(count+per-1)/per);
         s->app_page=clamp(s->app_page,0,pages-1);
-        for(int i=s->app_page*per;i<f->option_count&&i<(s->app_page+1)*per;i++){
+        for(int j=s->app_page*per;j<count&&j<(s->app_page+1)*per;j++){
+            int i=indices[j];
             KuRect r={24,y,w,64};
             bool enabled=ready&&ks_valid(f,i)&&!f->options[i].disabled;
             ku_option(&s->ui,r,f->options[i].label,(enabled?flags(s):KU_UNAVAILABLE)|(f->draft==i?KU_SELECTED:0));
@@ -46,9 +61,22 @@ static void extension_view(Shell *s){
             p->failed?_("Operation failed"):_("Unavailable");
         text(s,(KuRect){24,y,w,36},KU_SECONDARY,KU_MUTED,msg);y+=40;
     }
-    int per=max(1,(s->body_h-y-152)/112),pages=max(1,(p->count+per-1)/per);
+    bool bindings=p->builtin&&!strcmp(p->id,"kaarne.buttons")&&p->count>=5&&(p->count-2)%3==0;
+    int keys=bindings?(p->count-2)/3:0,rows=bindings?keys+2:p->count;
+    int per=max(1,(s->body_h-y-152)/112),pages=max(1,(rows+per-1)/per);
     s->app_page=clamp(s->app_page,0,pages-1);
-    for(int i=s->app_page*per;i<p->count&&i<(s->app_page+1)*per;i++,y+=112){
+    for(int row=s->app_page*per;row<rows&&row<(s->app_page+1)*per;row++,y+=112){
+        if(bindings&&row<keys){
+            int k=row*3,j=c->gestures[row];KsField *f=&p->fields[k+j];
+            const char *names[]={_("Single press"),_("Long press"),_("Double press")};
+            char label[KS_VALUE];snprintf(label,sizeof label,"%s",p->fields[k].label);char *suffix=strstr(label," — ");if(suffix)*suffix=0;
+            text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_INK,label);
+            int left=w/2-4;KuRect g={24,y+36,left,64},a={32+left,y+36,w-left-8,64};
+            ku_dropdown(&s->ui,g,names[j],false,ready?flags(s):KU_UNAVAILABLE);target_enabled(s,g,EXT_GESTURE,row,ready);
+            ku_dropdown(&s->ui,a,p->loaded?f->options[f->draft].label:_("Unknown"),false,ready?flags(s):KU_UNAVAILABLE);target_enabled(s,a,EXT_CHOICE,k+j,ready);
+            continue;
+        }
+        int i=bindings?3*keys+row-keys:row;
         KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
         text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_INK,f->label);
         if(f->type==KS_CHOICE){
@@ -62,7 +90,8 @@ static void extension_view(Shell *s){
             bool down=ready&&ks_valid(f,f->draft-f->step),up=ready&&ks_valid(f,f->draft+f->step);
             ku_icon_button(&s->ui,minus,KU_MINUS,down?flags(s):KU_UNAVAILABLE);
             target_enabled(s,minus,EXT_NUMBER,i*2,down);
-            ku_text(&s->ui,(KuRect){24+bw,y+36,w-2*bw,64},KU_BODY,KU_INK,value,true);
+            KuRect center={24+bw,y+36,w-2*bw,64};ku_field(&s->ui,center,value,ready?flags(s):KU_UNAVAILABLE);
+            target_enabled(s,center,EXT_TEXT,i,ready);
             ku_icon_button(&s->ui,plus,KU_PLUS,up?flags(s):KU_UNAVAILABLE);
             target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
         }else if(f->type==KS_SWITCH){

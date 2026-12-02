@@ -46,7 +46,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
-    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE
+    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE, EXT_FILTER, EXT_GESTURE, EXT_GESTURE_PICK
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
@@ -2282,7 +2282,8 @@ static void go(Shell *s,int view){
 static void back_to(Shell *s,int fallback){
     if(navigation_busy(s))return;
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->edit_field>=0){s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
-    if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->choice>=0){s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
+    if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->gesture_key>=0){s->extensions->gesture_key=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
+    if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->choice>=0){edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
     int origin=s->view,v=history_count?history[--history_count]:fallback;
     int n=history_count,selected=selected_page;
     navigating_back=true;go(s,v);navigating_back=false;history_count=n;
@@ -2315,7 +2316,7 @@ static void open_extension(Shell *s,int page){
     if(extension_busy(s)&&s->job.kind==KS_READ_JOB)job_cancel(s);
     ks_unload(extension_page(s));
     if(s->view!=EXT_SETTINGS_VIEW)go(s,EXT_SETTINGS_VIEW);
-    s->extensions->current=page;s->extensions->choice=s->extensions->edit_field=-1;
+    s->extensions->current=page;s->extensions->choice=s->extensions->edit_field=s->extensions->gesture_key=-1;s->extensions->filter[0]=0;
     s->extensions->pages[page]->refresh=true;
     s->app_page=0;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};
 }
@@ -2395,13 +2396,32 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case EXT_OPEN:open_extension(s,arg);break;
     case EXT_TEXT:{
         KsPage *p=extension_page(s);if(!p||!p->loaded||p->refresh||extension_busy(s)||arg<0||arg>=p->count)break;
-        KsField *f=&p->fields[arg];if(f->type!=KS_TEXT&&f->type!=KS_SECRET)break;
+        KsField *f=&p->fields[arg];if(f->type!=KS_TEXT&&f->type!=KS_SECRET&&f->type!=KS_NUMBER)break;
+        if(f->type==KS_NUMBER)snprintf(f->input,sizeof f->input,"%d",f->draft);
         if(!ku_edit_init(&s->form_edit,f->input,sizeof f->input))break;
         s->extensions->edit_field=arg;edit_keyboard(s,1);if(s->ic)XSetICFocus(s->ic);break;}
-    case EXT_TEXT_DONE:if(s->extensions){s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};}break;
+    case EXT_TEXT_DONE:if(s->extensions){
+        KsPage *p=extension_page(s);int i=s->extensions->edit_field;
+        if(p&&i>=0&&i<p->count&&p->fields[i].type==KS_NUMBER){
+            KsField *f=&p->fields[i];char *end;long n=strtol(f->input,&end,10);
+            if(!*f->input||*end||n<0||n>1000000||!ks_valid(f,(int)n)){snprintf(s->message,sizeof s->message,"%s",_("Invalid value"));break;}
+            f->draft=(int)n;
+        }
+        s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};
+    }break;
+    case EXT_FILTER:if(s->extensions&&s->extensions->choice>=0){
+        if(!ku_edit_init(&s->form_edit,s->extensions->filter,sizeof s->extensions->filter))break;
+        s->extensions->edit_field=-2;edit_keyboard(s,1);if(s->ic)XSetICFocus(s->ic);
+    }break;
+    case EXT_GESTURE:if(s->extensions&&arg>=0&&arg<32){
+        s->extensions->gesture_key=arg;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};
+    }break;
+    case EXT_GESTURE_PICK:if(s->extensions&&s->extensions->gesture_key>=0&&s->extensions->gesture_key<32&&arg>=0&&arg<3){
+        s->extensions->gestures[s->extensions->gesture_key]=(unsigned char)arg;s->extensions->gesture_key=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};
+    }break;
     case EXT_REFRESH:{KsPage *p=extension_page(s);if(p&&!extension_busy(s))p->refresh=true;break;}
-    case EXT_CHOICE:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>=0&&arg<p->count&&p->fields[arg].type==KS_CHOICE){s->extensions->choice=arg;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};}break;}
-    case EXT_OPTION:{KsPage *p=extension_page(s);int i=s->extensions?s->extensions->choice:-1;if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],arg)){p->fields[i].draft=arg;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};}break;}
+    case EXT_CHOICE:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>=0&&arg<p->count&&p->fields[arg].type==KS_CHOICE){s->extensions->choice=arg;s->extensions->filter[0]=0;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};}break;}
+    case EXT_OPTION:{KsPage *p=extension_page(s);int i=s->extensions?s->extensions->choice:-1;if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],arg)){p->fields[i].draft=arg;edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};}break;}
     case EXT_NUMBER:case EXT_SWITCH:{KsPage *p=extension_page(s);int i=a==EXT_NUMBER?arg/2:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&i>=0&&i<p->count){KsField *f=&p->fields[i];int v=a==EXT_NUMBER?f->draft+(arg%2?f->step:-f->step):!f->draft;if(ks_valid(f,v))f->draft=v;}break;}
     case EXT_APPLY:case EXT_INVOKE:{KsPage *p=extension_page(s);int field=a==EXT_APPLY?-1:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)){if(*p->confirm){s->extensions->confirm_field=field;s->confirm=6;}else extension_submit(s,field);}break;}
     case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;if(arg==APPS)open_catalog(s);else go(s,arg);break;
@@ -2797,7 +2817,7 @@ static void key(Shell *s,XKeyEvent *e){
         else if(s->view!=HOME)action(s,BACK,0,(KuRect){0},0);
         return;
     }
-    if(!s->quick&&s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->edit_field>=0){
+    if(!s->quick&&s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->edit_field!=-1){
         KuEdit *edit=&s->form_edit;
         if(sym==XK_Return){action(s,EXT_TEXT_DONE,0,(KuRect){0},0);return;}
         if(sym==XK_BackSpace)ku_edit_backspace(edit);
@@ -2810,6 +2830,7 @@ static void key(Shell *s,XKeyEvent *e){
             bool valid=true;for(int i=0;i<n;i++)if((unsigned char)buf[i]<32||buf[i]==127)valid=false;
             if(valid)ku_edit_insert(edit,buf,(size_t)n);
         }
+        if(s->extensions->edit_field==-2)s->app_page=0;
         s->dirty=1;s->damage=(KuRect){0};return;
     }
     Target *t=s->quick?overlay_targets:s->targets;int count=s->quick?noverlay:s->target_count;

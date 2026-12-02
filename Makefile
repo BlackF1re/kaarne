@@ -28,6 +28,7 @@ $(BUILD)/%.o: src/%.c include/kaarne/ui.h | $(BUILD)
 
 $(SHELL_OBJS): src/shell.h src/battery.h src/idle.h src/blank.h src/settings-provider.h
 $(BUILD)/shell.o: src/visual.h src/buttons.h src/settings-view.h
+$(BUILD)/settings-provider.o: src/buttons.h
 $(BUILD)/visual.o: src/visual.h
 $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\"
 
@@ -84,7 +85,7 @@ $(BUILD)/test-idle: tests/idle.c src/idle.h src/blank.h | $(BUILD)
 $(BUILD)/test-buttons: tests/buttons.c src/buttons.h | $(BUILD)
 	$(CC) $(CFLAGS) $(LDFLAGS) tests/buttons.c -o $@
 
-$(BUILD)/test-settings-provider: tests/settings-provider.c src/settings-provider.c src/settings-provider.h | $(BUILD)
+$(BUILD)/test-settings-provider: tests/settings-provider.c src/settings-provider.c src/settings-provider.h src/buttons.h | $(BUILD)
 	$(CC) $(CFLAGS) $(LDFLAGS) tests/settings-provider.c src/settings-provider.c -o $@
 
 test-binaries: $(BUILD)/test-settings-provider $(BUILD)/test-buttons $(BUILD)/test-idle $(BUILD)/test-input $(BUILD)/test-render $(BUILD)/test-battery $(BUILD)/test-visual

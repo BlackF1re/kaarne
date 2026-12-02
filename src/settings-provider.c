@@ -125,7 +125,7 @@ KsCatalog *ks_load(const char *path,bool russian){
     FILE *file=fopen(path,"r");if(!file)return NULL;
     KsCatalog *c=calloc(1,sizeof *c);
     if(!c){fclose(file);return NULL;}
-    c->current=c->choice=c->job_page=c->confirm_field=c->edit_field=-1;
+    c->current=c->choice=c->job_page=c->confirm_field=c->edit_field=c->gesture_key=-1;
     char line[1024],*v[10];size_t total=0;bool version=false;KsPage *p=NULL;KsField *f=NULL;
     while(fgets(line,sizeof line,file)){
         size_t len=strlen(line);total+=len;
