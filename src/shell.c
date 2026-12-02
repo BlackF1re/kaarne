@@ -914,7 +914,7 @@ static void settings(Shell *s){
     bool companion=companion_available();
     struct {const char *name,*tag;KuIcon icon;int action,arg,group;bool available;} v[]={
         {_("Network"),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,0,s->wifi>=0||s->wifi_enabled>=0},
-        {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()},
+        {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()||has_program("systemctl")||custom_platform},
         {_("Display"),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,0,s->light_level>=0||capability("KAARNE_REFRESH_COMMAND")||(companion&&has_program("xrdb"))},
         {_("USB"),"@drive-removable-media",KU_FOLDER,GO,USB_SETTINGS,0,capability("KAARNE_TETHER_COMMAND")},
         {_("Personalization"),"@preferences-desktop-theme",KU_SETTINGS,GO,APPEARANCE,1,true},
@@ -923,7 +923,6 @@ static void settings(Shell *s){
         {_("Application tabs"),"@kaarne-application-tabs",KU_WINDOWS,GO,TABS_SETTINGS,1,true},
         {_("Status bar"),"@view-top-panel",KU_WINDOWS,GO,STATUS_LABEL_SETTINGS,1,true},
         {_("Navigation panel"),"@view-bottom-panel",KU_WINDOWS,GO,NAV_SETTINGS,1,true},
-        {_("Panels"),"@preferences-desktop",KU_SETTINGS,GO,PANELS,1,true},
         {_("Widgets"),"@view-grid",KU_GRID,GO,WIDGETS,1,true},
         {_("Input and language"),"@preferences-desktop-locale",KU_KEYBOARD,GO,INPUT,2,true},
         {_("Keyboard"),"@input-keyboard",KU_KEYBOARD,GENERIC_SYSTEM_SETTINGS,2,2,companion&&has_program("kaarne-keyboard")},
@@ -1134,7 +1133,7 @@ static void idle_dim_settings(Shell *s){
     }
 }
 static void desktop_settings(Shell *s){
-    int y=heading(s,_("Desktop settings"),1);
+    int y=heading(s,_("Home screen"),1);
     check(s,(KuRect){24,y,s->w-48,64},_("Add new applications automatically"),s->auto_add,TOGGLE,CFG_AUTO);y+=72;
     check(s,(KuRect){24,y,s->w-48,64},_("Show application labels"),s->show_labels,TOGGLE,CFG_LABELS);y+=72;
     char value[64];snprintf(value,sizeof value,"%d × %d",s->columns,s->rows);
@@ -1196,7 +1195,7 @@ static void hidden_view(Shell *s){
     pagination(s,s->body_h-68,s->app_page,max(1,(n+per-1)/per));
 }
 static void appearance(Shell *s){
-    int y=heading(s,_("Appearance"),1);
+    int y=heading(s,_("Personalization"),1);
     const char *names[]={_("Light"),_("Dark"),_("Monochrome")};
     int cols=s->body_h<600&&s->w>=600?3:1,tw=(s->w-48-(cols-1)*8)/cols;
     for(int i=0;i<3;i++){
@@ -1220,6 +1219,7 @@ static void appearance(Shell *s){
 }
 static void status_label_settings(Shell *s){
     int y=heading(s,_("Status bar"),1);
+    check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->status_visible,TOGGLE,273);y+=72;
     int position_width=(s->w-64)/3;
     const char *positions[]={_("Automatic"),_("Bottom"),_("Top"),_("Left"),_("Right")};
     for(int i=0;i<5;i++)button(s,(KuRect){24+(i%3)*(position_width+8),y+(i/3)*72,position_width,64},positions[i],s->status_position==i-1?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,i<3?270+i:274+i-3);
@@ -1240,6 +1240,7 @@ static void status_label_settings(Shell *s){
 }
 static void tabs_settings(Shell *s){
     int y=heading(s,_("Application tabs"),1);
+    check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->tabs_visible,TOGGLE,210);y+=72;
 
     const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
     int cols=s->body_h<580&&s->w>=600?4:2,w=(s->w-48-(cols-1)*8)/cols;
@@ -1278,6 +1279,7 @@ static void panel_settings(Shell *s){
 }
 static void navigation_settings(Shell *s){
     int y=heading(s,_("Navigation panel"),1);
+    check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->panel_visible,TOGGLE,CFG_PANEL);y+=72;
     const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
     int edge_w=(s->w-72)/4;
     for(int i=0;i<4;i++)button(s,(KuRect){24+i*(edge_w+8),y,edge_w,64},edges[i],s->panel_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,200+i);

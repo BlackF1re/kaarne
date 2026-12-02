@@ -52,7 +52,7 @@ with tempfile.TemporaryDirectory() as directory:
         def check():
             nonlocal selector
             selector=next(w for w in root.winfo_children() if isinstance(w,ttk.Combobox))
-            assert set(selector.cget("values"))=={"CPU","Date & time","Identity","Storage","Scaling","Keyboard","Buttons","Power button","Battery"}
+            assert set(selector.cget("values"))=={"CPU","Date & time","Identity","Storage","Scaling","Keyboard","Buttons","Power button","Battery","Icon theme"}
             assert root.cget("bg")=="#000000"
             choose("Date & time")
             # Slow service must not block UI selection and event dispatch.

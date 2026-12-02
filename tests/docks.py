@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from settings_geometry import settings_location
 
 W,H=760,1024
 wm=sys.argv[1]
@@ -91,27 +92,16 @@ try:
                 if interaction:
                     wait(lambda:active_name()=="Kaarne","Active desktop")
                     x,y,w,h=geom(win)
-                    # The fake sysfs hides Display and Network; ten rows
-                    # include both companion entry points.
-                    count=10;cols=2 if h<780 and w>=800 else 1
-                    per=max(1,(h-88)//72)*cols
-                    if per<count:per=max(1,(h-160)//72)*cols
-                    def settings_row(index,enter=False):
-                        nonlocal x,y,w,h,cols,per
+                    groups=[["power","display"],["appearance","lock","home","tabs","status","nav","widgets"],["input","keyboard","bindings"]]
+                    def settings_row(name,enter=False):
                         if enter:run("xdotool","key","Menu")
-                        # Always return to the first page before selecting a row.
                         run("xdotool","key","Page_Up","Page_Up");time.sleep(.3)
-                        x,y,w,h=geom(win);cols=2 if h<780 and w>=800 else 1
-                        per=max(1,(h-88)//72)*cols
-                        if per<count:per=max(1,(h-160)//72)*cols
-                        page=index//per
+                        x,y,w,h=geom(win)
+                        page,cx,cy=settings_location(groups,w,h,name)
                         for _ in range(page):
                             click(x+w-56,y+h-36);time.sleep(.2)
-                        idx=index%per;shown=min(per,count-page*per);rows=(shown+cols-1)//cols
-                        step=max(72,min(88,(h-88-(72 if per<count else 0))//max(1,rows)))
-                        cw=(w-48-(cols-1)*8)//cols
-                        click(x+24+(idx%cols)*(cw+8)+cw//2,y+88+(idx//cols)*step+32)
-                    settings_row(2,enter=True)
+                        click(x+cx,y+cy)
+                    settings_row("status",enter=True)
                     time.sleep(.2);x,y,w,h=geom(win)
                     click(x+56,y+120)
                     wait(lambda:"status_visible=0\n" in (cfg/"desktop.conf").read_text(),"Status off persisted")
@@ -123,13 +113,13 @@ try:
                     wait(lambda:actual()==expected,"Geometry restored after status toggle")
                     # A real installed package, not runpy with mocked Tk.
                     run("xdotool","key","Escape");time.sleep(.3)
-                    settings_row(8)
+                    settings_row("keyboard")
                     wait(lambda:class_window("KaarneSystemSettings"),"Installed System settings mapped from menu")
                     wait(lambda:active_class("KaarneSystemSettings"),"System settings active")
                     run("xdotool","key","Escape")
                     wait(lambda:not class_window("KaarneSystemSettings"),"System settings closes")
                     wait(lambda:active_name()=="Kaarne","Back to settings menu")
-                    settings_row(9)
+                    settings_row("bindings")
                     wait(lambda:class_window("KaarneKeyBindings"),"Installed key bindings mapped from menu")
                     wait(lambda:active_class("KaarneKeyBindings"),"Key bindings active")
                     run("xdotool","key","Escape")
