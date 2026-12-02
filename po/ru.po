@@ -1172,3 +1172,9 @@ msgstr "Свободно"
 
 msgid "Only authorized removable media can be mounted or unmounted"
 msgstr "Монтировать и извлекать можно только разрешённые съёмные накопители"
+
+msgid "Download Lucide icons"
+msgstr "Загрузить пиктограммы Lucide"
+
+msgid "Icon theme directory already exists"
+msgstr "Каталог темы пиктограмм уже существует"
