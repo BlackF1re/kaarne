@@ -146,6 +146,8 @@ jobs:
           dbus-run-session -- xvfb-run -a -s "-noreset -screen 0 760x1024x16" python3 tests/keyboard.py /usr/bin/kaarne-keyboard
           xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/system_settings_ui.py
           xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/system_settings_sections.py
+          xvfb-run -a -s "-noreset -screen 0 758x1024x16" python3 tests/companion_controls.py
+          xvfb-run -a -s "-noreset -screen 0 1024x758x16" python3 tests/companion_controls.py
           xvfb-run -a -s "-noreset -screen 0 760x1024x16 -nolisten tcp" python3 tests/docks.py openbox
           python3 tests/touch_power.py
           python3 tests/system_settings.py

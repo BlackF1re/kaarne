@@ -6,7 +6,7 @@ import runpy
 from pathlib import Path
 import tempfile
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import ttk
 from PIL import Image, ImageOps, ImageTk
 
 W, H = 758, 1024  # replaced from the actual display in main()
@@ -31,14 +31,16 @@ class Picker:
         theme_path=Path(__file__).with_name("tk-theme.py")
         if not theme_path.is_file():
             theme_path=Path(__file__).resolve().parent.parent/"libexec/kaarne/tk-theme.py"
-        colors=runpy.run_path(str(theme_path))["apply"](root)
+        self.theme=runpy.run_path(str(theme_path))
+        colors=self.theme["apply"](root)
         paper,ink=colors["paper"],colors["ink"]
         wide=W>=H and W>=800
         width=min(W-16,880 if wide else 700)
         height=min(H-48,800 if wide else 940)
         root.geometry(f"{width}x{height}")
         root.bind("<Escape>",lambda event:root.destroy())
-        tk.Label(root,text=tr("Power-off image"),font=colors["title"],anchor="w",bg=paper,fg=ink).pack(fill="x",padx=24,pady=(12,4))
+        heading=tk.StringVar(value=tr("Power-off image"))
+        self.theme["header"](root,heading,root.destroy)
         intro=tk.Label(root,text=tr("Choose, rotate, zoom and drag to crop"),font=colors["secondary"],
                        anchor="w",justify="left",wraplength=width-48,bg=paper,fg=colors["muted"])
         intro.pack(fill="x",padx=24,pady=(0,8))
@@ -54,29 +56,24 @@ class Picker:
         self.canvas.pack(padx=4,pady=4)
         self.canvas.bind("<ButtonPress-1>", self.press)
         self.canvas.bind("<ButtonRelease-1>", self.release)
-        self.scale=tk.Scale(preview,from_=1,to=4,resolution=0.1,variable=self.zoom,
-                            orient="horizontal",length=min(400,width-64),label=tr("Zoom"),
-                            font=colors["secondary"],sliderlength=36,width=24,
-                            fg=ink,bg=paper,highlightbackground=paper)
+        self.scale=self.theme["Slider"](preview,from_=1,to=4,variable=self.zoom,
+                                         length=min(400,width-64),label=tr("Zoom"))
         self.scale.pack(pady=4)
-        # Tk owns drag capture; decode/render only on release.
-        self.scale.bind("<ButtonRelease-1>",lambda e:self.root.after_idle(self.draw))
-        self.scale.bind("<KeyRelease>",lambda e:self.root.after_idle(self.draw))
+        self.scale.bind("<ButtonRelease-1>",lambda e:self.root.after_idle(self.draw),add="+")
+        self.scale.bind("<KeyRelease>",lambda e:self.root.after_idle(self.draw),add="+")
         cols=1 if wide or width<600 else 2
         for col in range(cols):actions.columnconfigure(col,weight=1,uniform="action")
         commands=((tr("Choose image"),self.choose),(tr("Rotate 90°"),self.rotate),
                   (tr("Save image"),self.save),(tr("Use white screen"),self.clear))
         for n,(label,action) in enumerate(commands):
-            ttk.Button(actions,text=label,command=action).grid(row=n//cols,column=n%cols,sticky="ew",padx=4,pady=4)
-        ttk.Button(root,text=tr("Close"),command=root.destroy).pack(fill="x",padx=24,pady=(8,12))
+            ttk.Button(actions,text=label,command=action,style="Primary.TButton" if n==2 else "TButton").grid(row=n//cols,column=n%cols,sticky="ew",padx=4,pady=4)
         self.status=tk.StringVar()
         status=tk.Label(root,textvariable=self.status,font=colors["secondary"],wraplength=width-48,
                         anchor="w",justify="left",bg=paper,fg=colors["muted"])
         status.pack(fill="x",padx=24,pady=(0,6))
 
     def choose(self):
-        path = filedialog.askopenfilename(filetypes=[
-            (tr("Images"), "*.png *.jpg *.jpeg *.webp *.bmp *.gif *.tif *.tiff"), (tr("All files"), "*")])
+        path = self.theme["choose_image"](self.root)
         if not path:
             return
         try:
@@ -155,7 +152,7 @@ class Picker:
             self.status.set(tr("Save failed")+": "+str(exc)[:240])
 
     def clear(self):
-        if CONFIG.exists() and not messagebox.askyesno(tr("Use white screen"),tr("Replace the saved power-off image with a white screen?"),parent=self.root):
+        if CONFIG.exists() and not self.theme["confirm"](self.root,tr("Use white screen"),tr("Replace the saved power-off image with a white screen?")):
             return
         try:
             CONFIG.unlink(missing_ok=True)

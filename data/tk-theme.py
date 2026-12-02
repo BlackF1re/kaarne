@@ -1,5 +1,6 @@
 """On-demand Tk design tokens shared by Kaarne companion applications."""
 import os
+import gettext
 import shutil
 import subprocess
 from pathlib import Path
@@ -7,6 +8,8 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter import font as tkfont
 import math
+
+tr=gettext.translation('kaarne',fallback=True).gettext
 
 def preferences():
     base=Path(os.environ.get("XDG_CONFIG_HOME") or Path.home()/".config")
@@ -126,7 +129,7 @@ def install_controls(root,c):
     face("Kaarne.Choice",paper,r=12,stroke=1)
     face("Kaarne.Row",paper,r=8,stroke=0)
     face("Kaarne.SelectedRow",surface,r=8,stroke=0)
-    pad=max(12,(64-round(32*c["scale"]))//2)
+    pad=max(12,math.ceil((64-tkfont.Font(root=root,font=c["body"]).metrics("linespace"))/2))
     for name,element in (("TButton","Button"),("Primary.TButton","Primary"),("Quiet.TButton","Quiet"),
                          ("Icon.TButton","Field"),("Row.TButton","Row"),("Selected.Row.TButton","SelectedRow")):
         style.layout(name,[("Kaarne."+element,{"sticky":"nsew","children":[("Button.padding",{"sticky":"nsew","children":[("Button.label",{"sticky":"nsew"})]})]})])
@@ -135,10 +138,12 @@ def install_controls(root,c):
     style.configure("Primary.TButton",foreground=paper)
     style.map("Primary.TButton",foreground=[("disabled",disabled),("pressed",paper),("!disabled",paper)])
     style.configure("Icon.TButton",padding=(16,16))
+    style.configure("Primary.TButton",anchor="center")
     for name in ("Row.TButton","Selected.Row.TButton"):
         style.configure(name,anchor="w",padding=(16,pad))
     style.layout("TEntry",[("Kaarne.Field",{"sticky":"nsew","children":[("Entry.padding",{"sticky":"nsew","children":[("Entry.textarea",{"sticky":"nsew"})]})]})])
     style.configure("TEntry",padding=(16,pad),insertcolor=ink,selectbackground=action,selectforeground=paper)
+    style.map("TEntry",foreground=[("disabled",disabled),("!disabled",ink)])
     style.element_create("Kaarne.downarrow","image",root._kaarne_glyphs["down"],("disabled",root._kaarne_disabled["down"]),sticky="e")
     style.layout("TCombobox",[("Kaarne.Choice",{"sticky":"nsew","children":[("Kaarne.downarrow",{"side":"right","sticky":"e"}),("Combobox.padding",{"sticky":"nsew","children":[("Combobox.textarea",{"sticky":"nsew"})]})]})])
     style.configure("TCombobox",padding=(16,pad),insertcolor=ink,selectbackground=action,selectforeground=paper)
@@ -403,5 +408,144 @@ class Stepper(ttk.Frame):
     def refresh(self,*args):
         set_icon_enabled(self.minus,self.variable.get()>self.minimum)
         set_icon_enabled(self.plus,self.variable.get()<self.maximum)
+    def cleanup(self,e):
+        if e.widget is self:self.variable.trace_remove("write",self.trace)
+
+
+def dialog(parent,title,*,editable=False):
+    """A themed transient. Text input keeps the independent X11 keyboard
+    usable (no application grab); disable parent widgets for that case."""
+    root=parent._root();c=root._kaarne_colors
+    win=tk.Toplevel(parent);win.title(title);win.transient(parent);win.configure(bg=c["paper"])
+    win.resizable(True,True)
+    width=min(640,win.winfo_screenwidth()-32);height=min(620,win.winfo_screenheight()-80)
+    win.geometry(f"{width}x{height}+{max(0,(win.winfo_screenwidth()-width)//2)}+{max(0,(win.winfo_screenheight()-height)//2)}")
+    previous=parent.focus_get()
+    enabled=[]
+    def disable(w):
+        for child in w.winfo_children():
+            if child is win:continue
+            if isinstance(child,ttk.Widget) and child.winfo_class() in ("TButton","TEntry","TCombobox","TCheckbutton","TRadiobutton") and not child.instate(["disabled"]):
+                child.state(["disabled"]);enabled.append(child)
+            disable(child)
+    disable(parent)
+    heading=tk.StringVar(master=win,value=title)
+    header(win,heading,win.destroy)
+    win.protocol("WM_DELETE_WINDOW",win.destroy)
+    win.bind("<Escape>",lambda e:(win.destroy(),"break")[-1])
+    result=[None]
+    def finish(value):
+        result[0]=value;win.destroy()
+    def wait():
+        win.update_idletasks()
+        if not editable:win.grab_set()
+        parent.wait_window(win)
+        for child in enabled:
+            if child.winfo_exists():child.state(["!disabled"])
+        if previous and previous.winfo_exists():previous.focus_set()
+        return result[0]
+    return win,finish,wait
+
+def ask_text(parent,title,prompt,*,secret=False):
+    win,finish,wait=dialog(parent,title,editable=True)
+    c=parent._root()._kaarne_colors
+    win.geometry(f"{min(640,win.winfo_screenwidth()-32)}x340")
+    ttk.Label(win,text=prompt,wraplength=min(580,win.winfo_screenwidth()-80)).pack(fill="x",padx=24,pady=8)
+    value=tk.StringVar(master=win)
+    field=ttk.Entry(win,textvariable=value,show="*" if secret else "")
+    field.pack(fill="x",padx=24,pady=8)
+    ttk.Button(win,text=tr("Apply"),style="Primary.TButton",command=lambda:finish(value.get())).pack(fill="x",padx=24,pady=8)
+    field.bind("<Return>",lambda e:finish(value.get()))
+    field.focus_set()
+    return wait()
+
+def confirm(parent,title,prompt):
+    win,finish,wait=dialog(parent,title)
+    win.geometry(f"{min(640,win.winfo_screenwidth()-32)}x300")
+    ttk.Label(win,text=prompt,wraplength=min(580,win.winfo_screenwidth()-80)).pack(fill="x",padx=24,pady=12)
+    row=ttk.Frame(win);row.pack(fill="x",padx=24,pady=8)
+    ttk.Button(row,text=tr("Cancel"),command=lambda:finish(False)).pack(side="left",fill="x",expand=True,padx=(0,4))
+    ttk.Button(row,text=tr("Confirm"),style="Primary.TButton",command=lambda:finish(True)).pack(side="right",fill="x",expand=True,padx=(4,0))
+    return bool(wait())
+
+def choose_image(parent):
+    win,finish,wait=dialog(parent,tr("Choose image"),editable=True)
+    directory=Path.home()
+    location=tk.StringVar(master=win,value=str(directory))
+    error=tk.StringVar(master=win)
+    row=ttk.Frame(win);row.pack(fill="x",padx=24,pady=(0,8))
+    field=ttk.Entry(row,textvariable=location);field.pack(side="left",fill="x",expand=True)
+    def up():
+        show(directory.parent)
+    icon_button(row,"left",up).pack(side="right",padx=(8,0))
+    ttk.Label(win,textvariable=error,wraplength=min(580,win.winfo_screenwidth()-80)).pack(fill="x",padx=24)
+    count=max(1,min(4,(win.winfo_screenheight()-380)//64))
+    listing=PagedList(win,count);listing.pack(fill="x",padx=24,pady=8)
+    choices=[]
+    extensions={".png",".jpg",".jpeg",".webp",".bmp",".gif",".tif",".tiff"}
+    def show(path):
+        nonlocal directory
+        try:
+            path=Path(path).expanduser()
+            if path.is_file():
+                if path.suffix.lower() in extensions:finish(str(path));return
+                raise ValueError(tr("Choose an image first."))
+            entries=[p for p in path.iterdir() if p.is_dir() or p.suffix.lower() in extensions]
+            entries.sort(key=lambda p:(not p.is_dir(),p.name.casefold()))
+            directory=path;location.set(str(path));error.set("")
+            choices[:]=entries;listing.delete(0,"end")
+            for p in entries:listing.insert("end",p.name+("/" if p.is_dir() else ""))
+        except (OSError,ValueError) as exc:error.set(str(exc)[:240])
+    def select():
+        selected=listing.curselection()
+        show(choices[selected[0]] if selected else location.get())
+    field.bind("<Return>",lambda e:show(location.get()))
+    ttk.Button(win,text=tr("Open"),style="Primary.TButton",command=select).pack(fill="x",padx=24,pady=8)
+    show(directory)
+    return wait()
+
+class Slider(tk.Canvas):
+    """64px touch target, native-style 12px track and 26px circular thumb."""
+    _kaarne_slider=True
+    def __init__(self,parent,*,variable,from_,to,length,label):
+        c=parent._root()._kaarne_colors
+        super().__init__(parent,width=length,height=96,bg=c["paper"],highlightthickness=0,takefocus=True)
+        self.variable=variable;self.minimum=from_;self.maximum=to;self.caption=label;self.colors=c
+        self.active=False
+        self.bind("<Configure>",lambda e:self.draw())
+        self.bind("<ButtonPress-1>",self.press)
+        self.bind("<B1-Motion>",self.motion)
+        self.bind("<ButtonRelease-1>",self.release)
+        self.bind("<Left>",lambda e:self.change(-.1))
+        self.bind("<Right>",lambda e:self.change(.1))
+        self.bind("<FocusIn>",lambda e:self.draw());self.bind("<FocusOut>",lambda e:self.draw())
+        self.trace=variable.trace_add("write",lambda *a:self.draw())
+        self.bind("<Destroy>",self.cleanup)
+    def coords(self,value):
+        w=max(self.winfo_width(),int(self.cget("width")))
+        return 16+round((w-32)*(float(value)-self.minimum)/(self.maximum-self.minimum)),64
+    def draw(self):
+        self.delete("all");c=self.colors
+        w=max(self.winfo_width(),int(self.cget("width")))
+        x,y=self.coords(self.variable.get())
+        if self.focus_get() is self:self.create_rectangle(2,34,w-2,94,outline=c["ink"],width=2)
+        self.create_text(16,15,text=self.caption,anchor="w",font=c["secondary"],fill=c["ink"])
+        self.create_text(w-16,15,text=f"{self.variable.get():.1f}×",anchor="e",font=c["secondary"],fill=c["ink"])
+        self.create_line(16,y,w-16,y,fill=c["control"],width=12,capstyle="round")
+        self.create_line(16,y,max(16,x),y,fill=c["action"],width=10,capstyle="round")
+        self.create_oval(x-13,y-13,x+13,y+13,fill=c["paper"],outline=c["control"],width=2)
+    def update_value(self,e):
+        w=max(self.winfo_width(),int(self.cget("width")))
+        v=self.minimum+(self.maximum-self.minimum)*max(0,min(1,(e.x-16)/max(1,w-32)))
+        self.variable.set(round(v,1))
+    def press(self,e):
+        if e.y>=32:self.active=True;self.focus_set();self.update_value(e)
+    def motion(self,e):
+        if self.active:self.update_value(e)
+    def release(self,e):
+        if self.active:self.update_value(e)
+        self.active=False
+    def change(self,delta):
+        self.variable.set(round(max(self.minimum,min(self.maximum,self.variable.get()+delta)),1))
     def cleanup(self,e):
         if e.widget is self:self.variable.trace_remove("write",self.trace)

@@ -99,7 +99,7 @@ check-built:
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
 	python3 tests/catalog.py $(BUILD)/desktop
 	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/catalog.c src/controls.c src/lock.c
-	xgettext --join-existing --language=Python --keyword=tr --keyword=page:1 --keyword=label:2 --keyword=button:2 --from-code=UTF-8 -o $(BUILD)/messages.pot data/system-settings data/wifi-settings data/poweroff-picker
+	xgettext --join-existing --language=Python --keyword=tr --keyword=page:1 --keyword=label:2 --keyword=button:2 --from-code=UTF-8 -o $(BUILD)/messages.pot data/system-settings data/wifi-settings data/poweroff-picker data/tk-theme.py
 	msgcmp --no-fuzzy-matching po/ru.po $(BUILD)/messages.pot
 
 install: all
@@ -132,7 +132,7 @@ install: all
 
 pot:
 	xgettext --language=C --keyword=_ --keyword=N_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/catalog.c src/controls.c src/lock.c
-	xgettext --join-existing --language=Python --keyword=tr --keyword=page:1 --keyword=label:2 --keyword=button:2 --from-code=UTF-8 -o po/kaarne.pot data/system-settings data/wifi-settings data/poweroff-picker
+	xgettext --join-existing --language=Python --keyword=tr --keyword=page:1 --keyword=label:2 --keyword=button:2 --from-code=UTF-8 -o po/kaarne.pot data/system-settings data/wifi-settings data/poweroff-picker data/tk-theme.py
 
 clean:
 	rm -rf $(BUILD)

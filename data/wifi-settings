@@ -5,7 +5,7 @@ import gettext
 from pathlib import Path
 import subprocess
 import tkinter as tk
-from tkinter import ttk, simpledialog
+from tkinter import ttk
 import threading
 import queue
 
@@ -104,12 +104,7 @@ def main():
             state.set(tr("Enterprise network must be provisioned by the system administrator."));return
         secret=None
         if kind=="psk":
-            class Password(simpledialog._QueryString):
-                def grab_set(self):
-                    # The on-screen keyboard lives in a separate X11 client.
-                    pass
-
-            secret=Password(tr("Wi-Fi password"),tr("Password (leave empty for saved credentials):"),show="*",parent=root).result
+            secret=theme["ask_text"](root,tr("Wi-Fi password"),tr("Password (leave empty for saved credentials):"),secret=True)
             if secret is None:return
             if "\n" in secret or "\r" in secret or len(secret.encode("utf-8"))>254:state.set(tr("Invalid password"));return
         work(["connect",path],secret)
