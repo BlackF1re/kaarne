@@ -55,6 +55,8 @@ static bool quick_outside_pressed;
 static void quick_close(Shell *,bool);
 static Window tab_press;
 static unsigned long tab_press_time;
+static int tab_icon_apps[ICON_CACHE],tab_icon_count;
+static Atom window_icon_atom;
 static KuRect tab_rects[256];
 static Window tab_windows[256];
 static int tab_count,tab_offset;
@@ -544,6 +546,57 @@ static bool themed_control(void *ctx,KuRect r,KuIcon icon,KuColor ink){
     if((unsigned)icon>=sizeof names/sizeof names[0]||!names[icon])return false;
     return themed_render(ctx,r,names[icon],ink);
 }
+/* Prefer the live EWMH icon. Bound the property read, validate every
+ * record and reuse the existing 48px XImage; no new resident icon cache. */
+static bool live_window_icon(Shell *s,Window win,KuRect r,KuColor bg){
+    if(!icon_image)return false;
+    unsigned long count=0;unsigned long *data=(unsigned long *)property(s,win,window_icon_atom,XA_CARDINAL,16386,&count);
+    if(!data)return false;
+    int side=min(ICON_SIZE,min(r.w,r.h)),best_score=INT_MAX;
+    unsigned long bw=0,bh=0,*best=NULL;
+    if(side>0)for(unsigned long i=0;i+2<=count;){
+        unsigned long w=data[i++],h=data[i++];
+        if(!w||!h||w>128||h>128||w*h>count-i)break;
+        int extent=(int)max((int)w,(int)h);
+        int score=abs(extent-side)*2+(extent<side?1:0);
+        if(score<best_score){best_score=score;best=data+i;bw=w;bh=h;}
+        i+=w*h;
+    }
+    if(best){
+        int w=max(1,side*(int)bw/max((int)bw,(int)bh)),h=max(1,side*(int)bh/max((int)bw,(int)bh));
+        unsigned back=(unsigned)s->ui.colors[bg].color.red/4369u;
+        for(int y=0;y<h;y++)for(int x=0;x<w;x++){
+            unsigned long p=best[(unsigned long)y*bh/(unsigned long)h*bw+(unsigned long)x*bw/(unsigned long)w];
+            unsigned a=(unsigned)(p>>24)&255u,red=(unsigned)(p>>16)&255u,g=(unsigned)(p>>8)&255u,b=(unsigned)p&255u;
+            unsigned v=(77u*red+150u*g+29u*b+128u)>>12;
+            if(s->theme==1)v=15-v;else if(s->theme==2)v=v>=8?15:0;
+            XPutPixel(icon_image,x,y,gray[(v*a+back*(255u-a)+127u)/255u]);
+        }
+        XPutImage(s->d,s->ui.drawable,s->ui.gc,icon_image,0,0,r.x+(r.w-w)/2,r.y+(r.h-h)/2,(unsigned)w,(unsigned)h);
+    }
+    bool found=best!=NULL;XFree(data);return found;
+}
+static int window_app(Shell *s,const char *name){
+    if(!name||!*name)return -1;
+    size_t len=strlen(name);
+    for(int i=0;i<s->app_count;i++){
+        const char *id=s->apps[i].id;size_t n=strlen(id);
+        if((n==len+8&&!strncasecmp(id,name,len)&&!strcmp(id+len,".desktop"))||
+           !strcasecmp(s->apps[i].name,name))return i;
+    }
+    return -1;
+}
+static void window_icon(Shell *s,Window win,KuRect r,const char *name,KuColor bg,bool dock){
+    if(live_window_icon(s,win,r,bg))return;
+    int app=window_app(s,name);
+    if(app>=0){
+        if(dock){
+            bool seen=false;for(int i=0;i<tab_icon_count;i++)if(tab_icon_apps[i]==app)seen=true;
+            if(!seen&&tab_icon_count<ICON_CACHE)tab_icon_apps[tab_icon_count++]=app;
+        }
+        draw_icon_bg(s,r,app,bg);
+    }else themed_icon(s,r,"@preferences-system-windows",KU_WINDOWS,bg,KU_INK);
+}
 static void tile(Shell *s,KuRect r,int app,int action,int arg,int selected){
     unsigned f=flags(s);
     if(selected||f)ku_surface(&s->ui,r,16,selected?KU_SURFACE:KU_PAPER,KU_INK,f?3:2);
@@ -714,7 +767,12 @@ static void windows(Shell *s){
         int index=s->app_page*per+i;Window win=s->windows[index];
         char title[512],app[128];title_for(s,win,title,sizeof title,app,sizeof app);
         KuRect r={24,88+i*88,s->w-48-80,80};
-        ku_row(&s->ui,r,app,title,flags(s)|(win==current?KU_SELECTED:0));target(s,r,WINDOW,(int)(uint32_t)win);
+        unsigned f=flags(s);KuColor bg=win==current?KU_SURFACE:KU_PAPER;
+        ku_surface(&s->ui,r,8,bg,KU_INK,f?3:0);
+        window_icon(s,win,(KuRect){r.x+12,r.y+24,32,32},app,bg,false);
+        text(s,(KuRect){r.x+56,r.y+4,r.w-72,36},KU_BODY,KU_INK,app);
+        text(s,(KuRect){r.x+56,r.y+40,r.w-72,36},KU_SECONDARY,KU_MUTED,title);
+        target(s,r,WINDOW,(int)(uint32_t)win);
         icon_button(s,(KuRect){s->w-88,r.y+8,64,64},KU_CLOSE,CLOSE_WINDOW,(int)(uint32_t)win);
     }
     if(!s->window_count)ku_text(&s->ui,(KuRect){24,96,s->w-48,96},KU_BODY,KU_MUTED,_("No open windows"),true);
@@ -1718,6 +1776,7 @@ static int tab_wrap(KuCanvas *c,const char *label,int width,char lines[128][256]
     return max(1,n);
 }
 static void draw_tabs(Shell *s){
+    tab_icon_count=0;
     if(!s->tabs_visible||panel_mode||fullscreen_active)return;
     XWindowAttributes a;if(!XGetWindowAttributes(s->d,tabs_dock,&a))return;
     ku_target(&s->ui,tabs_dock);ku_clear(&s->ui,(KuRect){0,0,a.width,a.height});
@@ -1737,7 +1796,7 @@ static void draw_tabs(Shell *s){
         char wrapped[128][256]={{0}};
         int lines=vertical?tab_wrap(&s->ui,label,thick-12,wrapped):1;
         int line_height=28*s->font_percent/100;
-        int extent=vertical?max(64,lines*line_height+16):max(72,ku_text_width(&s->ui,KU_SECONDARY,label)+32);
+        int extent=vertical?max(72,lines*line_height+44):max(88,ku_text_width(&s->ui,KU_SECONDARY,label)+60);
         /* Reserve a real, disjoint overflow target on every non-final
          * page, including the final page when a return to page one is needed. */
         if(tab_offset>0||i+1<s->window_count)available-=64;
@@ -1746,16 +1805,22 @@ static void draw_tabs(Shell *s){
         extent=min(extent,available);
         KuRect r=vertical?(KuRect){0,offset,thick,extent}:(KuRect){offset,0,extent,thick};
         bool selected=s->windows[i]==active;
-        ku_surface(&s->ui,r,0,selected?KU_PAPER:KU_SURFACE,KU_LINE,2);
+        KuColor bg=selected?KU_SURFACE:KU_PAPER;
+        ku_surface(&s->ui,(KuRect){r.x+2,r.y+2,r.w-4,r.h-4},8,bg,bg,0);
         if(selected){
-            KuRect join=edge==0?(KuRect){r.x+2,r.y,r.w-4,2}:edge==1?(KuRect){r.x+2,r.y+r.h-2,r.w-4,2}:edge==2?(KuRect){r.x+r.w-2,r.y+2,2,r.h-4}:(KuRect){r.x,r.y+2,2,r.h-4};
-            ku_surface(&s->ui,join,0,KU_PAPER,KU_PAPER,0);
+            /* A short content-edge marker remains visible in monochrome. */
+            KuRect marker=edge==0?(KuRect){r.x+8,r.y,r.w-16,3}:edge==1?(KuRect){r.x+8,r.y+r.h-3,r.w-16,3}:edge==2?(KuRect){r.x+r.w-3,r.y+8,3,r.h-16}:(KuRect){r.x,r.y+8,3,r.h-16};
+            ku_surface(&s->ui,marker,1,KU_INK,KU_INK,0);
         }
         if(vertical){
-            int shown=min(lines,max(1,(r.h-8)/line_height));
-            int y=r.y+(r.h-shown*line_height)/2;
+            int shown=min(lines,max(1,(r.h-44)/line_height));
+            window_icon(s,s->windows[i],(KuRect){r.x+(r.w-24)/2,r.y+8,24,24},app,bg,true);
+            int y=r.y+36;
             for(int line=0;line<shown;line++)ku_text(&s->ui,(KuRect){r.x+6,y+line*line_height,r.w-12,line_height},KU_SECONDARY,KU_INK,shown<lines&&line==shown-1?"…":wrapped[line],true);
-        }else ku_text(&s->ui,(KuRect){r.x+8,r.y+4,r.w-16,r.h-8},KU_SECONDARY,KU_INK,label,true);
+        }else{
+            window_icon(s,s->windows[i],(KuRect){r.x+12,r.y+(r.h-28)/2,28,28},app,bg,true);
+            ku_text(&s->ui,(KuRect){r.x+48,r.y+4,r.w-60,r.h-8},KU_SECONDARY,KU_INK,label,false);
+        }
         tab_rects[tab_count]=r;tab_windows[tab_count++]=s->windows[i];offset+=extent;
         if(offset>=length-64&&i+1<s->window_count)break;
     }
@@ -1763,6 +1828,27 @@ static void draw_tabs(Shell *s){
         tab_more=vertical?(KuRect){0,length-64,thick,64}:(KuRect){length-64,0,64,thick};
         ku_icon_button(&s->ui,tab_more,tab_offset+tab_count>=s->window_count?(vertical?KU_HOME:KU_LEFT):(vertical?KU_DOWN:KU_RIGHT),0);
     }
+}
+static Window tab_at(int x,int y){
+    for(int i=0;i<tab_count;i++)if(ku_contains(tab_rects[i],x,y))return tab_windows[i];
+    return None;
+}
+static void tab_cancel(void){tab_press=None;tab_more_pressed=false;}
+static int tab_wait(Shell *s){
+    if(!tab_press)return -1;
+    unsigned long elapsed=monotonic_ms()-tab_press_time;
+    return elapsed>=(unsigned long)s->tabs_hold?0:s->tabs_hold-(int)elapsed;
+}
+static void tab_tick(Shell *s){
+    if(!tab_press)return;
+    if(s->quick||modal||session_suspending||s->blank.window||fullscreen_active||!s->tabs_visible||panel_mode){tab_cancel();return;}
+    if(tab_wait(s)>0)return;
+    Window root,child;int rx,ry,x,y;unsigned mask;
+    Window w=tab_press;tab_cancel(); /* one close request per gesture */
+    XWindowAttributes a;
+    if(XQueryPointer(s->d,tabs_dock,&root,&child,&rx,&ry,&x,&y,&mask)&&
+       (mask&Button1Mask)&&tab_at(x,y)==w&&XGetWindowAttributes(s->d,w,&a)&&a.map_state==IsViewable)
+        close_window(s,w);
 }
 static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
 static int margins[4];
@@ -1917,7 +2003,7 @@ static void dock(Shell *s,Window win,int edge,int thickness,int enabled){
     if(enabled&&!panel_mode&&!fullscreen_active)XMapWindow(s->d,win);else XUnmapWindow(s->d,win);
 }
 static void geometry(Shell *s){
-    slider_cancel(s);
+    slider_cancel(s);tab_cancel();
     XWindowAttributes a;
     if(!XGetWindowAttributes(s->d,s->root,&a))return;
     if(modal&&(a.width!=modal_w||a.height!=modal_h))modal_close(s);
@@ -1988,7 +2074,7 @@ static void quick_close(Shell *s,bool restore_focus){
 static void show_quick(Shell *s){
     if(s->quick){quick_close(s,true);return;}
     if(modal||session_suspending||s->blank.window||s->confirm||*s->message)return;
-    slider_cancel(s);
+    slider_cancel(s);tab_cancel();
     int revert;XGetInputFocus(s->d,&quick_previous_focus,&revert);
     quick_previous_target=s->input.focus;
     if(!quick_background(s))return;
@@ -2406,13 +2492,15 @@ static void click(Shell *s,XButtonEvent *e,int press){
     }
     if(e->window==tabs_dock){
         if(modal||s->quick||e->button!=Button1)return;
-        Window w=None;for(int i=0;i<tab_count;i++)if(ku_contains(tab_rects[i],e->x,e->y)){w=tab_windows[i];break;}
+        Window w=tab_at(e->x,e->y);
         if(press){tab_press=w;tab_more_pressed=ku_contains(tab_more,e->x,e->y);tab_press_time=monotonic_ms();}
-        else if(w&&w==tab_press){
-            if(monotonic_ms()-tab_press_time>=(unsigned long)s->tabs_hold)close_window(s,w);else activate(s,w);
-            tab_press=None;
-        }else {if(tab_more_pressed&&ku_contains(tab_more,e->x,e->y)&&s->window_count){tab_offset=tab_offset+max(1,tab_count)>=s->window_count?0:tab_offset+max(1,tab_count);draw_tabs(s);}tab_press=None;}
-        if(!press)tab_more_pressed=false;
+        else{
+            bool open=w&&w==tab_press&&tab_wait(s)>0;
+            bool more=tab_more_pressed&&ku_contains(tab_more,e->x,e->y);
+            tab_cancel();
+            if(open)activate(s,w);
+            else if(more&&s->window_count){tab_offset=tab_offset+max(1,tab_count)>=s->window_count?0:tab_offset+max(1,tab_count);draw_tabs(s);}
+        }
         return;
     }
     if(e->window==s->bottom){t=panel_targets;n=npanel;which=2;}
@@ -2586,6 +2674,7 @@ static int setup(Shell *s){
     ka_buttons_defaults(&physical_keys);
     if(physical_enabled)reload_buttons(s);
     s->wm_delete=atom(s,"WM_DELETE_WINDOW");s->wm_protocols=atom(s,"WM_PROTOCOLS");
+    window_icon_atom=atom(s,"_NET_WM_ICON");
     s->utf8=atom(s,"UTF8_STRING");s->name=atom(s,"_NET_WM_NAME");s->active=atom(s,"_NET_ACTIVE_WINDOW");
     s->clients=atom(s,"_NET_CLIENT_LIST");s->net_state=atom(s,"_NET_WM_STATE");s->skip_taskbar=atom(s,"_NET_WM_STATE_SKIP_TASKBAR");
     s->net_type=atom(s,"_NET_WM_WINDOW_TYPE");s->desktop_type=atom(s,"_NET_WM_WINDOW_TYPE_DESKTOP");
@@ -2646,7 +2735,8 @@ static void event(Shell *s,XEvent *e){
         else if(e->xconfigure.window==s->win){if(s->w!=e->xconfigure.width||s->h!=e->xconfigure.height)slider_cancel(s);s->w=e->xconfigure.width;s->h=e->xconfigure.height;s->body_h=s->h;s->dirty=1;}
         break;
     case MapNotify:if(e->xmap.window==s->win){s->visible=1;s->dirty=1;}break;
-    case UnmapNotify:if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
+    case DestroyNotify:if(e->xdestroywindow.window==tab_press)tab_cancel();break;
+    case UnmapNotify:if(e->xunmap.window==tabs_dock||e->xunmap.window==tab_press)tab_cancel();if(slider.drag.active&&e->xunmap.window==slider.window)slider_cancel(s);if(e->xunmap.window==s->win){s->visible=0;ku_cancel(&s->input);}break;
     case VisibilityNotify:if(e->xvisibility.window==s->win){s->visible=e->xvisibility.state!=VisibilityFullyObscured;if(s->visible){s->dirty=1;s->damage=(KuRect){0};}draw_panels(s,0,1);}break;
     case FocusIn:if(e->xfocus.window==s->win&&s->ic)XSetICFocus(s->ic);break;
     case FocusOut:if(e->xfocus.window==overlay&&s->quick&&!modal&&e->xfocus.mode==NotifyNormal&&e->xfocus.detail!=NotifyInferior){quick_close(s,false);}
@@ -2656,6 +2746,10 @@ static void event(Shell *s,XEvent *e){
     case ButtonPress:click(s,&e->xbutton,1);break;
     case ButtonRelease:click(s,&e->xbutton,0);break;
     case MotionNotify:
+        if(e->xmotion.window==tabs_dock&&(e->xmotion.state&Button1Mask)){
+            if(tab_press&&tab_at(e->xmotion.x,e->xmotion.y)!=tab_press)tab_cancel();
+            if(tab_more_pressed&&!ku_contains(tab_more,e->xmotion.x,e->xmotion.y))tab_cancel();
+        }
         if(!slider.drag.active&&(e->xmotion.state&Button1Mask)&&pressed_window==overlay&&
            !ku_contains(pressed_target.rect,e->xmotion.x,e->xmotion.y))ku_cancel(&s->input);
         slider_motion(s,&e->xmotion);break;
@@ -2663,8 +2757,8 @@ static void event(Shell *s,XEvent *e){
     case PropertyNotify:
         if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
         if(e->xproperty.atom==s->active){Window w=active_window(s);if(keyboard&&w&&w!=s->win)edit_keyboard(s,0);if(w&&w!=s->win&&w!=s->top&&w!=s->bottom&&w!=tabs_dock&&w!=overlay)last_active=w;}
-        if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||e->xproperty.atom==s->name||e->xproperty.atom==XA_WM_NAME)draw_tabs(s);
-        if(s->view==WINDOWS&&(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||e->xproperty.atom==s->name||e->xproperty.atom==XA_WM_NAME)){ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}break;
+        if(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||e->xproperty.atom==s->name||e->xproperty.atom==XA_WM_NAME||e->xproperty.atom==window_icon_atom)draw_tabs(s);
+        if(s->view==WINDOWS&&(e->xproperty.atom==s->clients||e->xproperty.atom==s->active||e->xproperty.atom==s->name||e->xproperty.atom==XA_WM_NAME||e->xproperty.atom==window_icon_atom)){ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}break;
     case ClientMessage:if(e->xclient.message_type==keyboard_request&&e->xclient.format==32&&e->xclient.window==s->win&&e->xclient.data.l[0]==3){keyboard=0;s->dirty=1;}else if(e->xclient.message_type==physical_button&&e->xclient.format==32)physical_edge(s,&e->xclient);else if(e->xclient.message_type==lifecycle_atom&&e->xclient.format==32)lifecycle(s,&e->xclient);else if(e->xclient.message_type==s->wm_protocols&&(Atom)e->xclient.data.l[0]==s->wm_delete)s->running=0;break;
     }
 }
@@ -2717,7 +2811,7 @@ int main(int argc,char **argv){
     unsigned long battery_last=monotonic_ms();
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
-        restore_settings_focus(s);
+        tab_tick(s);restore_settings_focus(s);
         if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;go(s,APPS);}
         if(s->config_notice&&s->visible&&!s->quick&&!s->confirm&&!*s->message){
             s->config_notice=0;
@@ -2802,10 +2896,11 @@ int main(int argc,char **argv){
             else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
             if(!session_suspending&&!s->blank.window&&wants_modal&&(s->visible||s->quick))modal_open(s);
         }
-        if(!s->blank.window&&!modal&&(s->visible||s->quick)&&s->job.fd<0&&!s->need_catalog&&ui_wanted_count){
+        if(!s->blank.window&&!modal&&(s->visible||s->quick||tab_count)&&s->job.fd<0&&!s->need_catalog&&ui_wanted_count){
             ui_icons_start(s,ui_wanted,ui_wanted_count);ui_wanted_count=0;
         }
         if(!s->blank.window&&!modal&&s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
+        if(!s->blank.window&&!modal&&s->job.fd<0&&!s->need_catalog&&tab_icon_count)icons_start(s,tab_icon_apps,tab_icon_count);
         
         if(config_changed){config_changed=0;config_save(s);}
         XFlush(s->d);
@@ -2823,6 +2918,7 @@ int main(int argc,char **argv){
             if(timeout<0||delay<timeout)timeout=delay;
         }
         int key_wait=physical_enabled?ka_buttons_wait(&physical_keys,monotonic_ms()):-1;if(key_wait>=0&&(timeout<0||key_wait<timeout))timeout=key_wait;
+        int tab_delay=tab_wait(s);if(tab_delay>=0&&(timeout<0||tab_delay<timeout))timeout=tab_delay;
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
         if(!session_suspending&&!s->blank.window&&!modal&&!s->confirm&&!*s->message&&!getenv("KAARNE_SYSFS_ROOT")&&s->job.fd<0&&
            s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface&&(s->quick||(s->visible&&s->view==NETWORK_SETTINGS))){
@@ -2845,7 +2941,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
         }
         job_timeout(s);
         if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}

@@ -77,7 +77,8 @@ def check_ui(size, display, language):
             assert pixels, "Empty image crop"
             return hashlib.sha256(pixels).hexdigest()
         def visible(name):
-            return bool(run("xdotool", "search", "--onlyvisible", "--name", "^" + name + "$"))
+            try:return bool(run("xdotool", "search", "--onlyvisible", "--name", "^" + name + "$"))
+            except subprocess.CalledProcessError:return False
         def active(wid):
             return run("xdotool", "getactivewindow") == wid
         def key(k):

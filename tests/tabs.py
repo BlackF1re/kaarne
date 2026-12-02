@@ -41,8 +41,17 @@ def check(position, display):
             x,y,w,h=geom(tabs)
             run("xdotool","mousemove",str(x+min(30,w//2)),str(y+30),"click","1")
             wait(lambda:active(a),"Tab activation")
-            run("xdotool","mousedown","1");time.sleep(.4);run("xdotool","mouseup","1")
-            wait(lambda:not pathlib.Path("/proc/"+str(children[-2].pid)).exists() or children[-2].poll() is not None,"Hold closes app")
+            # Moving off a tab cancels a long press, even when released
+            # back on the original tab. Holding must close BEFORE release.
+            run("xdotool","mousedown","1")
+            run("xdotool","mousemove",str(x+w+20 if position==2 else x+30),str(y+30 if position==2 else y+h+20))
+            time.sleep(.5)
+            run("xdotool","mousemove",str(x+min(30,w//2)),str(y+30),"mouseup","1")
+            assert children[-2].poll() is None,"Moving off a tab closed it"
+            run("xdotool","mousedown","1")
+            try:
+                wait(lambda:children[-2].poll() is not None,"Hold closes app before release")
+            finally:run("xdotool","mouseup","1")
             previews=pathlib.Path("build/previews");previews.mkdir(parents=True,exist_ok=True)
             run("import","-window","root",str(previews/f"tabs-edge-{position}.png"))
             # A very long title forces overflow. The dedicated end target
