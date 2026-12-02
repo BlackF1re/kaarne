@@ -93,6 +93,13 @@ static void audit_compact(Shell *s){
     }
     s->idle_counter=1;
     s->view=DESKTOP;dropdown=1;body(s);audit_targets(s,"grid choices",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
+    const int panel_views[]={TABS_SETTINGS,STATUS_LABEL_SETTINGS,NAV_SETTINGS};
+    for(int i=0;i<3;i++){
+        s->view=panel_views[i];s->app_page=0;dropdown=1;body(s);
+        audit_targets(s,"panel edge selector",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
+    }
+    assert(range_current(s,TAB_SIZE)==s->tabs_height-64);
+    assert(range_maximum(TAB_HOLD)==4700&&range_maximum(STATUS_SIZE)==32);
     s->view=SHORTCUT;select_field(s,1);body(s);audit_targets(s,"shortcut keyboard",s->targets,s->target_count,s->w,s->body_h);keyboard=0;
     int old_status=s->status_position,old_panel=s->panel_visible,old_tabs=s->tabs_visible;
     s->panel_visible=0;s->tabs_visible=1;s->quick=1;

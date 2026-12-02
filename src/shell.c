@@ -1012,7 +1012,7 @@ static void settings(Shell *s){
         {_("Date & time"),"@preferences-system-time",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,3,3,companion&&has_program("timedatectl")},
         {_("Identity"),"@computer",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,4,3,companion&&has_program("hostnamectl")},
         {_("Applications"),"@view-app-grid",KU_GRID,EXTERNAL_SETTINGS,2,3,settings_extension(extension_keys[2])!=NULL},
-        {_("Storage"),"@drive-harddisk",KU_FOLDER,GENERIC_SYSTEM_SETTINGS,6,3,companion&&(capability("KAARNE_STORAGE_COMMAND")||(has_program("lsblk")&&has_program("udisksctl")))},
+        {_("Storage"),"@drive-harddisk",KU_FOLDER,GENERIC_SYSTEM_SETTINGS,6,3,companion&&(capability("KAARNE_STORAGE_COMMAND")||has_program("lsblk"))},
         {_("About system"),"@dialog-information",KU_SETTINGS,companion?GENERIC_SYSTEM_SETTINGS:GO,companion?11:ABOUT_SETTINGS,3,true}
     };
     const char *groups[]={_("Connection and device"),_("Interface"),_("Input"),_("System")};
@@ -1432,10 +1432,9 @@ static void navigation_settings(Shell *s){
     y=range_settings(s,y,NAV_SIZE,s->panel_height,64,112,8,_("Panel size: %d px"));
     const char *names[]={_("Home"),_("Applications"),_("Windows"),_("Keyboard")};
     int cols=2,w=(s->w-56)/2;
-    int per=4;
     if(s->body_h-y<144){
         /* On very short areas reserve a second page for the element grid. */
-        if(s->app_page>0){ku_clear(&s->ui,(KuRect){0,88,s->w,s->body_h-88});s->target_count=1;y=88;per=4;}
+        if(s->app_page>0){ku_clear(&s->ui,(KuRect){0,88,s->w,s->body_h-88});s->target_count=1;y=88;}
         else {pagination(s,s->body_h-68,0,2);return;}
     }
     ku_surface(&s->ui,(KuRect){s->w/2,y,1,144},0,KU_LINE,KU_LINE,0);
@@ -1500,7 +1499,7 @@ static void widgets(Shell *s){
         KuRect tile={xx,yy,w,96},toggle={xx,yy,w-64,96};
         ku_surface(&s->ui,tile,12,on?KU_SURFACE:KU_PAPER,flags(s)?KU_INK:KU_LINE,flags(s)?3:2);
         ku_icon(&s->ui,(KuRect){xx+12,yy+12,24,24},icons[n],on?KU_ACTION:KU_MUTED);
-        text(s,(KuRect){xx+44,yy+4,max(1,w-112),40},KU_SECONDARY,KU_INK,widget_name(n));
+        text(s,(KuRect){xx+44,yy+4,max(1,w-136),40},KU_SECONDARY,KU_INK,widget_name(n));
         text(s,(KuRect){xx+12,yy+44,max(1,w-88),40},KU_META,on?KU_INK:KU_MUTED,values[n]);
         if(on)ku_icon(&s->ui,(KuRect){xx+w-88,yy+8,20,20},KU_CHECK,KU_ACTION);
         target(s,toggle,WIDGET,n);

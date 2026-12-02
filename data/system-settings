@@ -116,7 +116,7 @@ def import_font(path):
     directory=Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")/"fonts/kaarne-ui"
     directory.mkdir(parents=True,exist_ok=True)
     import hashlib,tempfile
-    data=source.read_bytes()
+    with source.open("rb") as file:data=file.read(16*1024*1024+1)
     if not 0<len(data)<=16*1024*1024:raise ValueError(tr("Select a TTF or OTF font under 16 MiB"))
     target=directory/(hashlib.sha256(data).hexdigest()+source.suffix.lower())
     fd,tmp=tempfile.mkstemp(prefix=".font-",dir=directory)
@@ -477,7 +477,7 @@ def main(bindings=False, initial_page=None):
         b=ttk.Button(p,text=tr(text),command=fn,style="Primary.TButton" if primary else "TButton");action_buttons.append(b);return b
     def fail(exc):
         status.set(tr("Operation failed: ")+(getattr(exc,"stderr",None) or str(exc)).strip()[:400])
-    def work(fn,done=None,*,mutation=False):
+    def work(fn,done=None,*,mutation=False,on_error=None):
         nonlocal busy,mutating
         if busy:return
         busy=True;mutating=mutation;status.set(tr("Applying…") if mutation else tr("Loading…"))
@@ -495,7 +495,9 @@ def main(bindings=False, initial_page=None):
             except queue.Empty:root.after(60,collect);return
             busy=False;mutating=False
             for b in enabled:b.state(["!disabled"])
-            if error:fail(error)
+            if error:
+                fail(error)
+                if on_error:on_error()
             else:
                 status.set(tr("Saved") if mutation else "")
                 if done:
@@ -580,8 +582,14 @@ def main(bindings=False, initial_page=None):
             radio.pack(fill="x",pady=4);radios.append(radio)
         def refresh_cpu():
             _,actual=governors()
-            status.set(tr("Current: ")+", ".join(sorted(set(actual))))
-        b=button(p,"Apply",lambda:act(platform,"governor",value.get(),refresh=refresh_cpu));b.pack(fill="x",pady=8)
+            value.set(actual[0] if actual and len(set(actual))==1 else "")
+        b=button(p,"Apply",lambda:work(lambda:platform("governor",requested[0]),lambda _:refresh_cpu(),mutation=True,on_error=refresh_cpu));b.pack(fill="x",pady=8)
+        requested=[""]
+        def apply_governor():
+            requested[0]=value.get()
+            if requested[0] not in choices:return
+            work(lambda:platform("governor",requested[0]),lambda _:refresh_cpu(),mutation=True,on_error=refresh_cpu)
+        b.configure(command=apply_governor)
         if not custom and not all(os.access(x,os.W_OK) for x in glob.glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor")):
             b.state(["disabled"])
             for radio in radios:radio.state(["disabled"])
@@ -590,14 +598,16 @@ def main(bindings=False, initial_page=None):
         p=page("Date & time")
         summary=tk.StringVar()
         summary_label=ttk.Label(p,textvariable=summary,wraplength=520);summary_label._kaarne_wrap=True;summary_label.pack(fill="x")
-        ntp=tk.BooleanVar()
+        ntp=tk.BooleanVar();ntp_actual=[False];time_known=[False]
         def show_time(result):
             state=dict(line.split("=",1) for line in result.splitlines() if "=" in line)
             if "Timezone" in state:zone.set(state["Timezone"])
-            if "NTP" in state:ntp.set(state["NTP"]=="yes")
+            if "NTP" in state:
+                ntp_actual[0]=state["NTP"]=="yes";ntp.set(ntp_actual[0]);time_known[0]=True
+                ntp_button.state(["!disabled"] if state.get("CanNTP","yes")=="yes" else ["disabled"])
             summary.set(tr("Time synchronized") if state.get("NTPSynchronized")=="yes" else "")
         def refresh_time():
-            work(lambda:run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized"),show_time)
+            work(lambda:run("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized","-p","CanNTP"),show_time)
         label(p,"Time zone")
         zone=tk.StringVar(value=read("/etc/timezone"))
         zones=[]
@@ -616,8 +626,17 @@ def main(bindings=False, initial_page=None):
             if zone.get() not in zones: raise ValueError(tr("Select an available time zone"))
             act(platform,"timezone",zone.get(),refresh=refresh_time)
         button(p,"Apply time zone",lambda:validated(set_zone)).pack(fill="x",pady=4)
-        ttk.Checkbutton(p,text=tr("Automatic time (NTP)"),variable=ntp,
-                        command=lambda:act(platform,"ntp","true" if ntp.get() else "false",refresh=refresh_time)).pack(fill="x",pady=8)
+        def toggle_ntp():
+            requested=ntp.get();ntp.set(ntp_actual[0])
+            if busy or not time_known[0]:return
+            ntp_button.state(["disabled"])
+            def finished():
+                ntp_button.state(["!disabled"])
+            def success(_):
+                finished();refresh_time()
+            work(lambda:platform("ntp","true" if requested else "false"),success,mutation=True,on_error=finished)
+        ntp_button=ttk.Checkbutton(p,text=tr("Automatic time (NTP)"),variable=ntp,command=toggle_ntp)
+        ntp_button.pack(fill="x",pady=8);ntp_button.state(["disabled"])
         now=datetime.datetime.now()
         date=tk.StringVar(value=now.strftime("%Y-%m-%d"));clock=tk.StringVar(value=now.strftime("%H:%M:%S"))
         label(p,"Local date and time (automatic time must be off)")
@@ -638,7 +657,7 @@ def main(bindings=False, initial_page=None):
                 ttk.Label(p,text=address).pack(fill="x",pady=4)
     # Storage adapter has a narrowly scoped removable-media contract.
     storage=os.environ.get("KAARNE_STORAGE_COMMAND")
-    if not bindings and (storage or (shutil.which("lsblk") and shutil.which("udisksctl"))):
+    if not bindings and (storage or shutil.which("lsblk")):
         p=page("Storage");label(p,"Disks and partitions")
         listframe,listing=theme["paged_list"](p,colors,height=7);listframe.pack(fill="both",expand=True)
         devices=[]
@@ -647,15 +666,17 @@ def main(bindings=False, initial_page=None):
                 raw=json.loads(run(storage,"list"))
                 removable=[(x["path"],x.get("label",""),x.get("size",""),x.get("mountpoints",[])) for x in raw]
             else:removable=[]
+            can_mount=bool(storage or shutil.which("udisksctl"))
             info={}
             try:
-                data=json.loads(run("lsblk","-J","-b","-o","PATH,TYPE,RM,HOTPLUG,FSTYPE,LABEL,SIZE,FSAVAIL,FSUSE%,MOUNTPOINTS"))
-                if not storage:removable=removable_devices(data)
-                def visit(node):
+                data=json.loads(run("lsblk","-J","-b","-o","PATH,TYPE,RM,HOTPLUG,FSTYPE,LABEL,SIZE,FSSIZE,FSUSED,FSAVAIL,FSUSE%,MOUNTPOINTS"))
+                if not storage and can_mount:removable=removable_devices(data)
+                def visit(node,parent=None):
                     path=node.get("path","")
-                    if path.startswith("/dev/") and node.get("type") in ("disk","part","crypt","lvm","raid"):
-                        info[path]=node
-                    for child in node.get("children",[]):visit(child)
+                    if path.startswith("/dev/") and node.get("type") in ("disk","part","crypt","lvm") or path.startswith("/dev/") and str(node.get("type","")).startswith("raid"):
+                        info[path]=dict(node,parent=parent)
+                    for child in node.get("children",[]):visit(child,path)
+
                 for node in data.get("blockdevices",[]):visit(node)
             except (OSError,ValueError,subprocess.SubprocessError):pass
             records=[]
@@ -669,8 +690,9 @@ def main(bindings=False, initial_page=None):
             nonlocal devices
             devices=values;listing.delete(0,"end")
             for (dev,name,size,points),allowed,info in devices:
-                listing.insert("end",f"{dev} {name or ''} {info.get('fstype') or ''}".strip())
-            detail.set("")
+                listing.insert("end",("  ↳ " if info.get("parent") else "")+f"{dev} {name or ''} {info.get('fstype') or ''}".strip())
+            detail.set("");meter.set(None)
+            mount_button.state(["disabled"]);unmount_button.state(["disabled"])
             if devices:listing.selection_set(0);show_device()
         detail=tk.StringVar()
         detail_label=ttk.Label(p,textvariable=detail,wraplength=520);detail_label._kaarne_wrap=True
@@ -689,8 +711,13 @@ def main(bindings=False, initial_page=None):
             pct=info.get("fsuse%")
             try:used=max(0,min(100,int(str(pct).rstrip("%"))))
             except (ValueError,TypeError):used=None
-            detail.set(f"{dev}  ·  {fs}\n{tr('Capacity')}: {readable_bytes(info.get('size',size))}\n{tr('Available')}: {readable_bytes(info.get('fsavail'))}"+("\n"+", ".join(points) if points else ""))
+            capacity=readable_bytes(info.get("size",size))
+            used_size=readable_bytes(info.get("fsused"))
+            free_size=readable_bytes(info.get("fsavail"))
+            detail.set(f"{dev}  ·  {fs}\n{tr('Capacity')}: {capacity}\n{tr('Used')}: {used_size}  ·  {tr('Available')}: {free_size}"+("\n"+", ".join(points) if points else ""))
             meter.set(used)
+            mount_button.state(["!disabled" if allowed and not points else "disabled"])
+            unmount_button.state(["!disabled" if allowed and points else "disabled"])
         listing.bind("<<ListboxSelect>>",show_device)
         def refresh_storage():
             work(list_devices,show_devices)
@@ -703,8 +730,9 @@ def main(bindings=False, initial_page=None):
             if op=="unmount" and not points: raise ValueError(tr("Not mounted"))
             args=(storage,op,dev) if storage else ("udisksctl",op,"-b",dev,"--no-user-interaction")
             act(run,*args,refresh=refresh_storage)
-        for title,op in [(tr("Mount"),"mount"),(tr("Unmount safely"),"unmount")]:
-            button(p,title,lambda op=op:validated(lambda:storage_action(op))).pack(fill="x",pady=4)
+        mount_button=button(p,"Mount",lambda:validated(lambda:storage_action("mount")));mount_button.pack(fill="x",pady=4)
+        unmount_button=button(p,"Unmount safely",lambda:validated(lambda:storage_action("unmount")));unmount_button.pack(fill="x",pady=4)
+        mount_button.state(["disabled"]);unmount_button.state(["disabled"])
         button(p,"Refresh",refresh_storage).pack(fill="x",pady=4)
         refreshers["Storage"]=refresh_storage
     if not bindings and shutil.which("xrdb"):
@@ -714,7 +742,7 @@ def main(bindings=False, initial_page=None):
         choice=Choice(p,textvariable=dpi,values=DPI_VALUES,state="readonly");choice.pack(fill="x")
         def preview_dpi():
             value=dpi.get()
-            if value not in DPI_VALUES:return
+            if value not in DPI_VALUES or busy:return
             try:
                 previous=dpi_resource()
                 apply_dpi(value)
@@ -725,10 +753,10 @@ def main(bindings=False, initial_page=None):
                     ttk.Label(win,text=tr("Keep this display scale? New application windows use it."),wraplength=560).pack(fill="x",padx=24,pady=8)
                     ttk.Label(win,text="Aa 123",font=(colors["body"][0],-max(16,min(72,round(24*(96 if value=="auto" else int(value))/96)))),anchor="center").pack(fill="x",padx=24,pady=8)
                     ttk.Label(win,textvariable=remaining).pack(fill="x",padx=24,pady=8)
-                    ttk.Button(win,text=tr("Keep"),style="Primary.TButton",command=lambda:finish(True)).pack(fill="x",padx=24,pady=4)
-                    ttk.Button(win,text=tr("Revert"),command=lambda:finish(False)).pack(fill="x",padx=24,pady=4)
                     import time
                     deadline=time.monotonic()+10
+                    ttk.Button(win,text=tr("Keep"),style="Primary.TButton",command=lambda:finish(time.monotonic()<deadline)).pack(fill="x",padx=24,pady=4)
+                    ttk.Button(win,text=tr("Revert"),command=lambda:finish(False)).pack(fill="x",padx=24,pady=4)
                     def tick():
                         import math
                         left=max(0,math.ceil(deadline-time.monotonic()))

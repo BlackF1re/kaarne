@@ -1178,3 +1178,6 @@ msgstr "Загрузить пиктограммы Lucide"
 
 msgid "Icon theme directory already exists"
 msgstr "Каталог темы пиктограмм уже существует"
+
+msgid "Used"
+msgstr "Занято"
