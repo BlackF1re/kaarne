@@ -34,3 +34,17 @@ MIT license in LICENSE. Original geometry unchanged; currentColor replaced with 
 - preferences-system: settings
 - go-home: home
 - folder: folder
+- utilities-terminal: terminal-2
+- window-close: x
+- emblem-ok: check
+- list-add: plus
+- list-remove: minus
+- system-search: search
+- document-edit: edit
+- folder-new: folder-plus
+- document-new: file-plus
+- system-log-out: logout
+- system-suspend: moon
+- preferences-desktop: layout
+- document-open: file
+- drive-harddisk-system: database
