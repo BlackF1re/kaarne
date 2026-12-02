@@ -91,11 +91,24 @@ static void audit_compact(Shell *s){
     s->idle_counter=1;
     s->view=DESKTOP;dropdown=1;body(s);audit_targets(s,"grid choices",s->targets,s->target_count,s->w,s->body_h);dropdown=0;
     s->view=SHORTCUT;select_field(s,1);body(s);audit_targets(s,"shortcut keyboard",s->targets,s->target_count,s->w,s->body_h);keyboard=0;
-    s->panel_visible=0;s->quick=1;quick_draw(s);
-    XWindowAttributes bounds;
-    assert(XGetWindowAttributes(s->d,overlay,&bounds));
-    audit_targets(s,"quick with navigation hidden",overlay_targets,noverlay,bounds.width,bounds.height);
-    s->quick=0;s->panel_visible=1;
+    int old_status=s->status_position,old_panel=s->panel_visible,old_tabs=s->tabs_visible;
+    s->panel_visible=0;s->tabs_visible=1;s->quick=1;
+    for(int edge=0;edge<4;edge++){
+        s->status_position=edge;geometry(s);quick_page=0;
+        QuickItem items[12];int count=quick_items(s,items),seen=0;
+        QuickLayout q=quick_layout(s,count);
+        assert(q.x>=0&&q.y>=0&&q.x+q.w<=root_w&&q.y+q.h<=root_h);
+        for(int page=0;page<q.pages;page++){
+            quick_page=page;quick_draw(s);
+            XWindowAttributes bounds;
+            assert(XGetWindowAttributes(s->d,overlay,&bounds));
+            audit_targets(s,"quick on every edge",overlay_targets,noverlay,bounds.width,bounds.height);
+            for(int i=0;i<noverlay;i++)if(overlay_targets[i].action!=PREV&&overlay_targets[i].action!=NEXT&&
+                !(overlay_targets[i].action==LIGHT&&overlay_targets[i].arg==0))seen++;
+        }
+        assert(seen==count);
+    }
+    s->quick=0;s->status_position=old_status;s->panel_visible=old_panel;s->tabs_visible=old_tabs;geometry(s);
     s->w=oldw;s->h=oldh;s->body_h=oldbody;
     s->font_percent=100;ku_font_scale(&s->ui,100);s->idle_counter=0;
     fprintf(stderr,"UX audit: %dx%d compact work area, 120%% text, targets in bounds and disjoint\n",max(500,root_w-192),root_h-256);
