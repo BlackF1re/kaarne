@@ -94,21 +94,6 @@ option	save	Save image	Сохранить изображение
 option	clear	Use white screen	Белый экран
 end
 page	kaarne.buttons	2	buttons	Key bindings	Назначение кнопок		
-field	k00	choices	Left — Short	Влево — Одинарное
-field	k01	choices	Left — Hold	Влево — Долгое
-field	k02	choices	Left — Double	Влево — Двойное
-field	k10	choices	Right — Short	Вправо — Одинарное
-field	k11	choices	Right — Hold	Вправо — Долгое
-field	k12	choices	Right — Double	Вправо — Двойное
-field	k20	choices	Home — Short	Домой — Одинарное
-field	k21	choices	Home — Hold	Домой — Долгое
-field	k22	choices	Home — Double	Домой — Двойное
-field	k30	choices	Menu — Short	Меню — Одинарное
-field	k31	choices	Menu — Hold	Меню — Долгое
-field	k32	choices	Menu — Double	Меню — Двойное
-field	k40	choices	Power — Short	Питание — Одинарное
-field	k41	choices	Power — Hold	Питание — Долгое
-field	k42	choices	Power — Double	Питание — Двойное
 field	hold	number	Hold interval (ms)	Удержание (мс)	300	2000	1
 field	double	number	Double-press interval (ms)	Двойное нажатие (мс)	200	750	1
 end

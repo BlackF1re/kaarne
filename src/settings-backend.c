@@ -277,7 +277,7 @@ static bool about(void){
     struct utsname u;if(uname(&u))return false;
     g_autofree char *r=file("/etc/os-release"),*name=property(r,"PRETTY_NAME",'=');
     g_autofree char *unquoted=g_shell_unquote(name,NULL);
-    value("version","0.2.0");value("os",unquoted?unquoted:name);value("kernel",u.release);value("session","X11");return true;
+    value("version","0.2.1");value("os",unquoted?unquoted:name);value("kernel",u.release);value("session","X11");return true;
 }
 static void system_options(const char *field,bool settings){
     const char *path=getenv("KAARNE_BUTTON_CATALOG");if(!path||path[0]!='/')return;
@@ -307,6 +307,12 @@ static void power_options(const char *field){
     for(int i=0;a[i];i++)if(strcmp(a[i],"touch-toggle")||getenv("KAARNE_TOUCH_POWER_STATE"))option(field,a[i],a[i]);
 }
 static bool power_valid(const char *s){return listed("lock light sleep poweroff none touch-toggle",s);}
+static void read_bindings(KaButtons *b){
+    ka_buttons_defaults(b);
+    g_autofree char *path=cfg("buttons.conf");FILE *f=fopen(path,"r");if(f){ka_buttons_load(b,f,KA_LEGACY_KEYS);fclose(f);}
+    g_autofree char *old=cfg("button-bindings.conf");f=fopen(old,"r");if(f){ka_buttons_load(b,f,KA_KEYS);fclose(f);}
+    g_autofree char *newpath=cfg("button-bindings-v2.conf");f=fopen(newpath,"r");if(f){ka_buttons_load_v2(b,f);fclose(f);}
+}
 static bool buttons_read(bool power_only){
     if(power_only){
         g_autofree char *p=pref("power-button.conf");char a[16]="lock",b[16]="light";int ms=350;
@@ -316,11 +322,10 @@ static bool buttons_read(bool power_only){
         if(!strcmp(b,"touch-toggle")&&!getenv("KAARNE_TOUCH_POWER_STATE"))option("double",b,b);
         value("single",a);value("double",b);number("interval",CLAMP(ms,200,750));return true;
     }
-    KaButtons b;ka_buttons_defaults(&b);
-    g_autofree char *path=cfg("buttons.conf");FILE *f=fopen(path,"r");if(f){ka_buttons_load(&b,f,KA_LEGACY_KEYS);fclose(f);}
-    g_autofree char *newpath=cfg("button-bindings.conf");f=fopen(newpath,"r");if(f){ka_buttons_load(&b,f,KA_KEYS);fclose(f);}
-    for(int i=0;i<KA_KEYS;i++)for(int j=0;j<KA_GESTURES;j++){
-        char id[16];snprintf(id,sizeof id,"k%d%d",i,j);
+    KaButtons b;read_bindings(&b);
+    KaButtonCatalog c;if(!ka_button_catalog(&c,getenv("KAARNE_BUTTON_CATALOG"),false))return false;
+    for(int i=0;i<KA_MAX_KEYS;i++)if(c.active&(UINT32_C(1)<<i))for(int j=0;j<KA_GESTURES;j++){
+        char id[16];snprintf(id,sizeof id,"k%d_%d",i,j);
         bool found=false;for(int k=0;actions[k];k++){option(id,actions[k],actions[k]);if(!strcmp(actions[k],b.action[i][j]))found=true;}
         system_options(id,false);if(allowed_system(b.action[i][j],false)&&(strcmp(b.action[i][j],"sys-touch-power")||(getenv("KAARNE_TOUCH_POWER_STATE")&&!getenv("KAARNE_POINTER_FALLBACK"))))found=true;
         if(!found)option(id,b.action[i][j],b.action[i][j]);
@@ -333,17 +338,19 @@ static bool buttons_write(int n,char **v,bool power_only){
         int interval;if(!EXACT("single","double","interval")||!power_valid(v[1])||!power_valid(v[3])||!integer(v[5],200,750,&interval))return false;
         g_autofree char *s=g_strdup_printf("%s %s %d\n",v[1],v[3],interval);return save("power-button.conf",s);
     }
-    if(n!=2*(KA_KEYS*KA_GESTURES+2))return false;
-    int hold,twice,tail=2*KA_KEYS*KA_GESTURES;
-    if(strcmp(v[tail],"hold")||strcmp(v[tail+2],"double")||!integer(v[tail+1],300,2000,&hold)||!integer(v[tail+3],200,750,&twice))return false;
-    GString *out=g_string_new("");g_string_append_printf(out,"%d %d",hold,twice);bool ok=true;
-    bool catalog=getenv("KAARNE_BUTTON_CATALOG")!=NULL;
-    for(int i=0;i<KA_KEYS;i++)for(int j=0;j<KA_GESTURES;j++){
-        int k=2*(i*KA_GESTURES+j);char id[16];snprintf(id,sizeof id,"k%d%d",i,j);
-        if(strcmp(id,v[k])||!ka_button_valid(v[k+1]))ok=false;
-        if(i<KA_LEGACY_KEYS||catalog)g_string_append_printf(out," %s",v[k+1]);
+    KaButtonCatalog c;if(!ka_button_catalog(&c,getenv("KAARNE_BUTTON_CATALOG"),false))return false;
+    int keys=0;for(int i=0;i<KA_MAX_KEYS;i++)if(c.active&(UINT32_C(1)<<i))keys++;
+    int hold,twice,tail=2*keys*KA_GESTURES;
+    if(n!=tail+4||strcmp(v[tail],"hold")||strcmp(v[tail+2],"double")||!integer(v[tail+1],300,2000,&hold)||!integer(v[tail+3],200,750,&twice))return false;
+    KaButtons b;read_bindings(&b);int k=0;
+    for(int i=0;i<KA_MAX_KEYS;i++)if(c.active&(UINT32_C(1)<<i))for(int j=0;j<KA_GESTURES;j++){
+        char id[16];snprintf(id,sizeof id,"k%d_%d",i,j);
+        if(strcmp(id,v[k])||!ka_button_valid(v[k+1])||(ka_system_button_action(v[k+1])&&!allowed_system(v[k+1],false)&&strcmp(b.action[i][j],v[k+1])))return false;
+        strcpy(b.action[i][j],v[k+1]);k+=2;
     }
-    g_string_append_c(out,'\n');if(ok)ok=save(catalog?"button-bindings.conf":"buttons.conf",out->str);g_string_free(out,TRUE);return ok;
+    GString *out=g_string_new("");g_string_append_printf(out,"v2 %d %d\n",hold,twice);
+    for(int i=0;i<KA_MAX_KEYS;i++)g_string_append_printf(out,"%d %s %s %s\n",i,b.action[i][0],b.action[i][1],b.action[i][2]);
+    bool ok=save("button-bindings-v2.conf",out->str);g_string_free(out,TRUE);return ok;
 }
 static bool storage_read(void){
     option("device","none","Select a device");

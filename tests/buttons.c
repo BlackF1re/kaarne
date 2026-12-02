@@ -38,5 +38,8 @@ int main(void){
     ka_buttons_tick(&b,10900,emit,NULL);assert(n==3&&!strcmp(last,"sys-reboot"));
     ka_buttons_edge(&b,4,2,11000,emit,NULL);
     ka_buttons_edge(&b,4,0,11100,emit,NULL);assert(n==3);
+    FILE *f=tmpfile();assert(f);fputs("v2 500 300\n17 Up none none\n",f);rewind(f);
+    assert(ka_buttons_load_v2(&b,f));fclose(f);b.active|=UINT32_C(1)<<17;
+    ka_buttons_edge(&b,17,1,12000,emit,NULL);assert(!strcmp(last,"Up"));
     puts("Physical button gestures: OK");
 }

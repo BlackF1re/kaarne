@@ -1639,7 +1639,7 @@ static void lock_settings_view(Shell *s){
 }
 static void about_settings(Shell *s){
     int y=heading(s,_("About system"),1);
-    text(s,(KuRect){24,y,s->w-48,48},KU_TITLE,KU_INK,"Kaarne UI 0.2.0");y+=56;
+    text(s,(KuRect){24,y,s->w-48,48},KU_TITLE,KU_INK,"Kaarne UI 0.2.1");y+=56;
     struct utsname u;
     if(uname(&u)==0){
         text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,u.sysname);y+=44;
@@ -2266,7 +2266,7 @@ static void go(Shell *s,int view){
             else history_push(s->view);
         }
     }
-    if(!same&&s->view==EXT_SETTINGS_VIEW&&s->extensions){ks_clear_input(extension_page(s));s->extensions->edit_field=-1;}
+    if(!same&&s->view==EXT_SETTINGS_VIEW&&s->extensions){if(extension_busy(s)&&s->job.kind==KS_READ_JOB)job_cancel(s);ks_unload(extension_page(s));s->extensions->edit_field=-1;}
     edit_keyboard(s,0);s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;
     if(!same){s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};}
     dropdown=0;ku_cancel(&s->input);
@@ -2312,7 +2312,8 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
 }
 static void open_extension(Shell *s,int page){
     if(!s->extensions||page<0||page>=s->extensions->count||navigation_busy(s))return;
-    ks_clear_input(extension_page(s));
+    if(extension_busy(s)&&s->job.kind==KS_READ_JOB)job_cancel(s);
+    ks_unload(extension_page(s));
     if(s->view!=EXT_SETTINGS_VIEW)go(s,EXT_SETTINGS_VIEW);
     s->extensions->current=page;s->extensions->choice=s->extensions->edit_field=-1;
     s->extensions->pages[page]->refresh=true;
@@ -2887,10 +2888,12 @@ static void physical_pointer(Shell *s){
 }
 static void reload_buttons(Shell *s){
     ka_buttons_defaults(&physical_keys);
+    KaButtonCatalog c;if(!ka_button_catalog(&c,getenv("KAARNE_BUTTON_CATALOG"),false)){physical_keys.active=0;return;}
+    physical_keys.active=c.active;physical_keys.release=c.release;
     if(!*s->config)return;
     char path[sizeof s->config];memcpy(path,s->config,strlen(s->config)+1);
     char *slash=strrchr(path,'/');
-    if(slash&&(size_t)(slash-path)+sizeof "/button-bindings.conf"<=sizeof path){
+    if(slash&&(size_t)(slash-path)+sizeof "/button-bindings-v2.conf"<=sizeof path){
         strcpy(slash,"/buttons.conf");
         FILE *f=fopen(path,"r");
         if(f){(void)ka_buttons_load(&physical_keys,f,KA_LEGACY_KEYS);fclose(f);}
@@ -2908,13 +2911,16 @@ static void reload_buttons(Shell *s){
                 }
             }
         }
+        strcpy(slash,"/button-bindings-v2.conf");f=fopen(path,"r");
+        if(f){(void)ka_buttons_load_v2(&physical_keys,f);fclose(f);}
     }
+    physical_keys.active=c.active;physical_keys.release=c.release;
 }
 static void physical_edge(Shell *s,const XClientMessageEvent *e){
     if(!physical_enabled)return;
     long k=e->data.l[0],v=e->data.l[1];
     if(k==-1){ka_buttons_cancel(&physical_keys);return;}
-    if(k<0||k>=KA_KEYS||v<0||v>2||(k==KA_LEGACY_KEYS&&!getenv("KAARNE_BUTTON_CATALOG")))return;
+    if(k<0||k>=KA_MAX_KEYS||v<0||v>2||!(physical_keys.active&(UINT32_C(1)<<k)))return;
     if(session_suspending){ka_buttons_cancel(&physical_keys);return;}
     XResetScreenSaver(s->d);
     if(s->blank.window){if(v==0){idle_blank_close(s);ka_buttons_cancel(&physical_keys);}return;}
@@ -2925,7 +2931,7 @@ static void physical_edge(Shell *s,const XClientMessageEvent *e){
         else if(k<2&&v){int step=(v==2?28:12)*(k==0?-1:1);XTestFakeRelativeMotionEvent(s->d,pointer_vertical?0:step,pointer_vertical?step:0,CurrentTime);physical_pointer(s);}
         else if(k==3&&v==1){XTestFakeButtonEvent(s->d,1,True,CurrentTime);XTestFakeButtonEvent(s->d,1,False,CurrentTime);XFlush(s->d);}
     }else{
-        bool idle=true;for(int i=0;i<KA_KEYS;i++)if(physical_keys.keys[i].down||physical_keys.keys[i].pending){idle=false;break;}
+        bool idle=true;for(int i=0;i<KA_MAX_KEYS;i++)if(physical_keys.keys[i].down||physical_keys.keys[i].pending){idle=false;break;}
         if(v==1&&idle)reload_buttons(s);
         ka_buttons_edge(&physical_keys,(int)k,(int)v,monotonic_ms(),physical_action,s);
     }
@@ -3061,7 +3067,7 @@ int main(int argc,char **argv){
     if(argc==3&&!strcmp(argv[1],"--session-transition"))return lifecycle_request(argv[2],0);
     if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
        (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
-    if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne UI 0.2.0");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne UI 0.2.1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1\nnative-settings-provider-v1\nnative-builtin-settings-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
@@ -3072,6 +3078,7 @@ int main(int argc,char **argv){
     bool russian=lang&&!strncmp(lang,"ru",2);
     KsCatalog *external=custom_platform?ks_load(getenv("KAARNE_SETTINGS_MANIFEST"),russian):NULL;
     s->extensions=ks_merge(external,ks_load("/usr/share/kaarne/builtin-settings.tsv",russian));
+    (void)ks_buttons(s->extensions,getenv("KAARNE_BUTTON_CATALOG"),russian);
     s->tether_state=-1;s->job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
     config_load(s);s->page=s->start_page;ku_edit_init(&s->edit,s->query,sizeof s->query);
     sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGTERM);sigaddset(&signals,SIGINT);sigaddset(&signals,SIGCHLD);

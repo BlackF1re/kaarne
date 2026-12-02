@@ -3,7 +3,7 @@
 #define KAARNE_SETTINGS_PROVIDER_H
 #include <stdbool.h>
 #include <stddef.h>
-enum { KS_PAGES=48, KS_FIELDS=24, KS_OPTIONS=1024, KS_VALUE=256 };
+enum { KS_PAGES=48, KS_FIELDS=98, KS_OPTIONS=1024, KS_VALUE=256 };
 enum { KS_READ_JOB=12, KS_WRITE_JOB=13 };
 typedef enum { KS_CHOICE, KS_NUMBER, KS_SWITCH, KS_STATUS, KS_ACTION, KS_TEXT, KS_SECRET } KsType;
 typedef struct { char *id,*label; bool disabled; } KsOption;
@@ -29,6 +29,8 @@ void ks_free(KsCatalog *);
 int ks_find(const KsCatalog *,const char *);
 KsCatalog *ks_merge(KsCatalog *,KsCatalog *);
 void ks_clear_input(KsPage *);
+void ks_unload(KsPage *);
+bool ks_buttons(KsCatalog *,const char *,bool);
 int ks_slot(const KsCatalog *,const char *);
 bool ks_state(KsPage *,const char *,size_t);
 bool ks_changed(const KsPage *);

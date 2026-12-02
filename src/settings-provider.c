@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #define _POSIX_C_SOURCE 200809L
 #include "settings-provider.h"
+#include "buttons.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -48,6 +49,11 @@ void ks_clear_input(KsPage *p){
     if(!p)return;
     for(int i=0;i<p->count;i++)if(p->fields[i].type==KS_SECRET)wipe(p->fields[i].input,sizeof p->fields[i].input);
 }
+void ks_unload(KsPage *p){
+    if(!p)return;
+    ks_clear_input(p);p->loaded=false;p->refresh=false;p->failed=false;
+    for(int i=0;i<p->count;i++)if(p->fields[i].dynamic)options_clear(&p->fields[i]);
+}
 static int field_index(const KsPage *p,const char *id){
     for(int i=0;i<p->count;i++)if(!strcmp(p->fields[i].id,id))return i;
     return -1;
@@ -91,6 +97,21 @@ KsCatalog *ks_merge(KsCatalog *external,KsCatalog *builtin){
 int ks_slot(const KsCatalog *c,const char *slot){
     if(c)for(int i=0;i<c->count;i++)if(!strcmp(c->pages[i]->slot,slot))return i;
     return -1;
+}
+bool ks_buttons(KsCatalog *c,const char *path,bool russian){
+    int index=ks_find(c,"kaarne.buttons");if(index<0)return false;
+    KsPage *p=c->pages[index];if(!p->builtin||p->count!=2)return false;
+    KaButtonCatalog buttons;if(!ka_button_catalog(&buttons,path,russian))return false;
+    KsField timings[2]={p->fields[0],p->fields[1]};
+    memset(p->fields,0,sizeof p->fields);p->count=0;
+    const char *en[]={"Short","Hold","Double"},*ru[]={"Одинарное","Долгое","Двойное"};
+    for(int k=0;k<KA_MAX_KEYS;k++)if(buttons.active&(UINT32_C(1)<<k))for(int j=0;j<3;j++){
+        char id[16],label[KS_VALUE];snprintf(id,sizeof id,"k%d_%d",k,j);
+        snprintf(label,sizeof label,"%s — %s",buttons.names[k],russian?ru[j]:en[j]);
+        KsField *f=&p->fields[p->count++];*f=(KsField){.id=strdup(id),.label=strdup(label),.type=KS_CHOICE,.dynamic=true};
+        if(!f->id||!f->label){for(int i=0;i<p->count;i++){free(p->fields[i].id);free(p->fields[i].label);}p->count=2;p->fields[0]=timings[0];p->fields[1]=timings[1];return false;}
+    }
+    p->fields[p->count++]=timings[0];p->fields[p->count++]=timings[1];return true;
 }
 static bool valid_page(const KsPage *p){
     if(!p||!p->count)return false;
@@ -190,7 +211,7 @@ bool ks_state(KsPage *p,const char *data,size_t len){
     if(!p)return false;
     p->loaded=false;ks_clear_input(p);
     if(len>262144||(len&&!data)||(len&&memchr(data,0,len)))return false;
-    unsigned seen=0;int values[KS_FIELDS]={0};
+    bool seen[KS_FIELDS]={0};int values[KS_FIELDS]={0};
     char status[KS_FIELDS][KS_VALUE]={{0}};
     for(int i=0;i<p->count;i++){
         KsField *f=&p->fields[i];if(f->dynamic)options_clear(f);
@@ -208,7 +229,7 @@ bool ks_state(KsPage *p,const char *data,size_t len){
         int i=field_index(p,v[1]);if(i<0)return false;
         KsField *f=&p->fields[i];
         if(!strcmp(v[0],"option")){
-            if(count!=4||!f->dynamic||(seen&(1u<<i))||!*v[2]||
+            if(count!=4||!f->dynamic||seen[i]||!*v[2]||
                !plain(v[2],KS_VALUE)||!*v[3]||!plain(v[3],KS_VALUE)||
                option_index(f,v[2])>=0||!options_add(f,v[2],v[3]))return false;
             continue;
@@ -218,8 +239,8 @@ bool ks_state(KsPage *p,const char *data,size_t len){
             int j=option_index(f,v[2]);if(f->type!=KS_CHOICE||j<0)return false;
             f->options[j].disabled=true;continue;
         }
-        if(strcmp(v[0],"value")||(seen&(1u<<i)))return false;
-        seen|=1u<<i;
+        if(strcmp(v[0],"value")||seen[i])return false;
+        seen[i]=true;
         if(f->type==KS_CHOICE){
             values[i]=option_index(f,v[2]);if(values[i]<0)return false;
         }else if(f->type==KS_NUMBER){
@@ -231,7 +252,7 @@ bool ks_state(KsPage *p,const char *data,size_t len){
             memcpy(status[i],v[2],strlen(v[2])+1);
         }else return false;
     }
-    for(int i=0;i<p->count;i++)if(p->fields[i].type!=KS_ACTION&&p->fields[i].type!=KS_SECRET&&!(seen&(1u<<i)))return false;
+    for(int i=0;i<p->count;i++)if(p->fields[i].type!=KS_ACTION&&p->fields[i].type!=KS_SECRET&&!seen[i])return false;
     for(int i=0;i<p->count;i++){
         KsField *f=&p->fields[i];f->actual=f->draft=values[i];
         memcpy(f->status,status[i],sizeof f->status);
