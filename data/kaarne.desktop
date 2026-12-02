@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Kaarne
-Comment=Lightweight desktop for electronic paper
+Name=Kaarne UI
+Comment=Lightweight Linux desktop
 Exec=kaarne-session
 TryExec=kaarne-session
 Type=Application

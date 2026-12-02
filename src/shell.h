@@ -24,7 +24,7 @@ typedef struct {char *id;int state,folder;} Slot;
 typedef struct {char *id;unsigned char *data;int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
-    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS, TABS_SETTINGS, STATUS_LABEL_SETTINGS, NAV_SETTINGS } View;
+    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS, TABS_SETTINGS, STATUS_LABEL_SETTINGS, NAV_SETTINGS, USB_SETTINGS, ABOUT_SETTINGS, LOCK_VIEW } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;bool enabled;} Target;
 typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
 typedef struct {
@@ -41,7 +41,7 @@ typedef struct {
     bool idle_dim_active,idle_restore_pending;
     Battery battery_state;
     int battery,light,light_enabled,light_level,wifi,wifi_enabled,wifi_dbm,wifi_monitor,wifi_connectivity;
-    char wifi_interface[64];
+    char wifi_interface[64],wifi_ssid[33];
     int tether_state; /* -1 unknown, 0 off, 1 on, 2 pending */
     bool light_can_toggle,light_can_set;int dirty,need_catalog,watch,quick,confirm,config_notice; KuRect damage;
     int app_count,slot_count,icon_clock,window_count;
@@ -58,6 +58,7 @@ typedef struct {
 } Shell;
 int catalog_start(Shell *);
 int icons_start(Shell *,const int *,int);
+int ui_icons_start(Shell *,const char *const *,int);
 void job_read(Shell *);
 void job_reap(Shell *);
 void job_cancel(Shell *);

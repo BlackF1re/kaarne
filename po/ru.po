@@ -704,3 +704,36 @@ msgstr "Не удалось открыть настройки; см. журна�
 
 msgid "Quick settings: Super + F3"
 msgstr "Быстрые настройки: Super + F3"
+
+msgid "USB"
+msgstr "USB"
+
+msgid "Personalization"
+msgstr "Персонализация"
+
+msgid "Home screen"
+msgstr "Главный экран"
+
+msgid "Date & time"
+msgstr "Дата и время"
+
+msgid "Identity"
+msgstr "Идентификация"
+
+msgid "Performance"
+msgstr "Производительность"
+
+msgid "About system"
+msgstr "О системе"
+
+msgid "Connection and device"
+msgstr "Подключение и устройство"
+
+msgid "Interface"
+msgstr "Интерфейс"
+
+msgid "Input"
+msgstr "Ввод"
+
+msgid "Application DPI"
+msgstr "DPI приложений"

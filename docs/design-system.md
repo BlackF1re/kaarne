@@ -75,3 +75,7 @@ Wi-Fi status glyphs use a single 5px stroke on the native 40px grid: all concent
 ![Wi-Fi status glyphs: all signal levels and exceptional states](wifi-status.svg)
 
 The illustration uses the actual 40 × 40 pixel masks from `src/canvas.c`, enlarged 3× without interpolation in the default light palette. It is a documentation asset, not a runtime dependency.
+
+## Kaarne UI redesign (v7, first implementation)
+
+The root settings view uses semantic named icons, 64px rows and four capability-filtered groups. USB tethering is no longer a network-page control. The existing on-demand companion opens at a requested section; its backend and authorization are unchanged. Quick settings attach to the status edge, use circular stateful controls, and dispatch a 500ms hold on release to the canonical page instead of the short action. The Wi-Fi SSID is a best-effort standard kernel query; unknown or invalid names retain the Wi-Fi label. The existing icon helper loads only requested semantic names (symbolic first), using the bounded application cache. Native line icons remain the fallback; status Wi-Fi and battery rendering remain unchanged. No new runtime service or dependency is introduced. Further work: themed icons throughout the control library, complete native settings detail layouts, theme picker, modern SSID backend, and physical/CI qualification.

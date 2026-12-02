@@ -5,6 +5,10 @@
 #include <X11/extensions/XTest.h>
 #include "visual.h"
 #include <sys/socket.h>
+#include <sys/ioctl.h>
+#include <linux/wireless.h>
+#include <glob.h>
+#include <sys/utsname.h>
 #include <linux/netlink.h>
 #include <X11/Xatom.h>
 #include <X11/Xutil.h>
@@ -67,17 +71,19 @@ static uint32_t modal_previous_target;
 static int modal_w,modal_h;
 static int battery_fd=-1;
 static Window create_window(Shell *,int,int,int);
-static int overlay_h, overlay_y, overlay_w, root_w, root_h;
+static int overlay_h, overlay_y, overlay_x, overlay_w, root_w, root_h;
 static int active_surface, pending_power;
 static Target pressed_target;
 static Window pressed_window;
 static unsigned pressed_button;
+static unsigned long pressed_at;
+static const char *ui_wanted[32];static int ui_wanted_count;
 static struct { KuRangeDrag drag; Target target; Window window; int value,maximum; } slider;
 static void slider_cancel(Shell *s){if(slider.drag.active){slider.drag.active=false;ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}
 static int slider_value(Window w,int action,int fallback){return slider.drag.active&&slider.window==w&&slider.target.action==action?slider.value:fallback;}
 static int history[16],history_count;
-static int view_pages[NAV_SETTINGS+1],body_page_max;
-static uint32_t view_focus[NAV_SETTINGS+1];
+static int view_pages[LOCK_VIEW+1],body_page_max;
+static uint32_t view_focus[LOCK_VIEW+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
@@ -310,6 +316,26 @@ static bool battery_event(int fd){
     }
     return changed;
 }
+/* WEXT is a best-effort standard Linux query, not a board contract.
+ * Drivers without it simply keep the generic Wi-Fi label. No subprocess. */
+static void sample_ssid(Shell *s){
+    s->wifi_ssid[0]=0;
+    if(s->wifi!=1||s->wifi_enabled==0||s->wifi_monitor||!*s->wifi_interface||
+       strlen(s->wifi_interface)>=IFNAMSIZ||getenv("KAARNE_SYSFS_ROOT"))return;
+    int fd=socket(AF_INET,SOCK_DGRAM|SOCK_CLOEXEC,0);if(fd<0)return;
+    struct iwreq req={0};char raw[IW_ESSID_MAX_SIZE+1]={0};
+    memcpy(req.ifr_name,s->wifi_interface,strlen(s->wifi_interface)+1);
+    req.u.essid.pointer=raw;req.u.essid.length=IW_ESSID_MAX_SIZE;req.u.essid.flags=0;
+    if(ioctl(fd,SIOCGIWESSID,&req)==0&&req.u.essid.flags){
+        raw[IW_ESSID_MAX_SIZE]=0;
+        size_t n=strnlen(raw,IW_ESSID_MAX_SIZE);
+        for(size_t i=0;i<n;i++)if((unsigned char)raw[i]<32||raw[i]==127)raw[i]=' ';
+        /* Do not pass invalid byte strings to Xft. */
+        mbstate_t state={0};const char *p=raw;
+        if(mbsrtowcs(NULL,&p,0,&state)!=(size_t)-1)memcpy(s->wifi_ssid,raw,n+1);
+    }
+    close(fd);
+}
 static void sample(Shell *s){
     s->wifi_enabled=-1;
     char base[768];snprintf(base,sizeof base,"%s/class/rfkill",sysfs_root());
@@ -354,6 +380,7 @@ static void sample(Shell *s){
         s->wifi_connectivity=0;connectivity_due=0;
         if(s->job.kind==10)job_cancel(s);
     }else if(!s->wifi_dbm)s->wifi_dbm=previous_dbm;
+    sample_ssid(s);
 }
 static void resource_text(char *mem,size_t m,char *disk,size_t d){
     memory_percent=disk_percent=-1;
@@ -447,6 +474,30 @@ static void draw_icon_bg(Shell *s,KuRect r,int app,KuColor background){
     }else {side=min(40,side);ku_icon(&s->ui,(KuRect){r.x+(r.w-side)/2,r.y+(r.h-side)/2,side,side},KU_GRID,KU_INK);}
 }
 static void draw_icon(Shell *s,KuRect r,int app){draw_icon_bg(s,r,app,KU_PAPER);}
+/* The cache stores 48x48 grayscale/alpha pixels, shared with application
+ * icons. No theme loader or SVG library is linked into the shell. */
+static void themed_icon(Shell *s,KuRect r,const char *name,KuIcon fallback,KuColor bg,KuColor ink){
+    Icon *icon=icon_get(s,name);
+    if(!icon){
+        int seen=0;for(int i=0;i<ui_wanted_count;i++)if(!strcmp(ui_wanted[i],name))seen=1;
+        if(!seen&&ui_wanted_count<32)ui_wanted[ui_wanted_count++]=name;
+    }
+    int side=min(ICON_SIZE,min(r.w,r.h));if(side<=0)return;
+    if(!icon||!icon->found||!icon_image||ink==KU_DISABLED){
+        ku_icon(&s->ui,r,fallback,ink);return;
+    }
+    unsigned back=bg==KU_SURFACE?14u:15u;
+    if(s->theme==1)back=bg==KU_SURFACE?2u:0u;
+    else if(s->theme==2)back=15u;
+    unsigned fore=s->theme==1?15u:0u;
+    for(int y=0;y<side;y++)for(int x=0;x<side;x++){
+        unsigned pixel=icon->data[(y*ICON_SIZE/side)*ICON_SIZE+x*ICON_SIZE/side];
+        unsigned a=pixel>>4;
+        unsigned n=(fore*a+back*(15-a)+7)/15;
+        XPutPixel(icon_image,x,y,gray[n]);
+    }
+    XPutImage(s->d,s->ui.drawable,s->ui.gc,icon_image,0,0,r.x+(r.w-side)/2,r.y+(r.h-side)/2,(unsigned)side,(unsigned)side);
+}
 static void tile(Shell *s,KuRect r,int app,int action,int arg,int selected){
     unsigned f=flags(s);
     if(selected||f)ku_surface(&s->ui,r,16,selected?KU_SURFACE:KU_PAPER,KU_INK,f?3:2);
@@ -823,46 +874,77 @@ static int idle_event(Shell *s,XEvent *e){
     ka_idle_event(s->d,s->idle_counter,&s->idle_off,a);
     return 1;
 }
+static bool has_program(const char *name){
+    char p[256];const char *dirs[]={"/usr/bin","/usr/sbin","/bin","/sbin"};
+    for(unsigned i=0;i<sizeof dirs/sizeof dirs[0];i++){
+        snprintf(p,sizeof p,"%s/%s",dirs[i],name);if(access(p,X_OK)==0)return true;
+    }
+    return false;
+}
+static bool companion_available(void){return has_program("kaarne-system-settings")&&has_program("python3");}
+static bool has_governors(void){
+    glob_t g={0};int rc=glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_available_governors",0,NULL,&g);
+    bool found=rc==0&&g.gl_pathc>0;globfree(&g);return found;
+}
+static bool capability(const char *name){const char *v=getenv(name);return v&&*v;}
+static void settings_row(Shell *s,KuRect r,const char *name,const char *tag,KuIcon fallback,int a,int arg){
+    if(flags(s))ku_surface(&s->ui,r,8,KU_PAPER,KU_INK,3);
+    themed_icon(s,(KuRect){r.x+12,r.y+(r.h-32)/2,32,32},tag,fallback,KU_PAPER,KU_INK);
+    text(s,(KuRect){r.x+60,r.y,r.w-112,r.h},KU_BODY,KU_INK,name);
+    ku_icon(&s->ui,(KuRect){r.x+r.w-40,r.y+(r.h-24)/2,24,24},KU_RIGHT,KU_MUTED);
+    target(s,r,a,arg);
+}
 static void settings(Shell *s){
     int y=heading(s,_("Settings"),1);
-    struct {const char *name,*sub;int action,arg;} v[]={
-        {_("Desktop"),_("Pages, layout and shortcuts"),GO,DESKTOP},
-        {_("Applications"),_("Categories and hidden applications"),GO,CATEGORIES},
-        {_("Panels"),_("Navigation and visibility"),GO,PANELS},
-        {_("Appearance"),_("Theme and layout"),GO,APPEARANCE},
-        {_("Input and language"),_("Keyboard and locale"),GO,INPUT},
-        {_("Widgets"),_("Memory and storage"),GO,WIDGETS},
-        {_("Display"),_("Brightness and backlight power"),GO,DISPLAY_SETTINGS},
-        {_("Network"),_("Wi-Fi and sharing"),GO,NETWORK_SETTINGS},
-        {_("Power & Battery"),_("Sleep after inactivity"),GO,POWER_SETTINGS},
-        {_("System status"),_("Battery, network and resources"),GO,STATUS},
-        {_("System settings"),_("CPU, storage, date and time"),GENERIC_SYSTEM_SETTINGS,0},
-        {_("Key bindings"),_("Physical buttons and power key"),KEY_BINDINGS,0},
-        {_("Device settings"),NULL,SYSTEM_SETTINGS,0}};
-    int count=(int)(sizeof v/sizeof v[0]);
-    const char *external=getenv("KAARNE_SETTINGS_COMMAND");if(!external||!*external)count--;
-    for(int i=0;i<count;){
-        if(((v[i].action==GENERIC_SYSTEM_SETTINGS||v[i].action==KEY_BINDINGS)&&(access("/usr/bin/kaarne-system-settings",X_OK)!=0||access("/usr/bin/python3",X_OK)!=0))||
-           (v[i].action==KEY_BINDINGS&&!physical_enabled&&!getenv("KAARNE_POWER_KEY_CONTROL"))||
-           (v[i].arg==DISPLAY_SETTINGS&&s->light_level<0)||
-           (v[i].arg==NETWORK_SETTINGS&&s->wifi_enabled<0&&s->wifi<0&&!getenv("KAARNE_TETHER_COMMAND"))){
-            memmove(v+i,v+i+1,(size_t)(count-i-1)*sizeof v[0]);count--;
-        }else i++;
+    bool companion=companion_available();
+    struct {const char *name,*tag;KuIcon icon;int action,arg,group;bool available;} v[]={
+        {_("Network"),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,0,s->wifi>=0||s->wifi_enabled>=0},
+        {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()},
+        {_("Display"),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,0,s->light_level>=0||capability("KAARNE_REFRESH_COMMAND")||(companion&&has_program("xrdb"))},
+        {_("USB"),"@drive-removable-media",KU_FOLDER,GO,USB_SETTINGS,0,capability("KAARNE_TETHER_COMMAND")},
+        {_("Personalization"),"@preferences-desktop-theme",KU_SETTINGS,GO,APPEARANCE,1,true},
+        {_("Screen lock"),"@system-lock-screen",KU_POWER,GO,LOCK_VIEW,1,has_program("kaarne-lock-settings")},
+        {_("Home screen"),"@user-desktop",KU_HOME,GO,DESKTOP,1,true},
+        {_("Application tabs"),"@preferences-system-windows",KU_WINDOWS,GO,TABS_SETTINGS,1,true},
+        {_("Status bar"),"@view-top-panel",KU_WINDOWS,GO,STATUS_LABEL_SETTINGS,1,true},
+        {_("Navigation panel"),"@view-bottom-panel",KU_WINDOWS,GO,NAV_SETTINGS,1,true},
+        {_("Panels"),"@preferences-desktop",KU_SETTINGS,GO,PANELS,1,true},
+        {_("Widgets"),"@view-grid",KU_GRID,GO,WIDGETS,1,true},
+        {_("Input and language"),"@preferences-desktop-locale",KU_KEYBOARD,GO,INPUT,2,true},
+        {_("Keyboard"),"@input-keyboard",KU_KEYBOARD,GENERIC_SYSTEM_SETTINGS,2,2,companion&&has_program("kaarne-keyboard")},
+        {_("Key bindings"),"@preferences-desktop-keyboard-shortcuts",KU_KEYBOARD,KEY_BINDINGS,0,2,companion&&(physical_enabled||capability("KAARNE_POWER_KEY_CONTROL"))},
+        {_("Date & time"),"@preferences-system-time",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,3,3,companion&&has_program("timedatectl")},
+        {_("Identity"),"@computer",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,4,3,companion&&has_program("hostnamectl")},
+        {_("Performance"),"@utilities-system-monitor",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,5,3,companion&&has_governors()},
+        {_("Applications"),"@view-app-grid",KU_GRID,GO,CATEGORIES,3,true},
+        {_("Storage"),"@drive-harddisk",KU_FOLDER,GENERIC_SYSTEM_SETTINGS,6,3,companion&&(capability("KAARNE_STORAGE_COMMAND")||(has_program("lsblk")&&has_program("udisksctl")))},
+        {_("About system"),"@dialog-information",KU_SETTINGS,GO,ABOUT_SETTINGS,3,true}
+    };
+    const char *groups[]={_("Connection and device"),_("Interface"),_("Input"),_("System")};
+    int cols=s->w>=920?2:1,w=(s->w-48-(cols-1)*8)/cols;
+    int available=max(0,s->body_h-y-76);
+    /* Build page locations from visible rows, never leave an orphan header. */
+    struct SettingLocation {int item,page,x,y;bool header;} layout[64];int count=0,page=0,dy=0;
+    for(int g=0;g<4;g++){
+        int ids[32],n=0;for(unsigned i=0;i<sizeof v/sizeof v[0];i++)if(v[i].available&&v[i].group==g)ids[n++]=(int)i;
+        for(int i=0;i<n;){
+            if(dy+104>available&&dy){page++;dy=0;}
+            layout[count++]=(struct SettingLocation){g,page,24,y+dy,true};dy+=32;
+            do{
+                int row_count=min(cols,n-i);
+                for(int j=0;j<row_count;j++)layout[count++]=(struct SettingLocation){ids[i++],page,24+j*(w+8),y+dy,false};
+                dy+=72;
+            }while(i<n&&dy+72<=available);
+            if(i<n){page++;dy=0;}else dy+=8;
+        }
     }
-    int columns=s->body_h<780&&s->w>=800?2:1;
-    int w=(s->w-48-(columns-1)*8)/columns;
-    int per=max(1,(s->body_h-y)/72)*columns;
-    if(per<count)per=max(1,(s->body_h-y-72)/72)*columns;
-    int pages=max(1,(count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
-    int shown=min(per,count-s->app_page*per);
-    int rows=(shown+columns-1)/columns;
-    int step=max(72,min(88,(s->body_h-y-(pages>1?72:0))/max(1,rows)));
-    for(int i=0;i<shown;i++){
-        int n=s->app_page*per+i;
-        row(s,(KuRect){24+(i%columns)*(w+8),y+(i/columns)*step,w,step-8},v[n].name,v[n].sub,v[n].action,v[n].arg);
+    s->app_page=clamp(s->app_page,0,page);
+    for(int i=0;i<count;i++)if(layout[i].page==s->app_page){
+        int n=layout[i].item,x=layout[i].x,yy=layout[i].y;
+        if(layout[i].header)text(s,(KuRect){24,yy,s->w-48,24},KU_META,KU_MUTED,groups[n]);
+        else settings_row(s,(KuRect){x,yy,w,64},v[n].name,v[n].tag,v[n].icon,v[n].action,v[n].arg);
     }
-    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
-
+    if(page)pagination(s,s->body_h-68,s->app_page,page+1);
 }
 static int light_controls(Shell *s,int w,int y){
     if(s->light_level>=0){
@@ -892,8 +974,11 @@ static int light_controls(Shell *s,int w,int y){
 }
 static void display_settings(Shell *s){
     int y=heading(s,_("Display"),1);
-    if(s->light_level<0)text(s,(KuRect){24,y,s->w-48,64},KU_BODY,KU_MUTED,_("Unavailable"));
-    else (void)light_controls(s,s->w,y);
+    if(s->light_level>=0)y=light_controls(s,s->w,y);
+    if(companion_available()&&has_program("xrdb")){
+        settings_row(s,(KuRect){24,y,s->w-48,64},_("Application DPI"),"@preferences-desktop-font",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,7);y+=72;
+    }
+    if(capability("KAARNE_REFRESH_COMMAND"))settings_row(s,(KuRect){24,y,s->w-48,64},_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0);
 }
 static const char *network_chooser(void){
     const char *p=getenv("KAARNE_NETWORK_COMMAND");
@@ -918,6 +1003,13 @@ static void network_settings(Shell *s){
         ku_button(&s->ui,r,_("Choose Wi-Fi network"),KU_SECONDARY_BUTTON,enabled?flags(s):KU_UNAVAILABLE);
         target_enabled(s,r,NETWORK_CHOOSE,0,enabled);y+=72;
     }
+    KuRect r={24,y,s->w-48,64};
+    ku_button(&s->ui,r,_("Refresh values"),KU_SECONDARY_BUTTON,busy?KU_UNAVAILABLE:flags(s));
+    target_enabled(s,r,NETWORK_REFRESH,0,!busy);
+}
+static void usb_settings(Shell *s){
+    int y=heading(s,_("USB"),1);
+    bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;
     if(getenv("KAARNE_TETHER_COMMAND")){
         const char *state=s->tether_state==1?_("Enabled"):s->tether_state==0?_("Disabled"):s->tether_state==2?_("Applying…"):_("Unknown");
         if(s->body_h-y<232&&s->w>=440){
@@ -1103,10 +1195,10 @@ static void appearance(Shell *s){
     ku_slider(&s->ui,(KuRect){96,y,s->w-192,64},preview,35,flags(s));
     target(s,(KuRect){96,y,s->w-192,64},FONT_SCALE,0);
     icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,FONT_SCALE,5);y+=72;
-    row(s,(KuRect){24,y,s->w-48,80},_("Desktop layout"),_("Grid and labels"),GO,DESKTOP);
+
     const char *poweroff_image=getenv("KAARNE_POWEROFF_IMAGE");
     if((!poweroff_image||strcmp(poweroff_image,"0"))&&access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
-        row(s,(KuRect){24,y+88,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
+        row(s,(KuRect){24,y,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
 }
 static void status_label_settings(Shell *s){
     int y=heading(s,_("Status bar"),1);
@@ -1198,7 +1290,7 @@ static void input_settings(Shell *s){
     text(s,(KuRect){24,y,s->w-48,48},KU_BODY,KU_INK,_("Keyboard shortcuts"));
     text(s,(KuRect){24,y+48,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + Home");
     text(s,(KuRect){24,y+96,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + F1 / F2 / F3");
-    if(access("/usr/bin/kaarne-lock-settings",X_OK)==0)row(s,(KuRect){24,y+152,s->w-48,80},_("Screen lock"),_("PIN and pattern settings"),LOCK_SETTINGS,0);
+
 }
 static const char *widget_name(int i){switch(i){case 0:return _("Memory");case 1:return _("Storage");case 2:return _("Battery");case 3:return _("Clock");case 4:return _("Frontlight");default:return _("Open windows");}}
 static void widgets(Shell *s){
@@ -1326,6 +1418,21 @@ static void form_view(Shell *s){
         button(s,(KuRect){32+half,bottom-68,s->w-56-half,64},_("Save"),KU_PRIMARY,FORM_SAVE,0);
     }
 }
+static void lock_settings_view(Shell *s){
+    int y=heading(s,_("Screen lock"),1);
+    if(has_program("kaarne-lock-settings"))settings_row(s,(KuRect){24,y,s->w-48,64},_("PIN and pattern settings"),"@system-lock-screen",KU_POWER,LOCK_SETTINGS,0);
+}
+static void about_settings(Shell *s){
+    int y=heading(s,_("About system"),1);
+    text(s,(KuRect){24,y,s->w-48,48},KU_TITLE,KU_INK,"Kaarne UI 0.2.0");y+=56;
+    struct utsname u;
+    if(uname(&u)==0){
+        text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,u.sysname);y+=44;
+        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,u.release);y+=44;
+        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,u.machine);y+=48;
+    }
+    settings_row(s,(KuRect){24,y,s->w-48,64},_("System status"),"@utilities-system-monitor",KU_SETTINGS,GO,STATUS);
+}
 static const char *lock_command(void){
     const char *p=getenv("KAARNE_LOCK_COMMAND");
     return p&&*p?p:access("/usr/bin/xsecurelock",X_OK)==0?"/usr/bin/kaarne-lock":NULL;
@@ -1355,6 +1462,7 @@ static void body(Shell *s){
     case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
     case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;
     case DISPLAY_SETTINGS:display_settings(s);break;case NETWORK_SETTINGS:network_settings(s);break;
+    case USB_SETTINGS:usb_settings(s);break;case ABOUT_SETTINGS:about_settings(s);break;case LOCK_VIEW:lock_settings_view(s);break;
     case IDLE_DIM_SETTINGS:idle_dim_settings(s);break;
     case IDLE_BLANK_SETTINGS:case IDLE_SLEEP_SETTINGS:case IDLE_OFF_SETTINGS:idle_timeout_settings(s,s->view);break;
     case FOLDER:folder_view(s);break;case FOLDER_CHOOSE:choose_folder(s);break;
@@ -1607,34 +1715,80 @@ static void draw_tabs(Shell *s){
     }
 }
 static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
+static int margins[4];
+typedef struct {const char *label,*tag;KuIcon icon;int action,arg;bool on,enabled;} QuickItem;
+static int quick_items(Shell *s,QuickItem out[12]){
+    int n=0;bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;
+    if(s->wifi_enabled>=0&&(custom_platform||has_program("rfkill")))
+        out[n++]=(QuickItem){s->wifi_enabled&&*s->wifi_ssid?s->wifi_ssid:_("Wi-Fi"),s->wifi_enabled?"@network-wireless":"@network-wireless-offline",KU_WIFI,WIFI,0,s->wifi_enabled!=0,!busy};
+    if(s->light_enabled>=0&&s->light_can_toggle)
+        out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@display-brightness":"@weather-clear-night",KU_SUN,LIGHT,101,s->light_enabled!=0,!busy};
+    if(lock_command())out[n++]=(QuickItem){_("Lock"),"@system-lock-screen",KU_POWER,POWER_ACTION,1,false,true};
+    if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
+    out[n++]=(QuickItem){_("Power"),"@system-shutdown",KU_POWER,GO,POWER,false,true};
+    if(!s->status_visible||panel_mode)out[n++]=(QuickItem){_("Settings"),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true};
+    if(!s->panel_visible||panel_mode){
+        out[n++]=(QuickItem){_("Home"),"@go-home",KU_HOME,GO,HOME,false,true};
+        out[n++]=(QuickItem){_("Applications"),"@view-app-grid",KU_GRID,GO,APPS,false,true};
+        out[n++]=(QuickItem){_("Windows"),"@preferences-system-windows",KU_WINDOWS,GO,WINDOWS,false,true};
+        out[n++]=(QuickItem){_("Keyboard"),"@input-keyboard",KU_KEYBOARD,KEYBOARD,0,false,true};
+    }
+    return n;
+}
+static int quick_edge(Shell *s){return s->status_position<0?(s->panel_position==1?0:1):s->status_position;}
+static int quick_columns(int w,int n){return max(1,min(n,(w-48)/96));}
+static int quick_height(Shell *s,int w,int n){
+    int cols=quick_columns(w,n);
+    return 24+((n+cols-1)/cols)*112+(s->light_level>=0?104:0);
+}
+static void quick_geometry(Shell *s){
+    QuickItem items[12];int n=quick_items(s,items);
+    int edge=quick_edge(s),w=max(1,root_w-margins[2]-margins[3]);
+    int available=max(1,root_h-margins[0]-margins[1]);
+    int x=margins[2],y=margins[1],thick=s->status_visible&&!panel_mode?status_thickness(s):0;
+    if(edge>=2)w=min(w,408);
+    int h=min(available,quick_height(s,w,n));
+    if(edge==0)y=root_h-thick-h;
+    else if(edge==1)y=thick;
+    else if(edge==2)x=thick;
+    else x=root_w-thick-w;
+    if(w!=overlay_w||h!=overlay_h||x!=overlay_x||y!=overlay_y){
+        overlay_w=w;overlay_h=h;overlay_y=y;overlay_x=x;
+        XMoveResizeWindow(s->d,overlay,x,y,(unsigned)w,(unsigned)h);
+    }
+}
 static void quick_draw(Shell *s){
     if(!s->quick)return;
+    quick_geometry(s);
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
-    int w=overlay_w;ku_target(&s->ui,overlay);ku_clear(&s->ui,(KuRect){0,0,w,overlay_h});
-    ku_surface(&s->ui,(KuRect){0,0,w,overlay_h},24,KU_PAPER,KU_INK,2);
-    text(s,(KuRect){24,12,w-112,64},KU_TITLE,KU_INK,_("Quick settings"));
-    icon_button(s,(KuRect){w-88,12,64,64},KU_CLOSE,QUICK_OPEN,0);
-    int y=88;
-    if(s->wifi_enabled>=0&&(custom_platform||access("/usr/sbin/rfkill",X_OK)==0||access("/usr/bin/rfkill",X_OK)==0)){
-        check_enabled(s,(KuRect){24,y,w-48,72},s->wifi==1?_("Wi-Fi connected"):_("Wi-Fi"),s->wifi_enabled,WIFI,0,s->job.kind!=4&&s->job.kind!=7);y+=80;
-    }else if(s->wifi>=0){row(s,(KuRect){24,y,w-48,72},_("Wi-Fi"),s->wifi?_("Connected"):_("Disconnected"),SYSTEM_SETTINGS,0);y+=80;}
-    y=light_controls(s,w,y);
-    int half=(w-56)/2;
-    if(getenv("KAARNE_REFRESH_COMMAND")){
-        button(s,(KuRect){24,y,half,64},_("Keyboard"),KU_SECONDARY_BUTTON,KEYBOARD,0);
-        button(s,(KuRect){32+half,y,w-56-half,64},_("Full refresh"),KU_SECONDARY_BUTTON,REFRESH,0);
-    }else button(s,(KuRect){24,y,w-48,64},_("Keyboard"),KU_SECONDARY_BUTTON,KEYBOARD,0);
-    y+=72;
-    button(s,(KuRect){24,y,w-120,64},_("Kaarne settings"),KU_SECONDARY_BUTTON,GO,SETTINGS);
-    KuRect power={w-88,y,64,64};ku_round_control(&s->ui,power,0,flags(s));target(s,power,GO,POWER);
-    if(!s->panel_visible){
-        y+=72;int width=(w-64)/3;
-        const char *names[]={_("Home"),_("Applications"),_("Windows")};
-        for(int i=0;i<3;i++)button(s,(KuRect){24+i*(width+8),y,width,64},names[i],KU_SECONDARY_BUTTON,GO,i);
+    int w=overlay_w,edge=quick_edge(s);ku_target(&s->ui,overlay);ku_clear(&s->ui,(KuRect){0,0,w,overlay_h});
+    ku_surface(&s->ui,(KuRect){0,0,w,overlay_h},24,KU_PAPER,KU_CONTROL,2);
+    /* Square the attached edge and erase its seam. The opposite corners stay rounded. */
+    if(edge==0||edge==1)ku_surface(&s->ui,(KuRect){2,edge==1?0:overlay_h-24,w-4,24},0,KU_PAPER,KU_PAPER,0);
+    else ku_surface(&s->ui,(KuRect){edge==2?0:w-24,2,24,overlay_h-4},0,KU_PAPER,KU_PAPER,0);
+    QuickItem items[12];int n=quick_items(s,items),cols=quick_columns(w,n);
+    int cell=(w-48)/cols,y=12,rows=(n+cols-1)/cols;
+    int step=112,diam=80;
+    if(24+rows*step+(s->light_level>=0?104:0)>overlay_h){step=96;diam=64;}
+    for(int i=0;i<n;i++){
+        int yy=y+(i/cols)*step,x=24+(i%cols)*cell;
+        if(yy+step>overlay_h)break;
+        QuickItem *q=&items[i];KuRect r={x+4,yy,cell-8,step};
+        KuRect circle={x+(cell-diam)/2,yy,diam,diam};
+        KuColor bg=q->on?KU_SURFACE:KU_PAPER;
+        ku_surface(&s->ui,circle,diam/2,bg,flags(s)?KU_INK:KU_CONTROL,flags(s)?3:2);
+        themed_icon(s,(KuRect){circle.x+(diam-40)/2,circle.y+(diam-40)/2,40,40},q->tag,q->icon,bg,q->enabled?KU_INK:KU_DISABLED);
+        ku_text(&s->ui,(KuRect){x+4,yy+diam+4,cell-8,24},KU_META,q->enabled?KU_INK:KU_MUTED,q->label,true);
+        target_enabled(s,r,q->action,q->arg,q->enabled);
     }
-    if(s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9){
-        ku_surface(&s->ui,(KuRect){24,overlay_h-44,w-48,36},8,KU_SURFACE,KU_LINE,1);
-        text(s,(KuRect){32,overlay_h-44,w-64,36},KU_META,KU_INK,_("Applying…"));
+    y+=rows*step;
+    if(s->light_level>=0&&y+104<=overlay_h){
+        bool enabled=s->light_can_set&&s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=8&&s->job.kind!=9;
+        int value=slider_value(overlay,LIGHT,s->light_enabled>=0?s->light_level:s->light);
+        char label[16];snprintf(label,sizeof label,"%d%%",value);
+        ku_text(&s->ui,(KuRect){w-120,y,96,40},KU_BODY,KU_INK,label,true);
+        KuRect track={24,y+44,w-48,64};ku_slider(&s->ui,track,value,100,enabled?flags(s):KU_UNAVAILABLE);
+        target_enabled(s,track,LIGHT,0,enabled);
     }
     noverlay=min(s->target_count,32);memcpy(overlay_targets,s->targets,(size_t)noverlay*sizeof(Target));
     s->target_count=saved;memcpy(s->targets,old,(size_t)saved*sizeof(Target));
@@ -1653,7 +1807,6 @@ static void apply_theme(Shell *s){
     }
 }
 /* Stacked edge reservations use the distance from the physical edge. */
-static int margins[4];
 static void dock(Shell *s,Window win,int edge,int thickness,int enabled){
     int x=margins[2],y=margins[1],w=max(1,root_w-margins[2]-margins[3]),h=max(1,root_h-margins[0]-margins[1]);
     if(edge==0){y=root_h-margins[0]-thickness;h=thickness;}
@@ -1698,15 +1851,7 @@ static void geometry(Shell *s){
         XMoveResizeWindow(s->d,s->win,margins[2],margins[1],(unsigned)max(1,root_w-margins[2]-margins[3]),(unsigned)max(1,root_h-margins[0]-margins[1]));
     }
     if(XGetWindowAttributes(s->d,s->win,&a)){s->w=a.width;s->h=a.height;s->body_h=a.height;}
-    int status_edge=edges[0], overlay_x=margins[2];
-    overlay_w=max(1,root_w-margins[2]-margins[3]);
-    overlay_h=max(1,min(root_h-margins[0]-margins[1],600));
-    overlay_y=margins[1];
-    if(status_edge==0)overlay_y=root_h-(enabled[0]?thick[0]:0)-overlay_h;
-    if(status_edge==1)overlay_y=enabled[0]?thick[0]:0;
-    if(status_edge==2&&enabled[0])overlay_x=thick[0];
-    if(status_edge==3&&enabled[0])overlay_x=root_w-thick[0]-overlay_w;
-    XMoveResizeWindow(s->d,overlay,overlay_x,overlay_y,(unsigned)overlay_w,(unsigned)overlay_h);
+    quick_geometry(s);
     s->dirty=1;s->damage=(KuRect){0};
 }
 static void show_quick(Shell *s){
@@ -1765,7 +1910,7 @@ static void go(Shell *s,int view){
     edit_keyboard(s,0);s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
     if(view==HOME||view==STATUS){sample(s);draw_panels(s,1,0);sample_resources();}
     if(view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS){sample(s);draw_panels(s,1,0);}
-    if(view==NETWORK_SETTINGS){s->tether_state=-1;tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}
+    if(view==USB_SETTINGS){s->tether_state=-1;tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}
     else{tether_refresh=false;tether_retry_at=0;tether_retry_until=0;}
     if(view==APPS&&s->watch<0)s->need_catalog=1;
     if(view==PAGES&&s->previous!=RENAME)selected_page=s->page;
@@ -1778,7 +1923,7 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
         if(arg)execlp(file,file,arg,(char *)NULL);else execlp(file,file,(char *)NULL);_exit(127);}
     if(p<0)snprintf(s->message,sizeof s->message,"%s",_("Unable to start command"));
 }
-static void spawn_settings(Shell *s,bool bindings,bool locale){
+static void spawn_settings(Shell *s,bool bindings,int section){
     const char *file="/usr/bin/kaarne-system-settings";
     int index=bindings?1:0;
     /* Tk's managed wrapper, not its inner drawing window, owns WM_CLASS.
@@ -1799,7 +1944,10 @@ static void spawn_settings(Shell *s,bool bindings,bool locale){
     pid_t child=fork();
     if(child==0){
         sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
-        if(bindings)execl(file,file,"--bindings",(char *)NULL);else if(locale)execl(file,file,"--locale",(char *)NULL);else execl(file,file,(char *)NULL);
+        static const char *sections[]={NULL,"System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery"};
+        if(bindings)execl(file,file,"--bindings",(char *)NULL);
+        else if(section>0&&section<(int)(sizeof sections/sizeof sections[0]))execl(file,file,"--section",sections[section],(char *)NULL);
+        else execl(file,file,(char *)NULL);
         _exit(127);
     }
     if(child<0)snprintf(s->message,sizeof s->message,"%s",_("Unable to start command"));
@@ -2000,7 +2148,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     case WIFI:if(s->wifi_enabled>=0&&s->job.kind!=4&&s->job.kind!=7)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
     case NETWORK_CHOOSE:{const char *p=network_chooser();if(p&&s->wifi_enabled!=0)spawn_command(s,p,!strcmp(p,"/usr/bin/iwgtk")?"-N":NULL);break;}
     case TETHER_ACTION:if(s->tether_state==0||s->tether_state==1)query_tether(s,s->tether_state?"off":"on");break;
-    case NETWORK_REFRESH:sample(s);tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");break;
+    case NETWORK_REFRESH:sample(s);if(s->view==USB_SETTINGS){tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}break;
     case LIGHT:{
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
         if(s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9)break;
@@ -2009,7 +2157,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         int level=s->light_enabled>=0?s->light_level:s->light;
         int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
         commit_slider(s,LIGHT,value);break;}
-    case GENERIC_SYSTEM_SETTINGS:case KEY_BINDINGS:spawn_settings(s,a==KEY_BINDINGS,a==GENERIC_SYSTEM_SETTINGS&&arg==1);break;
+    case GENERIC_SYSTEM_SETTINGS:case KEY_BINDINGS:spawn_settings(s,a==KEY_BINDINGS,a==GENERIC_SYSTEM_SETTINGS?arg:0);break;
     case SYSTEM_SETTINGS:{const char *p=getenv("KAARNE_SETTINGS_COMMAND");if(p&&*p)spawn_command(s,p,NULL);else go(s,SETTINGS);break;}
     case KEYBOARD:keyboard_message(s,1);break;
     case REFRESH:spawn_command(s,getenv("KAARNE_REFRESH_COMMAND"),NULL);break;
@@ -2059,6 +2207,21 @@ static void slider_motion(Shell *s,XMotionEvent *e){
         if(next!=slider.value){slider.value=next;slider_paint(s);}
     }
 }
+static bool quick_hold(Shell *s,int a,int arg){
+    int view=-1;
+    if(a==WIFI)view=NETWORK_SETTINGS;
+    else if(a==LIGHT&&arg==101)view=DISPLAY_SETTINGS;
+    else if(a==POWER_ACTION&&arg==1)view=LOCK_VIEW;
+    else if(a==REFRESH)view=DISPLAY_SETTINGS;
+    else if(a==GO&&arg==POWER)view=POWER_SETTINGS;
+    else if(a==GO&&arg==HOME)view=DESKTOP;
+    else if(a==GO&&arg==APPS)view=CATEGORIES;
+    else if(a==GO&&arg==WINDOWS)view=TABS_SETTINGS;
+    else if(a==GO&&arg==SETTINGS)view=SETTINGS;
+    else if(a==KEYBOARD){show_quick(s);spawn_settings(s,false,2);return true;}
+    if(view<0)return false;
+    go(s,view);return true;
+}
 static void click(Shell *s,XButtonEvent *e,int press){
     if(press&&s->job.kind==10)job_cancel(s);
     if(slider.drag.active){
@@ -2084,8 +2247,13 @@ static void click(Shell *s,XButtonEvent *e,int press){
     }
     if(modal){if(e->window!=modal)return;which=4;}
     else if(e->window==s->top){
-        if(press){pressed_window=e->window;pressed_button=e->button;}
-        else if(pressed_window==s->top&&pressed_button==Button1&&e->button==Button1&&ku_contains((KuRect){0,0,root_w,64},e->x,e->y))show_quick(s);
+        if(press){pressed_window=e->window;pressed_button=e->button;pressed_at=monotonic_ms();}
+        else if(pressed_window==s->top&&pressed_button==Button1&&e->button==Button1){
+            XWindowAttributes a;
+            if(XGetWindowAttributes(s->d,s->top,&a)&&ku_contains((KuRect){0,0,a.width,a.height},e->x,e->y)){
+                if(monotonic_ms()-pressed_at>=500)go(s,SETTINGS);else show_quick(s);
+            }
+        }
         if(!press)pressed_window=None;
         return;
     }
@@ -2105,7 +2273,7 @@ static void click(Shell *s,XButtonEvent *e,int press){
     if(!modal&&s->quick&&which!=3){if(!press)show_quick(s);return;}
     if(e->button!=Button1&&e->button!=Button3)return;
     if(press){
-        ku_cancel(&s->input);active_surface=which;pressed_window=e->window;pressed_button=e->button;pressed_target=(Target){0};
+        ku_cancel(&s->input);active_surface=which;pressed_window=e->window;pressed_button=e->button;pressed_at=monotonic_ms();pressed_target=(Target){0};
         for(int i=0;i<n;i++)if(ku_contains(t[i].rect,e->x,e->y)){
             pressed_target=t[i];
             ku_action(&s->input,t[i].id,t[i].rect,t[i].enabled,(KuEvent){KU_PRESS,e->x,e->y});
@@ -2124,7 +2292,10 @@ static void click(Shell *s,XButtonEvent *e,int press){
             int a=t[i].action,arg=t[i].arg;KuRect r=t[i].rect;
             if(ku_action(&s->input,t[i].id,r,t[i].enabled,(KuEvent){KU_RELEASE,e->x,e->y})){
                 if(e->button==Button3){if(a==APP)action(s,APP_MENU,arg,r,e->x);}
-                else action(s,a,arg,r,e->x);
+                else if(!(which==3&&monotonic_ms()-pressed_at>=500&&quick_hold(s,a,arg))){
+                    if(which==3&&a==POWER_ACTION&&arg==1)show_quick(s);
+                    action(s,a,arg,r,e->x);
+                }
             }break;
         }
         ku_cancel(&s->input);
@@ -2193,7 +2364,7 @@ static void key(Shell *s,XKeyEvent *e){
     if((sym==XK_Return||sym==XK_space)&&selected){action(s,selected->action,selected->arg,selected->rect,selected->rect.x+selected->rect.w/2);return;}
     if(sym==XK_Left||sym==XK_Page_Up)action(s,PREV,0,(KuRect){0},0);
     else if(sym==XK_Right||sym==XK_Page_Down)action(s,NEXT,0,(KuRect){0},0);
-    else if(sym==XK_Menu){if(selected&&selected->action==APP)action(s,APP_MENU,selected->arg,selected->rect,0);else go(s,SETTINGS);}
+    else if(sym==XK_Menu){if(s->quick&&selected&&quick_hold(s,selected->action,selected->arg))return;if(selected&&selected->action==APP)action(s,APP_MENU,selected->arg,selected->rect,0);else go(s,SETTINGS);}
 }
 static Window create_window(Shell *s,int override,int w,int h){
     XSetWindowAttributes a={0};a.override_redirect=override;a.background_pixel=WhitePixel(s->d,DefaultScreen(s->d));
@@ -2336,7 +2507,10 @@ static void event(Shell *s,XEvent *e){
         ku_cancel(&s->input);break;
     case ButtonPress:click(s,&e->xbutton,1);break;
     case ButtonRelease:click(s,&e->xbutton,0);break;
-    case MotionNotify:slider_motion(s,&e->xmotion);break;
+    case MotionNotify:
+        if(!slider.drag.active&&(e->xmotion.state&Button1Mask)&&pressed_window==overlay&&
+           !ku_contains(pressed_target.rect,e->xmotion.x,e->xmotion.y))ku_cancel(&s->input);
+        slider_motion(s,&e->xmotion);break;
     case KeyPress:key(s,&e->xkey);break;
     case PropertyNotify:
         if(e->xproperty.atom==s->active||(e->xproperty.window==watched_active&&e->xproperty.atom==s->net_state))update_fullscreen(s);
@@ -2376,7 +2550,7 @@ int main(int argc,char **argv){
     if(argc==3&&!strcmp(argv[1],"--session-transition"))return lifecycle_request(argv[2],0);
     if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
        (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
-    if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne 0.2.0");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne UI 0.2.0");return 0;}
     if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
@@ -2402,7 +2576,7 @@ int main(int argc,char **argv){
             snprintf(s->message,sizeof s->message,"%s",_("Settings could not be saved. Check the configuration directory permissions and available storage."));
             s->dirty=1;s->damage=(KuRect){0};
         }
-        if(s->view==NETWORK_SETTINGS&&s->job.fd<0&&
+        if(s->view==USB_SETTINGS&&s->job.fd<0&&
            (tether_refresh||(tether_retry_at&&monotonic_ms()>=tether_retry_at))){
             tether_retry_at=0;query_tether(s,"status");
         }
@@ -2472,6 +2646,9 @@ int main(int argc,char **argv){
             else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
             if(!session_suspending&&!s->blank.window&&wants_modal&&(s->visible||s->quick))modal_open(s);
         }
+        if(!s->blank.window&&!modal&&(s->visible||s->quick)&&s->job.fd<0&&!s->need_catalog&&ui_wanted_count){
+            ui_icons_start(s,ui_wanted,ui_wanted_count);ui_wanted_count=0;
+        }
         if(!s->blank.window&&!modal&&s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
         
         if(config_changed){config_changed=0;config_save(s);}
@@ -2507,7 +2684,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;uint64_t epoch=s->catalog_epoch;job_read(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==NETWORK_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==NETWORK_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+            int kind=s->job.kind;uint64_t epoch=s->catalog_epoch;job_read(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
         }
         job_timeout(s);
         if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}

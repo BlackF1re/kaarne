@@ -226,7 +226,17 @@ static int icons(int argc,char **argv){
     for(int i=0;i<argc&&i<64;i++){
         unsigned char pixels[ICON_SIZE*ICON_SIZE];
         memset(pixels,15,sizeof pixels);
-        GdkPixbuf *p=load_icon(argv[i],theme);
+        GdkPixbuf *p=NULL;
+        if(argv[i][0]=='@'){
+            /* UI names are semantic, not desktop IDs. Prefer symbolic assets. */
+            const char *name=argv[i]+1;
+            if(*name&&!strchr(name,'/')){
+                char *symbolic=g_strconcat(name,"-symbolic",NULL);
+                char *path=find_icon(symbolic,theme);g_free(symbolic);
+                if(!path)path=find_icon(name,theme);
+                if(path){p=decode_icon(path);g_free(path);}
+            }
+        }else p=load_icon(argv[i],theme);
         unsigned char found=p?1:0;
         if(p){
             int w=gdk_pixbuf_get_width(p),h=gdk_pixbuf_get_height(p);

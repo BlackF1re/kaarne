@@ -9,7 +9,7 @@
   <img alt="Language: C11" src="https://img.shields.io/badge/language-C11-555555">
 </p>
 
-An ultra-lightweight, full-featured Linux desktop environment bringing a modern user experience to E-Ink devices.
+**Kaarne UI** is a lightweight, independent Linux desktop environment, optimized for electronic paper without requiring it.
 
 ## Features
 
@@ -30,7 +30,7 @@ Download the Debian package for your architecture from [GitHub Actions](https://
 sudo apt install ./kaarne_0.2.0_armhf.deb
 ```
 
-Choose **Kaarne** in the X11 session selector, or run `kaarne` in an existing X11 session.
+Choose **Kaarne UI** in the X11 session selector, or run `kaarne` in an existing X11 session.
 
 Packages: amd64, arm64, armhf, i386, riscv64, ppc64el, s390x.
 

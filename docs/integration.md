@@ -115,3 +115,7 @@ An optional `KAARNE_TOUCH_POWER_STATE` readable file containing 0 or 1 and a pla
 Companion windows identify themselves through stable ASCII `WM_CLASS` values (KaarneSystemSettings and KaarneKeyBindings), not the localized title or the PID of an inner Tk window. Integration tests independently verify direct installed launch and settings-menu launch and dump the actual X11 window tree on timeout.
 
 When an installed settings companion exits and no other managed client has focus, Kaarne asks the WM to reactivate its desktop. It does not steal focus from a different application or bypass a foreign keyboard grab. Both companion close paths are regression-tested.
+
+### UI v7 boundary
+
+Kaarne UI does not identify the board. The USB page is offered only with the existing neutral tether provider; hardware gadget configuration remains external. Device-specific tools belong in the XDG application catalog (the old adapter contract remains available for compatibility). The public session name is Kaarne UI; executable names, configuration and XDG desktop identifiers remain compatible. Settings authorization and critical power policies remain with the OS. The named icon lookup uses the same helper and theme selection as application icons; no SVG engine is added to the resident shell.

@@ -244,7 +244,7 @@ def main(bindings=False, initial_page=None):
     import queue
     import threading
     root=tk.Tk(className="KaarneKeyBindings" if bindings else "KaarneSystemSettings")
-    root.title("Kaarne — Key bindings" if bindings else "Kaarne — System settings")
+    root.title("Kaarne UI — Key bindings" if bindings else "Kaarne UI — System settings")
     # Use a stable class on the managed wrapper; titles can be localized.
     root.wm_attributes("-type","normal")
     root.geometry(f"{min(700,root.winfo_screenwidth()-24)}x{min(790,root.winfo_screenheight()-80)}")
@@ -596,6 +596,8 @@ if __name__=="__main__":
         main(True)
     elif sys.argv[1:]==["--locale"]:
         main(initial_page="System language")
+    elif len(sys.argv)==3 and sys.argv[1]=="--section" and sys.argv[2] in ("System language","Keyboard","Date & time","Identity","CPU","Storage","Scaling","Battery"):
+        main(initial_page=sys.argv[2])
     elif len(sys.argv)==1:
         main()
     else:

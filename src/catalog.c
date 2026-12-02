@@ -110,6 +110,20 @@ int icons_start(Shell *s,const int *apps,int n){
     for(int i=0;i<count;i++)s->job.ids[i]=strdup(args[2+i]);
     return 1;
 }
+/* The same disposable helper, bounded cache and cancellation path as app icons. */
+int ui_icons_start(Shell *s,const char *const *names,int n){
+    if(s->job.fd>=0)return 0;
+    char *args[ICON_CACHE+3]={KAARNE_HELPER,"icons"};
+    int count=0;
+    for(int i=0;i<n&&count<ICON_CACHE;i++){
+        if(!names[i]||names[i][0]!='@'||icon_get(s,names[i]))continue;
+        args[2+count++]=(char *)names[i];
+    }
+    if(!count||!start(s,2,args))return 0;
+    s->job.count=count;
+    for(int i=0;i<count;i++)s->job.ids[i]=strdup(args[2+i]);
+    return 1;
+}
 int run_command(Shell *s,const char *file,const char *op,const char *value){
     if(!file||!*file)return 0;
     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
