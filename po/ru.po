@@ -1079,3 +1079,21 @@ msgstr "Выбран белый экран выключения"
 
 msgid "Saving…"
 msgstr "Сохранение…"
+
+msgid "Charge: %d%%"
+msgstr "Заряд: %d%%"
+
+msgid "Battery voltage: %.2f V"
+msgstr "Напряжение аккумулятора: %.2f В"
+
+msgid "Input voltage: %.2f V"
+msgstr "Входное напряжение: %.2f В"
+
+msgid "CPU governor"
+msgstr "Регулятор частоты процессора"
+
+msgid "Power saving"
+msgstr "Энергосбережение"
+
+msgid "Panel size: %d px"
+msgstr "Размер панели: %d пкс"

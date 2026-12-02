@@ -58,7 +58,7 @@ void config_load(Shell *s){
             else if(sscanf(line,"labels=%d",&v)==1)s->show_labels=!!v;
             else if(sscanf(line,"theme=%d",&v)==1)s->theme=bounded(v,0,2,0);
             else if(sscanf(line,"widgets=%d",&v)==1)s->widget_mask=bounded(v,0,63,3);
-            else if(sscanf(line,"panel=%d",&v)==1)s->panel_height=bounded(v,64,96,72);
+            else if(sscanf(line,"panel=%d",&v)==1)s->panel_height=bounded(v,64,112,72);
             else if(sscanf(line,"visible=%d",&v)==1)s->panel_visible=!!v;
             else if(sscanf(line,"position=%d",&v)==1)s->panel_position=bounded(v,0,3,0);
             else if(sscanf(line,"status_visible=%d",&v)==1)s->status_visible=!!v;
@@ -68,8 +68,8 @@ void config_load(Shell *s){
             else if(sscanf(line,"wifi_label=%d",&v)==1)s->wifi_label_visible=!!v;
             else if(sscanf(line,"tabs=%d",&v)==1)s->tabs_visible=!!v;
             else if(sscanf(line,"tabs_position=%d",&v)==1)s->tabs_position=bounded(v,0,3,1);
-            else if(sscanf(line,"tabs_height=%d",&v)==1)s->tabs_height=bounded(v,64,96,64);
-            else if(sscanf(line,"tabs_hold=%d",&v)==1)s->tabs_hold=bounded(v,300,2000,750);
+            else if(sscanf(line,"tabs_height=%d",&v)==1)s->tabs_height=bounded(v,64,144,64);
+            else if(sscanf(line,"tabs_hold=%d",&v)==1)s->tabs_hold=bounded(v,300,5000,750);
             else if(sscanf(line,"keys=%d",&v)==1)s->panel_keys=bounded(v,1,15,7);
             else if(sscanf(line,"font=%d",&v)==1)s->font_percent=bounded(v,85,120,100);
             else if(sscanf(line,"idle_minutes=%d",&v)==1)s->idle_minutes=bounded(v,0,999,0);

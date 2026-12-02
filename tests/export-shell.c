@@ -79,7 +79,7 @@ static void audit_compact(Shell *s){
     setenv("KAARNE_IDLE_LIGHT_CONTROL","1",1);setenv("KAARNE_IDLE_POWEROFF_CONTROL","1",1);
     s->idle_counter=1;
     setenv("KAARNE_SYSTEM_SETTINGS_CONTROL","1",1);setenv("KAARNE_BATTERY_POLICY_CONTROL","1",1);setenv("KAARNE_SYSTEM_LOCALE_CONTROL","1",1);
-    const int views[]={SETTINGS,DESKTOP,PAGES,CATEGORIES,HIDDEN,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,WIDGETS,WIDGET_SETTINGS,STATUS,PROPERTIES,FOLDER,FOLDER_CHOOSE,FOLDER_PICK,SHORTCUT,RENAME,POWER,POWER_SETTINGS,IDLE_DIM_SETTINGS,IDLE_BLANK_SETTINGS,IDLE_SLEEP_SETTINGS,IDLE_OFF_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,USB_SETTINGS,ABOUT_SETTINGS,LOCK_VIEW,WINDOWS,APPS};
+    const int views[]={SETTINGS,DESKTOP,PAGES,CATEGORIES,HIDDEN,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,WIDGETS,WIDGET_SETTINGS,STATUS,PROPERTIES,FOLDER,FOLDER_CHOOSE,FOLDER_PICK,SHORTCUT,RENAME,POWER,POWER_SETTINGS,POWERSAVE,IDLE_DIM_SETTINGS,IDLE_BLANK_SETTINGS,IDLE_SLEEP_SETTINGS,IDLE_OFF_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,USB_SETTINGS,ABOUT_SETTINGS,LOCK_VIEW,WINDOWS,APPS};
     for(int k=0;k<(int)(sizeof views/sizeof views[0]);k++){
         s->view=views[k];s->quick=0;s->app_page=0;s->damage=(KuRect){0};s->dirty=1;
         body(s);audit_targets(s,"compact",s->targets,s->target_count,s->w,s->body_h);
@@ -88,7 +88,7 @@ static void audit_compact(Shell *s){
     }
     s->view=POWER_SETTINGS;s->idle_counter=0;s->app_page=0;body(s);
     if(companion_available()){
-        bool found=false;for(int i=0;i<s->target_count;i++)if(s->targets[i].action==GENERIC_SYSTEM_SETTINGS&&s->targets[i].arg==8)found=true;
+        bool found=false;for(int p=0;p<=body_page_max&&!found;p++){s->app_page=p;body(s);for(int i=0;i<s->target_count;i++)if(s->targets[i].action==GENERIC_SYSTEM_SETTINGS&&s->targets[i].arg==8)found=true;}
         assert(found);audit_targets(s,"battery protection without idle service",s->targets,s->target_count,s->w,s->body_h);
     }
     s->idle_counter=1;
@@ -254,7 +254,7 @@ int main(int argc,char **argv){
     render(s,"Питание",POWER,0);
     setenv("KAARNE_IDLE_LIGHT_CONTROL","1",1);setenv("KAARNE_IDLE_POWEROFF_CONTROL","1",1);
     s->idle_counter=1; /* layout only, no alarms or platform operations */
-    render(s,"Энергосбережение",POWER_SETTINGS,0);
+    render(s,"Питание и аккумулятор",POWER_SETTINGS,0);render(s,"Энергосбережение",POWERSAVE,0);
     render(s,"Гашение экрана",IDLE_BLANK_SETTINGS,0);
     render(s,"Время до сна",IDLE_SLEEP_SETTINGS,0);
     render(s,"Автовыключение",IDLE_OFF_SETTINGS,0);

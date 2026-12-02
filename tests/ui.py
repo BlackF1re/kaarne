@@ -227,7 +227,7 @@ def check_ui(size, display, language):
             assert signature("power", nav_crop) == signature("modal-restored", nav_crop), "Backdrop released on close"
             wait(lambda: active(wid), "Power view restored")
             # A board-neutral optional USB provider owns the tether operation.
-            groups=[["power","display","usb"],["appearance","lock","home","tabs","status","nav","widgets"],["input","keyboard"]]
+            groups=[["power","display","usb"],["appearance","lock","home","panels"],["input"]]
             def open_settings(name):
                 key("Menu")
                 key("Page_Up");key("Page_Up")
@@ -247,6 +247,9 @@ def check_ui(size, display, language):
             wait(lambda: tether_log.read_text().splitlines().count("status")>=2, "Confirmed tether recheck")
             capture("usb-tether-on")
             open_settings("power")
+            # Battery header and charge line precede Power saving.
+            run("xdotool","mousemove",str(x0+w0//2),str(y0+236),"click","1")
+            time.sleep(.2)
             capture("sleep-settings-before")
             mode_width=(w0-64)//3
             run("xdotool", "mousemove", str(x0+24+2*(mode_width+8)+mode_width//2),
@@ -308,12 +311,13 @@ def check_ui(size, display, language):
             run("xdotool","mouseup","1")
             wait(lambda:"font=120\n" in config.read_text(),"Font committed at release")
             # Status preferences are reachable in both screen orientations.
-            open_settings("status")
+            open_settings("panels")
+            run("xdotool","mousemove",str(x0+w0//2),str(y0+192),"click","1")
             time.sleep(.2)
             capture("status-preferences")
-            run("xdotool","mousemove",str(x0+80),str(y0+336),"click","1")
+            run("xdotool","mousemove",str(x0+80),str(y0+264),"click","1")
             wait(lambda:"status_mask=30\n" in config.read_text(),"Clock visibility preference")
-            run("xdotool","mousemove",str(x0+80),str(y0+336),"click","1")
+            run("xdotool","mousemove",str(x0+80),str(y0+264),"click","1")
             wait(lambda:"status_mask=31\n" in config.read_text(),"Clock visibility restored")
             open_settings("display")
             time.sleep(.2)

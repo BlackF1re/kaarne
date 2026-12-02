@@ -59,8 +59,8 @@ $(BUILD)/auth_kaarne: src/lock.c $(BUILD)/visual.o $(BUILD)/libkaarne-ui.a
 $(BUILD)/saver_kaarne: src/saver.c $(BUILD)/visual.o
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
-$(BUILD)/test-visual: tests/visual.c src/visual.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) tests/visual.c -o $@
+$(BUILD)/test-visual: tests/visual.c $(BUILD)/visual.o | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
 $(BUILD)/locale/%/LC_MESSAGES/kaarne.mo: po/%.po
 	mkdir -p $(dir $@)

@@ -46,7 +46,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
-    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS
+    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, POWEROFF_IMAGE, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, GENERIC_SYSTEM_SETTINGS, NETWORK_CHOOSE, TETHER_ACTION, NETWORK_REFRESH, KEY_BINDINGS, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, EXTERNAL_SETTINGS
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
@@ -89,8 +89,8 @@ static struct { KuRangeDrag drag; Target target; Window window; int value,maximu
 static void slider_cancel(Shell *s){if(slider.drag.active){slider.drag.active=false;ku_cancel(&s->input);s->dirty=1;s->damage=(KuRect){0};}}
 static int slider_value(Window w,int action,int fallback){return slider.drag.active&&slider.window==w&&slider.target.action==action?slider.value:fallback;}
 static int history[16],history_count;
-static int view_pages[LOCK_VIEW+1],body_page_max;
-static uint32_t view_focus[LOCK_VIEW+1];
+static int view_pages[POWERSAVE+1],body_page_max;
+static uint32_t view_focus[POWERSAVE+1];
 static uint16_t filtered[APP_LIMIT];
 static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
@@ -976,7 +976,18 @@ static bool has_governors(void){
 static bool capability(const char *name){const char *v=getenv(name);return v&&*v;}
 static bool enabled_capability(const char *name){const char *v=getenv(name);return v&&!strcmp(v,"1");}
 static bool system_capability(const char *name){return companion_available()&&custom_platform&&enabled_capability("KAARNE_SYSTEM_SETTINGS_CONTROL")&&enabled_capability(name);}
-static bool battery_policy_available(void){return system_capability("KAARNE_BATTERY_POLICY_CONTROL");}
+static const char *settings_extension(const char *key){
+    const char *p=getenv(key);return p&&p[0]=='/'&&access(p,X_OK)==0?p:NULL;
+}
+static const char *const extension_keys[]={"KAARNE_USB_SETTINGS_COMMAND","KAARNE_BATTERY_SETTINGS_COMMAND","KAARNE_APPLICATION_SETTINGS_COMMAND"};
+static bool governor_available(void){
+    if(!companion_available()||!has_governors())return false;
+    if(custom_platform&&enabled_capability("KAARNE_SYSTEM_SETTINGS_CONTROL"))return true;
+    glob_t g={0};bool ok=glob("/sys/devices/system/cpu/cpufreq/policy*/scaling_governor",0,NULL,&g)==0&&g.gl_pathc;
+    for(size_t i=0;ok&&i<g.gl_pathc;i++)if(access(g.gl_pathv[i],W_OK)!=0)ok=false;
+    globfree(&g);return ok;
+}
+static bool battery_policy_available(void){return settings_extension(extension_keys[1])||system_capability("KAARNE_BATTERY_POLICY_CONTROL");}
 static void settings_row(Shell *s,KuRect r,const char *name,const char *tag,KuIcon fallback,int a,int arg){
     if(flags(s))ku_surface(&s->ui,r,8,KU_PAPER,KU_INK,3);
     themed_icon(s,(KuRect){r.x+12,r.y+(r.h-32)/2,32,32},tag,fallback,KU_PAPER,KU_INK);
@@ -989,23 +1000,18 @@ static void settings(Shell *s){
     bool companion=companion_available();
     struct {const char *name,*tag;KuIcon icon;int action,arg,group;bool available;} v[]={
         {_("Network"),"@network-wireless",KU_WIFI,GO,NETWORK_SETTINGS,0,s->wifi>=0||s->wifi_enabled>=0},
-        {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()||has_program("systemctl")||custom_platform||battery_policy_available()},
+        {_("Power & Battery"),"@battery",KU_BATTERY,GO,POWER_SETTINGS,0,s->battery>=0||s->idle_counter||can_sleep()||has_program("systemctl")||custom_platform||battery_policy_available()||governor_available()},
         {_("Display"),"@video-display",KU_SUN,GO,DISPLAY_SETTINGS,0,s->light_level>=0||capability("KAARNE_REFRESH_COMMAND")||(companion&&has_program("xrdb"))},
-        {_("USB"),"@drive-removable-media",KU_FOLDER,GO,USB_SETTINGS,0,capability("KAARNE_TETHER_COMMAND")},
+        {_("USB"),"@drive-removable-media",KU_FOLDER,settings_extension(extension_keys[0])?EXTERNAL_SETTINGS:GO,settings_extension(extension_keys[0])?0:USB_SETTINGS,0,settings_extension(extension_keys[0])||capability("KAARNE_TETHER_COMMAND")},
         {_("Personalization"),"@preferences-desktop-theme",KU_SETTINGS,GO,APPEARANCE,1,true},
-        {_("Screen lock"),"@system-lock-screen",KU_LOCK,GO,LOCK_VIEW,1,has_program("kaarne-lock-settings")},
+        {_("Screen lock"),"@system-lock-screen",KU_LOCK,LOCK_SETTINGS,0,1,has_program("kaarne-lock-settings")},
         {_("Home screen"),"@user-desktop",KU_HOME,GO,DESKTOP,1,true},
-        {_("Application tabs"),"@kaarne-application-tabs",KU_WINDOWS,GO,TABS_SETTINGS,1,true},
-        {_("Status bar"),"@view-top-panel",KU_WINDOWS,GO,STATUS_LABEL_SETTINGS,1,true},
-        {_("Navigation panel"),"@view-bottom-panel",KU_WINDOWS,GO,NAV_SETTINGS,1,true},
-        {_("Widgets"),"@view-grid",KU_GRID,GO,WIDGETS,1,true},
+        {_("Panels"),"@kaarne-application-tabs",KU_WINDOWS,GO,PANELS,1,true},
         {_("Input and language"),"@preferences-desktop-locale",KU_KEYBOARD,GO,INPUT,2,true},
-        {_("Keyboard"),"@input-keyboard",KU_KEYBOARD,GENERIC_SYSTEM_SETTINGS,2,2,companion&&has_program("kaarne-keyboard")},
         {_("Key bindings"),"@preferences-desktop-keyboard-shortcuts",KU_KEYBOARD,KEY_BINDINGS,0,2,companion&&(physical_enabled||enabled_capability("KAARNE_POWER_KEY_CONTROL"))},
         {_("Date & time"),"@preferences-system-time",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,3,3,companion&&has_program("timedatectl")},
         {_("Identity"),"@computer",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,4,3,companion&&has_program("hostnamectl")},
-        {_("Performance"),"@utilities-system-monitor",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,5,3,companion&&has_governors()},
-        {_("Applications"),"@view-app-grid",KU_GRID,GO,CATEGORIES,3,true},
+        {_("Applications"),"@view-app-grid",KU_GRID,EXTERNAL_SETTINGS,2,3,settings_extension(extension_keys[2])!=NULL},
         {_("Storage"),"@drive-harddisk",KU_FOLDER,GENERIC_SYSTEM_SETTINGS,6,3,companion&&(capability("KAARNE_STORAGE_COMMAND")||(has_program("lsblk")&&has_program("udisksctl")))},
         {_("About system"),"@dialog-information",KU_SETTINGS,GO,ABOUT_SETTINGS,3,true}
     };
@@ -1048,7 +1054,10 @@ static int light_controls(Shell *s,int w,int y){
         if(separate){
             KuRect toggle={24,y,64,64};
             bool can=s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=8&&s->job.kind!=9&&s->light_can_toggle;
-            ku_round_control(&s->ui,toggle,s->light_enabled?2:1,can?flags(s):KU_UNAVAILABLE);
+            KuColor bg=s->light_enabled?(s->theme==2?KU_INK:KU_SURFACE):KU_PAPER;
+            KuColor fg=!can?KU_DISABLED:s->light_enabled&&s->theme==2?KU_PAPER:KU_INK;
+            ku_surface(&s->ui,toggle,32,bg,KU_CONTROL,flags(s)?3:2);
+            themed_icon(s,(KuRect){toggle.x+12,toggle.y+12,40,40},s->light_enabled?"@display-brightness":"@weather-clear-night",s->light_enabled?KU_SUN:KU_MOON,bg,fg);
             target_enabled(s,toggle,LIGHT,101,can);left+=72;
         }
         KuRect minus={left,y,64,64},track={left+72,y,w-96-left-72,64},plus={w-88,y,64,64};
@@ -1119,6 +1128,38 @@ static void usb_settings(Shell *s){
 }
 static void power_settings(Shell *s){
     int y=heading(s,_("Power & Battery"),1);
+    if(s->battery>=0){
+        int w=min(s->w-72,560),x=(s->w-w)/2;
+        KuRect body={x,y+4,w-12,64};
+        ku_surface(&s->ui,(KuRect){x+w-14,y+22,14,28},5,KU_ACTION,KU_ACTION,0);
+        ku_surface(&s->ui,body,16,KU_PAPER,KU_ACTION,3);
+        KuRect inside={body.x+7,body.y+7,body.w-14,body.h-14};
+        int filled=inside.w*clamp(s->battery,0,100)/100;
+        if(filled>0)ku_surface(&s->ui,(KuRect){inside.x,inside.y,filled,inside.h},min(8,filled/2),KU_ACTION,KU_ACTION,0);
+        y+=76;
+        char value[96],root[768];int battery_uv,input_uv;
+        snprintf(root,sizeof root,"%s/class/power_supply",sysfs_root());
+        battery_voltages(root,&battery_uv,&input_uv);
+        snprintf(value,sizeof value,_("Charge: %d%%"),s->battery);
+        text(s,(KuRect){24,y,s->w-48,36},KU_BODY,KU_INK,value);y+=40;
+        if(battery_uv>0){snprintf(value,sizeof value,_("Battery voltage: %.2f V"),battery_uv/1000000.0);text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,value);y+=36;}
+        if(input_uv>0){snprintf(value,sizeof value,_("Input voltage: %.2f V"),input_uv/1000000.0);text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,value);y+=36;}
+    }
+    struct {const char *label,*tag;int a,arg;bool show;} rows[]={
+        {_("CPU governor"),"@utilities-system-monitor",GENERIC_SYSTEM_SETTINGS,5,governor_available()},
+        {_("Power saving"),"@battery",GO,POWERSAVE,s->idle_counter||can_sleep()},
+        {_("Battery protection"),"@dialog-warning",settings_extension(extension_keys[1])?EXTERNAL_SETTINGS:GENERIC_SYSTEM_SETTINGS,settings_extension(extension_keys[1])?1:8,battery_policy_available()}};
+    int count=0;for(unsigned i=0;i<sizeof rows/sizeof rows[0];i++)if(rows[i].show)count++;
+    int per=max(1,(s->body_h-y)/72);if(per<count)per=max(1,(s->body_h-y-72)/72);
+    int pages=max(1,(count+per-1)/per);s->app_page=clamp(s->app_page,0,pages-1);
+    int n=0;for(unsigned i=0;i<sizeof rows/sizeof rows[0];i++)if(rows[i].show){
+        int pos=n++-s->app_page*per;if(pos<0||pos>=per)continue;
+        settings_row(s,(KuRect){24,y+pos*72,s->w-48,64},rows[i].label,rows[i].tag,KU_SETTINGS,rows[i].a,rows[i].arg);
+    }
+    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
+}
+static void powersave_settings(Shell *s){
+    int y=heading(s,_("Power saving"),1);
     unsigned modes=sleep_modes();
     if(modes||s->sleep_mode){
         text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,_("Memory sleep mode"));y+=48;
@@ -1144,8 +1185,7 @@ static void power_settings(Shell *s){
         {_("Dim frontlight"),GO,IDLE_DIM_SETTINGS,s->idle_dim_minutes,s->idle_counter&&idle_light_available()},
         {_("Blank screen"),GO,IDLE_BLANK_SETTINGS,s->idle_blank_minutes,s->idle_counter!=0},
         {_("Sleep after inactivity"),GO,IDLE_SLEEP_SETTINGS,s->idle_minutes,s->idle_counter&&can_sleep()},
-        {_("Power off after inactivity"),GO,IDLE_OFF_SETTINGS,s->idle_off_minutes,s->idle_counter&&idle_off_available()},
-        {_("Battery protection"),GENERIC_SYSTEM_SETTINGS,8,-1,battery_policy_available()}};
+        {_("Power off after inactivity"),GO,IDLE_OFF_SETTINGS,s->idle_off_minutes,s->idle_counter&&idle_off_available()}};
     int count=0;for(unsigned i=0;i<sizeof stages/sizeof stages[0];i++)if(stages[i].available)count++;
     int per=max(1,(s->body_h-y)/88);
     if(per<count)per=max(1,(s->body_h-y-72)/88);
@@ -1210,12 +1250,13 @@ static void idle_dim_settings(Shell *s){
 }
 static void desktop_settings(Shell *s){
     int y=heading(s,_("Home screen"),1);
+    if(s->app_page>0){settings_row(s,(KuRect){24,y,s->w-48,64},_("Widgets"),"@view-grid",KU_GRID,GO,WIDGETS);button(s,(KuRect){24,y+72,(s->w-56)/2,64},_("New folder"),KU_SECONDARY_BUTTON,FOLDER_NEW,0);button(s,(KuRect){32+(s->w-56)/2,y+72,(s->w-56)/2,64},_("New shortcut"),KU_SECONDARY_BUTTON,SHORTCUT_NEW,0);pagination(s,s->body_h-68,1,2);return;}
     check(s,(KuRect){24,y,s->w-48,64},_("Add new applications automatically"),s->auto_add,TOGGLE,CFG_AUTO);y+=72;
     check(s,(KuRect){24,y,s->w-48,64},_("Show application labels"),s->show_labels,TOGGLE,CFG_LABELS);y+=72;
     char value[64];snprintf(value,sizeof value,"%d × %d",s->columns,s->rows);
     text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,_("Grid"));y+=32;
     KuRect r={24,y,s->w-48,64};ku_dropdown(&s->ui,r,value,dropdown,flags(s));target(s,r,GRID,-1);y+=72;
-    int compact=s->body_h-y<240&&s->w>=440,half=(s->w-56)/2;
+    int compact=s->body_h-y<328&&s->w>=440,half=(s->w-56)/2;
     if(dropdown){
         const char *names[]={"3 × 4","4 × 5","5 × 6","4 × 3"};
         const int c[]={3,4,5,4},rr[]={4,5,6,3};
@@ -1236,6 +1277,12 @@ static void desktop_settings(Shell *s){
         }
         button(s,(KuRect){24,y,half,64},_("New folder"),KU_SECONDARY_BUTTON,FOLDER_NEW,0);
         button(s,(KuRect){32+half,y,s->w-56-half,64},_("New shortcut"),KU_SECONDARY_BUTTON,SHORTCUT_NEW,0);
+        y+=72;
+        if(y+64<=s->body_h)settings_row(s,(KuRect){24,y,s->w-48,64},_("Widgets"),"@view-grid",KU_GRID,GO,WIDGETS);
+        else { /* Compact workspace: second page for layout utilities. */
+            s->target_count-=2;ku_clear(&s->ui,(KuRect){24,y-72,s->w-48,64});
+            pagination(s,s->body_h-68,0,2);
+        }
     }
 }
 static void pages(Shell *s){
@@ -1299,120 +1346,115 @@ static void appearance(Shell *s){
     if((!poweroff_image||strcmp(poweroff_image,"0"))&&access("/usr/bin/kaarne-poweroff-picker",X_OK)==0)
         row(s,(KuRect){24,y,s->w-48,80},_("Power-off image"),_("Choose, rotate and crop"),POWEROFF_IMAGE,0);
 }
+static const char *edge_name(int edge){
+    switch(edge){case -1:return _("Automatic");case 0:return _("Bottom");case 1:return _("Top");case 2:return _("Left");default:return _("Right");}
+}
+/* While expanded only the selector and its choices are present. This keeps
+ * all touch targets inside compact work areas and prevents tap-through. */
+static int edge_selector(Shell *s,int y,int current,bool automatic){
+    KuRect r={24,y,s->w-48,64};
+    ku_dropdown(&s->ui,r,edge_name(current),dropdown,flags(s));target(s,r,PANEL_EDGE,-2);y+=72;
+    if(!dropdown)return y;
+    int first=automatic?-1:0,count=automatic?5:4,cols=s->w>=440?2:1,w=(s->w-48)/cols;
+    ku_surface(&s->ui,(KuRect){24,y,s->w-48,((count+cols-1)/cols)*64},12,KU_PAPER,KU_LINE,1);
+    for(int i=0;i<count;i++){
+        int edge=first+i;KuRect q={24+(i%cols)*w,y+(i/cols)*64,w,64};
+        ku_option(&s->ui,q,edge_name(edge),flags(s)|(edge==current?KU_SELECTED:0));target(s,q,PANEL_EDGE,edge);
+    }
+    return -1;
+}
+static int range_settings(Shell *s,int y,int action,int value,int lo,int hi,int step,const char *format){
+    int preview=slider_value(s->win,action,value-lo);char label[80];
+    snprintf(label,sizeof label,format,lo+preview);
+    text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
+    icon_button(s,(KuRect){24,y,64,64},KU_MINUS,action,-step);
+    ku_slider(&s->ui,(KuRect){96,y,s->w-192,64},preview,hi-lo,flags(s));target(s,(KuRect){96,y,s->w-192,64},action,0);
+    icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,action,step);
+    return y+72;
+}
 static void status_label_settings(Shell *s){
     int y=heading(s,_("Status bar"),1);
-    check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->status_visible,TOGGLE,273);y+=72;
-    int position_width=(s->w-64)/3;
-    const char *positions[]={_("Automatic"),_("Bottom"),_("Top"),_("Left"),_("Right")};
-    for(int i=0;i<5;i++)button(s,(KuRect){24+(i%3)*(position_width+8),y+(i/3)*72,position_width,64},positions[i],s->status_position==i-1?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,i<3?270+i:274+i-3);
-    y+=144;
+    if(!dropdown){check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->status_visible,TOGGLE,273);y+=72;}
+    y=edge_selector(s,y,s->status_position,true);if(y<0)return;
     const char *labels[]={_("Clock"),_("Date"),_("Frontlight"),_("Wi-Fi"),_("Battery"),_("Show battery label"),_("Show Wi-Fi signal label")};
     int on[]={s->status_mask&STATUS_CLOCK,s->status_mask&STATUS_DATE,s->status_mask&STATUS_LIGHT,s->status_mask&STATUS_WIFI,s->status_mask&STATUS_BATTERY,s->battery_label_visible,s->wifi_label_visible};
     int actions[]={260,261,262,263,264,250,251};
-    int cols=s->w>=800?2:1,w=(s->w-48-(cols-1)*8)/cols;
+    int cols=s->w>=440?2:1,w=(s->w-56)/2;
+    if(cols==1)w=s->w-48;
     int per=max(1,(s->body_h-y)/72)*cols;
     if(per<7)per=max(1,(s->body_h-y-72)/72)*cols;
     int pages=(7+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
+    if(cols==2)ku_surface(&s->ui,(KuRect){s->w/2,y,1,min((per+1)/2*72,s->body_h-y-(pages>1?72:0))},0,KU_LINE,KU_LINE,0);
     for(int i=0;i<per&&i+s->app_page*per<7;i++){
         int n=i+s->app_page*per;
         bool enabled=n==5?(s->status_mask&STATUS_BATTERY)!=0:n==6?(s->status_mask&STATUS_WIFI)!=0:true;
-        check_enabled(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*72,w,64},labels[n],on[n],TOGGLE,actions[n],enabled);
+        KuRect q={24+(i%cols)*(w+8),y+(i/cols)*72,w,64};
+        ku_checkbox(&s->ui,q,labels[n],(enabled?flags(s):KU_UNAVAILABLE)|(on[n]?KU_SELECTED:0));
+        target_enabled(s,q,TOGGLE,actions[n],enabled);
     }
     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 }
 static void tabs_settings(Shell *s){
     int y=heading(s,_("Application tabs"),1);
-    check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->tabs_visible,TOGGLE,210);y+=72;
-
-    const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
-    int cols=s->body_h<580&&s->w>=600?4:2,w=(s->w-48-(cols-1)*8)/cols;
-    for(int i=0;i<4;i++)button(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*72,w,64},edges[i],s->tabs_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,220+i);
-    y+=((4+cols-1)/cols)*72;char label[64];snprintf(label,sizeof label,_("Panel height: %d px"),s->tabs_height);
-    text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
-    w=(s->w-64)/3;
-    for(int i=0;i<3;i++){char v[32];int h=64+i*16;snprintf(v,sizeof v,"%d px",h);button(s,(KuRect){24+i*(w+8),y,w,64},v,s->tabs_height==h?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,230+i);}
-    y+=72;snprintf(label,sizeof label,_("Close on hold: %d ms"),s->tabs_hold);
-    if(s->body_h-y<108&&s->w>=440){
-        icon_button(s,(KuRect){24,y,64,64},KU_MINUS,TOGGLE,240);
-        ku_text(&s->ui,(KuRect){96,y,s->w-192,64},KU_SECONDARY,KU_INK,label,true);
-        icon_button(s,(KuRect){s->w-88,y,64,64},KU_PLUS,TOGGLE,241);
-    }else{
-        text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
-        icon_button(s,(KuRect){24,y,w,64},KU_MINUS,TOGGLE,240);
-        icon_button(s,(KuRect){24+2*(w+8),y,w,64},KU_PLUS,TOGGLE,241);
-    }
+    if(!dropdown){check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->tabs_visible,TOGGLE,210);y+=72;}
+    y=edge_selector(s,y,s->tabs_position,false);if(y<0)return;
+    y=range_settings(s,y,TAB_SIZE,s->tabs_height,64,144,8,_("Panel size: %d px"));
+    range_settings(s,y,TAB_HOLD,s->tabs_hold,300,5000,100,_("Close on hold: %d ms"));
 }
 static void panel_settings(Shell *s){
     int y=heading(s,_("Panels"),1);
-    const char *names[]={_("Status bar"),_("Navigation panel"),_("Application tabs")};
-    int views[]={STATUS_LABEL_SETTINGS,NAV_SETTINGS,TABS_SETTINGS};
-    int toggles[]={273,CFG_PANEL,210};
-    int enabled[]={s->status_visible,s->panel_visible,s->tabs_visible};
-    for(int i=0;i<3;i++){
-        KuRect checkrect={24,y,80,64},detail={112,y,s->w-136,64};
-        /* One explicit checkbox and one separate row target. */
-        ku_checkbox(&s->ui,checkrect,"",flags(s)|(enabled[i]?KU_SELECTED:0));
-        target(s,checkrect,TOGGLE,toggles[i]);
-        row(s,detail,names[i],enabled[i]?_("Enabled"):_("Disabled"),GO,views[i]);
-        y+=72;
-    }
-    if(!s->status_visible&&!s->panel_visible)
-        text(s,(KuRect){24,y,s->w-48,48},KU_SECONDARY,KU_MUTED,_("Quick settings: Super + F3"));
+    const char *names[]={_("Application tabs"),_("Status bar"),_("Navigation panel")};
+    const char *tags[]={"@kaarne-application-tabs","@view-top-panel","@view-bottom-panel"};
+    int views[]={TABS_SETTINGS,STATUS_LABEL_SETTINGS,NAV_SETTINGS};
+    for(int i=0;i<3;i++)settings_row(s,(KuRect){24,y+i*72,s->w-48,64},names[i],tags[i],KU_WINDOWS,GO,views[i]);
 }
 static void navigation_settings(Shell *s){
     int y=heading(s,_("Navigation panel"),1);
-    check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->panel_visible,TOGGLE,CFG_PANEL);y+=72;
-    const char *edges[]={_("Bottom"),_("Top"),_("Left"),_("Right")};
-    int edge_w=(s->w-72)/4;
-    for(int i=0;i<4;i++)button(s,(KuRect){24+i*(edge_w+8),y,edge_w,64},edges[i],s->panel_position==i?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,200+i);
-    y+=72;
-    char label[64];snprintf(label,sizeof label,_("Panel height: %d px"),s->panel_height);
-    text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,label);y+=44;
-    int w=(s->w-64)/3;
-    for(int i=0;i<3;i++){
-        char v[32];int h=64+i*16;snprintf(v,sizeof v,"%d px",h);
-        button(s,(KuRect){24+i*(w+8),y,w,64},v,s->panel_height==h?KU_PRIMARY:KU_SECONDARY_BUTTON,TOGGLE,100+h);
-    }y+=72;
+    if(!dropdown){check(s,(KuRect){24,y,s->w-48,64},_("Enabled"),s->panel_visible,TOGGLE,CFG_PANEL);y+=72;}
+    y=edge_selector(s,y,s->panel_position,false);if(y<0)return;
+    y=range_settings(s,y,NAV_SIZE,s->panel_height,64,112,8,_("Panel size: %d px"));
     const char *names[]={_("Home"),_("Applications"),_("Windows"),_("Keyboard")};
-    int keycols=s->body_h-y<144&&s->w>=700?4:2;
-    int keywidth=(s->w-48-(keycols-1)*8)/keycols;
+    int cols=2,w=(s->w-56)/2;
+    int per=max(2,((s->body_h-y)/72)*2);
+    if(per<4)per=max(2,((s->body_h-y-72)/72)*2);
+    if(per<4&&s->body_h-y<144){
+        /* On very short areas reserve a second page for the element grid. */
+        if(s->app_page>0){ku_clear(&s->ui,(KuRect){0,88,s->w,s->body_h-88});s->target_count=1;y=88;per=4;}
+        else {pagination(s,s->body_h-68,0,2);return;}
+    }
+    ku_surface(&s->ui,(KuRect){s->w/2,y,1,144},0,KU_LINE,KU_LINE,0);
     for(int i=0;i<4;i++){
-        int col=i%keycols,r=i/keycols;
-        KuRect q={24+col*(keywidth+8),y+r*72,keywidth,64};
+        KuRect q={24+(i%cols)*(w+8),y+(i/cols)*72,w,64};
         ku_checkbox(&s->ui,q,names[i],flags(s)|(s->panel_keys&(1<<i)?KU_SELECTED:0));target(s,q,PANEL_KEY,i);
     }
-
+    if(s->app_page>0)pagination(s,s->body_h-68,1,2);
 }
 static void input_settings(Shell *s){
     int y=heading(s,_("Input and language"),1);
-    int compact=s->body_h-y<416&&s->w>=440,half=(s->w-56)/2;
-    KuRect locale_rect={24,y,compact?half:s->w-48,80};
     if(system_capability("KAARNE_SYSTEM_LOCALE_CONTROL"))
-        row(s,locale_rect,_("System locale"),setlocale(LC_MESSAGES,NULL),GENERIC_SYSTEM_SETTINGS,1);
+        settings_row(s,(KuRect){24,y,s->w-48,64},_("System locale"),"@preferences-desktop-locale",KU_SETTINGS,GENERIC_SYSTEM_SETTINGS,1);
     else {
-        text(s,(KuRect){locale_rect.x,locale_rect.y,locale_rect.w,40},KU_BODY,KU_INK,_("System locale"));
-        text(s,(KuRect){locale_rect.x,locale_rect.y+40,locale_rect.w,32},KU_SECONDARY,KU_MUTED,setlocale(LC_MESSAGES,NULL));
+        text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,_("System locale"));
+        text(s,(KuRect){24,y+32,s->w-48,32},KU_BODY,KU_INK,setlocale(LC_MESSAGES,NULL));
     }
-    row(s,compact?(KuRect){32+half,y,half,80}:(KuRect){24,y+88,s->w-48,80},_("On-screen keyboard"),_("Open system keyboard"),KEYBOARD,0);
-    y+=compact?96:184;
-    text(s,(KuRect){24,y,s->w-48,48},KU_BODY,KU_INK,_("Keyboard shortcuts"));
-    text(s,(KuRect){24,y+48,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + Home");
-    text(s,(KuRect){24,y+96,s->w-48,48},KU_SECONDARY,KU_MUTED,"Super + F1 / F2 / F3");
-
+    y+=72;
+    if(companion_available()&&has_program("kaarne-keyboard"))
+        settings_row(s,(KuRect){24,y,s->w-48,64},_("Keyboard"),"@input-keyboard",KU_KEYBOARD,GENERIC_SYSTEM_SETTINGS,2);
 }
 static const char *widget_name(int i){switch(i){case 0:return _("Memory");case 1:return _("Storage");case 2:return _("Battery");case 3:return _("Clock");case 4:return _("Frontlight");default:return _("Open windows");}}
 static void widgets(Shell *s){
     int y=heading(s,_("Widgets"),1);
-    int cols=s->body_h-y-72<6*72&&s->w>=440?2:1,w=(s->w-48-(cols-1)*8)/cols;
+    int cols=s->w>=440?2:1,w=(s->w-48-(cols-1)*8)/cols;
     int per=max(1,(s->body_h-y-72)/72)*cols;
     if(per<6)per=max(1,(s->body_h-y-144)/72)*cols;
     int pages=(6+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
     for(int i=0;i<per&&i+s->app_page*per<6;i++){
         int n=i+s->app_page*per;
-        row(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*72,w,64},widget_name(n),s->widget_mask&(1<<n)?_("Enabled"):_("Disabled"),WIDGET_CONFIG,n);
+        KuRect r={24+(i%cols)*(w+8),y+(i/cols)*72,w-64,64};
+        ku_checkbox(&s->ui,r,widget_name(n),flags(s)|(s->widget_mask&(1<<n)?KU_SELECTED:0));target(s,r,WIDGET,n);
+        icon_button(s,(KuRect){r.x+r.w,r.y,64,64},KU_SETTINGS,WIDGET_CONFIG,n);
     }
     if(pages>1)pagination(s,s->body_h-140,s->app_page,pages);
-    button(s,(KuRect){24,s->body_h-68,s->w-48,64},_("Refresh values"),KU_SECONDARY_BUTTON,RESCAN,0);
 }
 static void widget_settings(Shell *s){
     int y=heading(s,widget_name(widget_index),1);const char *a=memory_text,*b=storage_text;
@@ -1568,7 +1610,7 @@ static void body(Shell *s){
     case PAGES:pages(s);break;case CATEGORIES:categories_view(s);break;case HIDDEN:hidden_view(s);break;
     case APPEARANCE:appearance(s);break;case PANELS:panel_settings(s);break;case NAV_SETTINGS:navigation_settings(s);break;case TABS_SETTINGS:tabs_settings(s);break;case STATUS_LABEL_SETTINGS:status_label_settings(s);break;case INPUT:input_settings(s);break;
     case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
-    case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;
+    case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;case POWERSAVE:powersave_settings(s);break;
     case DISPLAY_SETTINGS:display_settings(s);break;case NETWORK_SETTINGS:network_settings(s);break;
     case USB_SETTINGS:usb_settings(s);break;case ABOUT_SETTINGS:about_settings(s);break;case LOCK_VIEW:lock_settings_view(s);break;
     case IDLE_DIM_SETTINGS:idle_dim_settings(s);break;
@@ -1660,11 +1702,11 @@ static void battery_changed(Shell *s){
     bool had=status_battery(s);int old_light=s->light,old_enabled=s->light_enabled;
     bool changed=sample_battery(s);sample_backlight(s);
     bool light_changed=old_light!=s->light||old_enabled!=s->light_enabled;
-    if(!changed&&!light_changed)return;
+    if(!changed&&!light_changed){if(s->visible&&s->view==POWER_SETTINGS){s->dirty=1;s->damage=(KuRect){0};}return;}
     if(had!=status_battery(s)||light_changed)draw_panels(s,1,0);else if(s->status_position>=2)draw_panels(s,1,0);else draw_battery(s);
     if(light_changed&&(s->view==DISPLAY_SETTINGS||s->quick)){s->dirty=1;s->damage=(KuRect){0};}
     XFlush(s->d);
-    if(!modal&&s->visible&&(s->view==STATUS||(s->view==HOME&&(s->widget_mask&4)))){
+    if(!modal&&s->visible&&(s->view==POWER_SETTINGS||s->view==STATUS||(s->view==HOME&&(s->widget_mask&4)))){
         s->dirty=1;s->damage=(KuRect){0};
     }
 }
@@ -2173,7 +2215,7 @@ static void go(Shell *s,int view){
     if(!same){s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};}
     dropdown=0;ku_cancel(&s->input);
     if(view==HOME||view==STATUS){sample(s);draw_panels(s,1,0);sample_resources();}
-    if(view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS){if(view==NETWORK_SETTINGS)ssid_due=0;sample(s);draw_panels(s,1,0);}
+    if(view==POWER_SETTINGS||view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS){if(view==NETWORK_SETTINGS)ssid_due=0;sample(s);draw_panels(s,1,0);}
     if(view==USB_SETTINGS){s->tether_state=-1;tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}
     else{tether_refresh=false;tether_retry_at=0;tether_retry_until=0;}
     if(view==APPS&&s->watch<0)s->need_catalog=1;
@@ -2275,6 +2317,12 @@ static void commit_slider(Shell *s,int action,int value){
     if(action==FONT_SCALE){
         value=clamp(value,0,35)+85;
         if(value!=s->font_percent){s->font_percent=value;ku_font_scale(&s->ui,value);panels(s);config_save(s);}
+    }else if(action==TAB_SIZE||action==NAV_SIZE||action==TAB_HOLD){
+        if(action==TAB_SIZE)s->tabs_height=64+clamp(value,0,80);
+        if(action==NAV_SIZE)s->panel_height=64+clamp(value,0,48);
+        if(action==TAB_HOLD)s->tabs_hold=300+clamp(value,0,4700);
+        if(action!=TAB_HOLD)geometry(s);
+        config_save(s);
     }else if(action==LIGHT&&!light_busy(s)&&s->light_can_set){
         value=clamp(value,s->light_enabled>=0?1:0,100);
         if(value!=light_current(s)){char b[16];snprintf(b,sizeof b,"%d",value);platform(s,s->light_enabled>=0?"light-level":"frontlight",b);}
@@ -2348,6 +2396,21 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         else if(arg==273){s->status_visible=!s->status_visible;geometry(s);panels(s);}
         draw_tabs(s);
         config_save(s);break;
+    case EXTERNAL_SETTINGS:
+        if(arg>=0&&arg<(int)(sizeof extension_keys/sizeof extension_keys[0])){const char *p=settings_extension(extension_keys[arg]);if(p)spawn_command(s,p,NULL);}
+        break;
+    case PANEL_EDGE:
+        if(arg==-2){if(dropdown)close_dropdown(s);else{dropdown_focus=s->input.focus;dropdown=1;}}
+        else if(arg>=-1&&arg<=3){
+            if(s->view==STATUS_LABEL_SETTINGS)s->status_position=arg;
+            else if(arg>=0&&s->view==TABS_SETTINGS){s->tabs_position=arg;tab_offset=0;}
+            else if(arg>=0&&s->view==NAV_SETTINGS)s->panel_position=arg;
+            close_dropdown(s);geometry(s);config_save(s);
+        }break;
+    case TAB_SIZE:case NAV_SIZE:case TAB_HOLD:{
+        int current=a==TAB_SIZE?s->tabs_height-64:a==NAV_SIZE?s->panel_height-64:s->tabs_hold-300;
+        int maximum=a==TAB_SIZE?80:a==NAV_SIZE?48:4700;
+        commit_slider(s,a,arg?current+arg:ku_range_value(r,KU_HORIZONTAL,x,0,maximum));break;}
     case GRID:
         if(arg<0){
             if(dropdown)close_dropdown(s);
@@ -2471,7 +2534,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     s->dirty=1;s->damage=(KuRect){0};
     if(a==TOGGLE&&arg==CFG_LABELS&&s->view==DESKTOP&&!*s->message)s->damage=r;
 }
-static bool slider_target(Target t){return t.enabled&&t.arg==0&&(t.action==LIGHT||t.action==FONT_SCALE);}
+static bool slider_target(Target t){return t.enabled&&t.arg==0&&(t.action==LIGHT||t.action==FONT_SCALE||t.action==TAB_SIZE||t.action==NAV_SIZE||t.action==TAB_HOLD);}
 static void slider_paint(Shell *s){
     KuRect r=slider.target.rect;
     ku_target(&s->ui,slider.window);
@@ -2485,7 +2548,9 @@ static void slider_paint(Shell *s){
         ku_text(&s->ui,number,KU_BODY,KU_INK,label,true);
     }else{
         KuRect number={24,r.y-44,s->w-48,40};ku_clear(&s->ui,number);
-        snprintf(label,sizeof label,_("Text size: %d%%"),85+slider.value);
+        if(slider.target.action==TAB_HOLD)snprintf(label,sizeof label,_("Close on hold: %d ms"),300+slider.value);
+        else if(slider.target.action==TAB_SIZE||slider.target.action==NAV_SIZE)snprintf(label,sizeof label,_("Panel size: %d px"),64+slider.value);
+        else snprintf(label,sizeof label,_("Text size: %d%%"),85+slider.value);
         text(s,number,KU_BODY,KU_INK,label);
     }
 }
@@ -2515,7 +2580,7 @@ static bool quick_hold(Shell *s,int a,int arg){
     if(navigation_busy(s))return true;
     if(a==WIFI)view=NETWORK_SETTINGS;
     else if(a==LIGHT&&arg==101)view=DISPLAY_SETTINGS;
-    else if(a==POWER_ACTION&&arg==1)view=LOCK_VIEW;
+    else if(a==POWER_ACTION&&arg==1){go(s,SETTINGS);spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);return true;}
     else if(a==REFRESH)view=DISPLAY_SETTINGS;
     else if(a==GO&&arg==POWER)view=POWER_SETTINGS;
     else if(a==GO&&arg==HOME)view=DESKTOP;
@@ -2560,7 +2625,7 @@ static void click(Shell *s,XButtonEvent *e,int press){
     if(e->button!=Button1&&e->button!=Button3)return;
     if(press&&dropdown&&!modal&&!s->quick&&e->window==s->win&&e->button==Button1){
         bool inside=false;
-        for(int i=0;i<n;i++)if(t[i].action==GRID&&ku_contains(t[i].rect,e->x,e->y))inside=true;
+        for(int i=0;i<n;i++)if((t[i].action==GRID||t[i].action==PANEL_EDGE)&&ku_contains(t[i].rect,e->x,e->y))inside=true;
         if(!inside){close_dropdown(s);pressed_window=None;return;}
     }
     if(keyboard&&!press&&e->button==Button1){
@@ -2605,8 +2670,8 @@ static void click(Shell *s,XButtonEvent *e,int press){
             pressed_target=t[i];
             ku_action(&s->input,t[i].id,t[i].rect,t[i].enabled,(KuEvent){KU_PRESS,e->x,e->y});
             if(e->button==Button1&&slider_target(t[i])){
-                slider.target=t[i];slider.window=e->window;slider.maximum=t[i].action==LIGHT?100:35;
-                slider.value=t[i].action==LIGHT?light_current(s):s->font_percent-85;
+                slider.target=t[i];slider.window=e->window;slider.maximum=t[i].action==LIGHT?100:t[i].action==TAB_SIZE?80:t[i].action==NAV_SIZE?48:t[i].action==TAB_HOLD?4700:35;
+                slider.value=t[i].action==LIGHT?light_current(s):t[i].action==TAB_SIZE?s->tabs_height-64:t[i].action==NAV_SIZE?s->panel_height-64:t[i].action==TAB_HOLD?s->tabs_hold-300:s->font_percent-85;
                 int next=slider.value;
                 if(ku_slider_input(&slider.drag,t[i].rect,slider.maximum,slider.value,(KuEvent){KU_PRESS,e->x,e->y},&next)){
                     slider.value=t[i].action==LIGHT&&s->light_enabled>=0?max(1,next):next;slider_paint(s);

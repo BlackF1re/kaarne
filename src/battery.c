@@ -42,3 +42,33 @@ void battery_label(Battery b,char label[16]){
     else if(b.percent>=0)snprintf(label,16,"%d%%",b.percent);
     else snprintf(label,16,"—");
 }
+
+/* Standard power_supply voltage_now values are microvolts. Never infer
+ * input voltage from online status or a battery's design voltage. */
+void battery_voltages(const char *root,int *battery_uv,int *input_uv){
+    *battery_uv=*input_uv=-1;
+    DIR *dir=opendir(root);if(!dir)return;
+    struct dirent *e;char type[64],v[64],chosen[256]={0},input[256]={0};
+    while((e=readdir(dir))){
+        const char *name=e->d_name;
+        if(name[0]=='.'||strlen(name)>=sizeof chosen||!field(root,name,"type",type,sizeof type))continue;
+        bool bat=!strcmp(type,"Battery");
+        if(bat){
+            int capacity;char extra;
+            if((*chosen&&strcmp(name,chosen)>=0)||
+               (field(root,name,"scope",v,sizeof v)&&!strcmp(v,"Device"))||
+               (field(root,name,"present",v,sizeof v)&&!strcmp(v,"0"))||
+               !field(root,name,"capacity",v,sizeof v)||sscanf(v,"%d %c",&capacity,&extra)!=1||capacity<0||capacity>100)continue;
+            snprintf(chosen,sizeof chosen,"%s",name);
+            *battery_uv=-1;
+        }else{
+            if(strcmp(type,"Mains")&&strncmp(type,"USB",3)&&strcmp(type,"Wireless"))continue;
+            if((*input&&strcmp(name,input)>=0)||!field(root,name,"online",v,sizeof v)||strcmp(v,"1"))continue;
+        }
+        int voltage;char extra;
+        if(!field(root,name,"voltage_now",v,sizeof v)||sscanf(v,"%d %c",&voltage,&extra)!=1||voltage<=0)continue;
+        if(bat)*battery_uv=voltage;
+        else{*input_uv=voltage;snprintf(input,sizeof input,"%s",name);}
+    }
+    closedir(dir);
+}

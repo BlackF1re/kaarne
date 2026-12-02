@@ -96,7 +96,7 @@ try:
                 if interaction:
                     wait(lambda:active_name()=="Kaarne","Active desktop")
                     x,y,w,h=geom(win)
-                    groups=[["power","display"],["appearance","lock","home","tabs","status","nav","widgets"],["input","keyboard","bindings"]]
+                    groups=[["power","display"],["appearance","lock","home","panels"],["input","bindings"]]
                     def settings_row(name,enter=False):
                         if enter:run("xdotool","key","Menu")
                         run("xdotool","key","Page_Up","Page_Up");time.sleep(.3)
@@ -105,8 +105,9 @@ try:
                         for _ in range(page):
                             click(x+w-56,y+h-36);time.sleep(.2)
                         click(x+cx,y+cy)
-                    settings_row("status",enter=True)
+                    settings_row("panels",enter=True)
                     time.sleep(.2);x,y,w,h=geom(win)
+                    click(x+w//2,y+192);time.sleep(.2)
                     click(x+56,y+120)
                     wait(lambda:"status_visible=0\n" in (cfg/"desktop.conf").read_text(),"Status off persisted")
                     def hidden(n):
@@ -117,7 +118,8 @@ try:
                     wait(lambda:actual()==expected,"Geometry restored after status toggle")
                     # A real installed package, not runpy with mocked Tk.
                     run("xdotool","key","Escape");time.sleep(.3)
-                    settings_row("keyboard")
+                    settings_row("input")
+                    time.sleep(.2);x,y,w,h=geom(win);click(x+w//2,y+192)
                     wait(lambda:class_window("KaarneSystemSettings"),"Installed System settings mapped from menu")
                     wait(lambda:active_class("KaarneSystemSettings"),"System settings active")
                     run("xdotool","key","Escape")
