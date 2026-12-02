@@ -541,7 +541,8 @@ static bool frame(int w,int h){
     printf("P5\n%d %d\n255\n",w,h);g_autofree unsigned char *line=g_malloc((gsize)w);
     int stride=img?gdk_pixbuf_get_rowstride(img):0,channels=img?gdk_pixbuf_get_n_channels(img):0;unsigned char *pixels=img?gdk_pixbuf_get_pixels(img):NULL;
     for(int y=0;y<h;y++){for(int x=0;x<w;x++)line[x]=pixels?gray(pixels+y*stride+x*channels,channels):255;if(fwrite(line,1,(size_t)w,stdout)!=(size_t)w){if(img)g_object_unref(img);return false;}}
-    if(img)g_object_unref(img);return fflush(stdout)==0;
+    if(img)g_object_unref(img);
+    return fflush(stdout)==0;
 }
 static bool image_write(int n,char **v){
     if(!EXACT("path","rotation","zoom","x","y","operation"))return false;
