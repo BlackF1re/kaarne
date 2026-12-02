@@ -320,7 +320,8 @@ void ku_icon_native(KuCanvas *c,KuRect r,KuIcon icon,KuColor col){
     case KU_TERMINAL:P({3,5},{21,5},{21,20},{3,20},{3,5});P({6,9},{10,12},{6,15});P({12,15},{18,15});break;
     case KU_LEFT:P({15,5},{8,12},{15,19});break;
     case KU_RIGHT:P({9,5},{16,12},{9,19});break;
-    case KU_DOWN:P({5,9},{12,16},{19,9});break;
+    case KU_DOWN:P({3,9},{12,15},{21,9});break;
+    case KU_UP:P({3,15},{12,9},{21,15});break;
     case KU_CLOSE:P({6,6},{18,18});P({18,6},{6,18});break;
     case KU_CHECK:P({4,12},{9,17},{20,6});break;
     case KU_PLUS:P({12,4},{12,20});P({4,12},{20,12});break;

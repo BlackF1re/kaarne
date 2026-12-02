@@ -96,6 +96,7 @@ static int filtered_count,filtered_category=-1;
 static uint64_t filtered_epoch=UINT64_MAX;
 static char filtered_query[256];
 static int dropdown, menu_app=-1, editing, config_changed, snapshot_count;
+static uint32_t dropdown_focus;
 static int selected_page,current_folder,rename_kind,rename_target,keyboard;
 static int widget_index;
 static char memory_text[64],storage_text[64];
@@ -713,7 +714,7 @@ static void edit_keyboard(Shell *s,int show){
 }
 static void applications(Shell *s){
     int picking=s->view==FOLDER_PICK;
-    heading(s,picking?_("Add application"):_("Applications"),picking);
+    heading(s,picking?_("Add application"):(s->category>0?category_name(s->category):_("Applications")),picking||history_count>0);
     KuRect search={24,88,s->w-48-72,64};
     ku_edit_field(&s->ui,search,s->query,s->edit.cursor,flags(s)|(keyboard?KU_FOCUSED:0));
     if(!*s->query&&!keyboard)text(s,(KuRect){search.x+16,search.y,search.w-32,search.h},KU_BODY,KU_MUTED,_("Search applications"));
@@ -1214,8 +1215,14 @@ static void desktop_settings(Shell *s){
     int compact=s->body_h-y<240&&s->w>=440,half=(s->w-56)/2;
     if(dropdown){
         const char *names[]={"3 × 4","4 × 5","5 × 6","4 × 3"};
-        int cols=compact?2:1,w=(s->w-48-(cols-1)*8)/cols;
-        for(int i=0;i<4;i++){KuRect o={24+(i%cols)*(w+8),y+(i/cols)*64,w,64};ku_option(&s->ui,o,names[i],flags(s));target(s,o,GRID,i);}
+        const int c[]={3,4,5,4},rr[]={4,5,6,3};
+        int cols=(s->body_h-y<264&&s->w>=440)?2:1,w=(s->w-48)/cols;
+        ku_surface(&s->ui,(KuRect){24,y,s->w-48,(4/cols)*64},12,KU_PAPER,KU_LINE,1);
+        for(int i=0;i<4;i++){
+            KuRect o={24+(i%cols)*w,y+(i/cols)*64,w,64};
+            ku_option(&s->ui,o,names[i],flags(s)|(s->columns==c[i]&&s->rows==rr[i]?KU_SELECTED:0));
+            target(s,o,GRID,i);
+        }
     }else{
         if(compact){
             row(s,(KuRect){24,y,half,80},_("Pages"),_("Manage desktop pages"),GO,PAGES);
@@ -2118,23 +2125,57 @@ static void query_tether(Shell *s,const char *op){
     s->tether_state=2;
     if(!status)tether_retry_until=monotonic_ms()+45000ul;
 }
+static void history_push(int view){
+    if(history_count==(int)(sizeof history/sizeof history[0])){
+        memmove(history,history+1,sizeof history-sizeof history[0]);history_count--;
+    }
+    history[history_count++]=view;
+}
+static bool navigation_busy(Shell *s){return s->view==SHORTCUT&&s->job.kind==6;}
 static void go(Shell *s,int view){
+    if(view!=s->view&&navigation_busy(s))return;
     slider_cancel(s);
     if(s->quick)show_quick(s);
     if(editing&&view!=EDIT){cancel_edit(s);}
     if(view==EDIT&&!editing&&!begin_edit(s)){snprintf(s->message,sizeof s->message,"%s",_("Not enough memory"));s->dirty=1;s->damage=(KuRect){0};return;}
-    if(view!=s->view){
+    bool same=view==s->view,returning=false;
+    if(view<=WINDOWS)history_count=0;
+    if(!same){
+        if(s->view==SHORTCUT&&s->job.kind==5)job_cancel(s);
         view_pages[s->view]=s->app_page;view_focus[s->view]=s->input.focus;
-        if(view<=WINDOWS)history_count=0;else if(history_count<16)history[history_count++]=s->view;
+        if(view>WINDOWS){
+            int ancestor=history_count-1;
+            while(ancestor>=0&&history[ancestor]!=view)ancestor--;
+            if(ancestor>=0){history_count=ancestor;returning=true;}
+            else history_push(s->view);
+        }
     }
-    edit_keyboard(s,0);s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};dropdown=0;
+    edit_keyboard(s,0);s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;
+    if(!same){s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};}
+    dropdown=0;ku_cancel(&s->input);
     if(view==HOME||view==STATUS){sample(s);draw_panels(s,1,0);sample_resources();}
     if(view==DISPLAY_SETTINGS||view==NETWORK_SETTINGS){if(view==NETWORK_SETTINGS)ssid_due=0;sample(s);draw_panels(s,1,0);}
     if(view==USB_SETTINGS){s->tether_state=-1;tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}
     else{tether_refresh=false;tether_retry_at=0;tether_retry_until=0;}
     if(view==APPS&&s->watch<0)s->need_catalog=1;
-    if(view==PAGES&&s->previous!=RENAME)selected_page=s->page;
+    if(view==PAGES&&!same&&!returning&&s->previous!=RENAME)selected_page=s->page;
     activate(s,s->win);s->dirty=1;s->damage=(KuRect){0};draw_panels(s,0,1);
+}
+static void back_to(Shell *s,int fallback){
+    if(navigation_busy(s))return;
+    int v=history_count?history[--history_count]:fallback;
+    int n=history_count,selected=selected_page;
+    go(s,v);history_count=n;
+    if(v==PAGES)selected_page=selected;
+}
+static void open_catalog(Shell *s){
+    if(navigation_busy(s))return;
+    s->category=0;s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);
+    view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);s->app_page=0;s->input.focus=0;
+}
+static void close_dropdown(Shell *s){
+    dropdown=0;ku_cancel(&s->input);s->input.focus=dropdown_focus;
+    s->dirty=1;s->damage=(KuRect){0};
 }
 static void spawn_command(Shell *s,const char *file,const char *arg){
     if(!file||!*file)return;
@@ -2217,8 +2258,8 @@ static void commit_slider(Shell *s,int action,int value){
 }
 static void action(Shell *s,int a,int arg,KuRect r,int x){
     switch(a){
-    case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;go(s,arg);break;
-    case BACK:{int v=history_count?history[--history_count]:HOME;int n=history_count;go(s,v);history_count=v<=WINDOWS?0:n;break;}
+    case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;if(arg==APPS)open_catalog(s);else go(s,arg);break;
+    case BACK:if(dropdown)close_dropdown(s);else back_to(s,HOME);break;
     case PREV:case NEXT:{int delta=a==NEXT?1:-1;if(s->quick){quick_page=clamp(quick_page+delta,0,quick_page_max);s->input.focus=0;quick_draw(s);return;}if(s->view==HOME||s->view==EDIT){s->page=clamp(s->page+delta,0,page_count(s)-1);if(!editing)config_save(s);}else s->app_page=clamp(s->app_page+delta,0,body_page_max);break;}
     case APP:{
         if(arg<0||arg>=s->app_count)break;
@@ -2238,7 +2279,10 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         if(s->ic)XSetICFocus(s->ic);
         break;
     case MODE:s->list=arg;s->app_page=0;break;
-    case CATEGORY:s->category=arg;view_pages[APPS]=0;view_focus[APPS]=0;go(s,APPS);break;
+    case CATEGORY:{
+        int n=history_count,origin=s->view;
+        open_catalog(s);s->category=arg;history_count=n;history_push(origin);
+        break;}
     case QUICK_OPEN:show_quick(s);break;
     case DISMISS:s->confirm=0;s->message[0]=0;break;
     case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
@@ -2256,7 +2300,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             for(int i=0;i<s->slot_count;i++)if(s->slots[i].folder==current_folder){
                 if(s->slots[i].state==4)s->slots[i]=(Slot){0};else if(s->slots[i].state==3){s->slots[i].state=0;s->slots[i].folder=0;}
             }
-            free(s->folder_names[current_folder-1]);s->folder_names[current_folder-1]=NULL;slots_index(s);config_save(s);go(s,HOME);
+            free(s->folder_names[current_folder-1]);s->folder_names[current_folder-1]=NULL;slots_index(s);config_save(s);back_to(s,HOME);
         }else if(s->confirm==5){logout_requested=true;s->running=0;}
         s->confirm=0;break;
     case TOGGLE:
@@ -2279,7 +2323,15 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         else if(arg==273){s->status_visible=!s->status_visible;geometry(s);panels(s);}
         draw_tabs(s);
         config_save(s);break;
-    case GRID:if(arg<0)dropdown=!dropdown;else{int c[]={3,4,5,4},rr[]={4,5,6,3};if(arg<4){s->columns=c[arg];s->rows=rr[arg];s->page=0;config_save(s);}dropdown=0;}break;
+    case GRID:
+        if(arg<0){
+            if(dropdown)close_dropdown(s);
+            else {dropdown_focus=s->input.focus;dropdown=1;s->dirty=1;s->damage=(KuRect){0};}
+        }else{
+            int c[]={3,4,5,4},rr[]={4,5,6,3};
+            if(arg<4){s->columns=c[arg];s->rows=rr[arg];s->page=0;config_save(s);}
+            close_dropdown(s);
+        }break;
     case EDIT_PICK:
         if(arg<0||arg>=SLOT_LIMIT)break;
         if(s->edit_slot<0){if(arg<s->slot_count&&!slot_empty(&s->slots[arg])&&(s->slots[arg].state==0||s->slots[arg].state==4))s->edit_slot=arg;}
@@ -2289,9 +2341,9 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             s->edit_slot=-1;slots_index(s);
         }break;
     case EDIT_REMOVE:if(s->edit_slot>=0&&s->slots[s->edit_slot].state==0){s->slots[s->edit_slot].state=1;s->edit_slot=-1;slots_index(s);}break;
-    case EDIT_DONE:editing=0;snapshot_clear();config_save(s);go(s,HOME);break;
-    case EDIT_CANCEL:cancel_edit(s);go(s,HOME);break;
-    case HIDE_APP:mark_hidden(s,arg,2);go(s,APPS);break;
+    case EDIT_DONE:editing=0;snapshot_clear();config_save(s);back_to(s,HOME);break;
+    case EDIT_CANCEL:cancel_edit(s);back_to(s,HOME);break;
+    case HIDE_APP:mark_hidden(s,arg,2);back_to(s,APPS);break;
     case RESTORE_APP:mark_hidden(s,arg,0);break;
     case THEME:s->theme=arg;apply_theme(s);panels(s);config_save(s);break;
     case PANEL_KEY:if(arg>=0&&arg<4&&(s->panel_keys^(1<<arg))){s->panel_keys^=1<<arg;panels(s);config_save(s);}break;
@@ -2328,7 +2380,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         if(arg>=0&&arg<s->app_count&&current_folder>0&&current_folder<=FOLDER_LIMIT&&s->folder_names[current_folder-1]){
             int i=s->apps[arg].slot;
             if(i<0){i=slot_allocate(s);if(i<0)break;s->slots[i].id=strdup(s->apps[arg].id);if(!s->slots[i].id)break;}
-            s->slots[i].state=3;s->slots[i].folder=current_folder;slots_index(s);config_save(s);go(s,FOLDER);
+            s->slots[i].state=3;s->slots[i].folder=current_folder;slots_index(s);config_save(s);back_to(s,s->view==FOLDER_CHOOSE?PROPERTIES:FOLDER);
         }break;
     case FOLDER_REMOVE:
         if(arg>=0&&arg<s->slot_count&&s->slots[arg].state==3){s->slots[arg].state=0;s->slots[arg].folder=0;config_save(s);}break;
@@ -2351,14 +2403,14 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         if(r.w>0)s->form_edit.cursor=ku_field_cursor(&s->ui,r,s->form_edit.text,cursor,focused,x);
         break;}
     case FORM_TERMINAL:s->form_terminal=!s->form_terminal;break;
-    case FORM_CANCEL:go(s,s->view==RENAME?(rename_kind==1?PAGES:FOLDER):DESKTOP);break;
+    case FORM_CANCEL:back_to(s,s->view==RENAME?(rename_kind==1?PAGES:FOLDER):DESKTOP);break;
     case FORM_SAVE:
         if(!*s->form_name){snprintf(s->message,sizeof s->message,"%s",_("Name is required"));break;}
         if(s->view==RENAME){
             char *name=strdup(s->form_name);if(!name)break;
             if(rename_kind==1&&!pages_reserve(s,rename_target+1)){free(name);break;}
             char **where=rename_kind==1?&s->page_names[rename_target]:&s->folder_names[rename_target];
-            free(*where);*where=name;config_save(s);go(s,rename_kind==1?PAGES:FOLDER);
+            free(*where);*where=name;config_save(s);back_to(s,rename_kind==1?PAGES:FOLDER);
         }else{
             if(!*s->form_exec){snprintf(s->message,sizeof s->message,"%s",_("Command is required"));break;}
             if(!*shortcut_id)snprintf(shortcut_id,sizeof shortcut_id,"kaarne-custom-%ld-%lu.desktop",(long)getpid(),monotonic_ms());
@@ -2471,6 +2523,11 @@ static void click(Shell *s,XButtonEvent *e,int press){
     }
     Target *t=s->targets;int n=s->target_count,which=1;
     if(e->button!=Button1&&e->button!=Button3)return;
+    if(press&&dropdown&&!modal&&!s->quick&&e->window==s->win&&e->button==Button1){
+        bool inside=false;
+        for(int i=0;i<n;i++)if(t[i].action==GRID&&ku_contains(t[i].rect,e->x,e->y))inside=true;
+        if(!inside){close_dropdown(s);pressed_window=None;return;}
+    }
     if(keyboard&&!press&&e->button==Button1){
         bool text_field=false;
         if(e->window==s->win&&!s->quick&&!modal)
@@ -2556,12 +2613,13 @@ static void key(Shell *s,XKeyEvent *e){
     if((e->state&Mod4Mask)&&sym==XK_Home){action(s,GO,HOME,(KuRect){0},0);return;}
     if(((e->state&Mod4Mask)&&sym>=XK_F1&&sym<=XK_F3)||(getenv("KAARNE_HARDWARE_KEYS")&&sym>=XK_F9&&sym<=XK_F11)){
         if(sym>=XK_F9&&sym<=XK_F11)sym=XK_F1+(sym-XK_F9);
-        if(sym==XK_F3)show_quick(s);else go(s,sym==XK_F1?APPS:WINDOWS);
+        if(sym==XK_F3)show_quick(s);else if(sym==XK_F1)open_catalog(s);else go(s,WINDOWS);
         return;
     }
     if(sym==XK_Escape){
         if(s->quick)show_quick(s);
         else if(s->confirm||*s->message)action(s,DISMISS,0,(KuRect){0},0);
+        else if(dropdown)close_dropdown(s);
         else if(keyboard){edit_keyboard(s,0);}
         else if(s->view!=HOME)action(s,BACK,0,(KuRect){0},0);
         return;
@@ -2618,7 +2676,7 @@ static void physical_action(void *ctx,const char *a){
     if(!strcmp(a,"keyboard"))keyboard_message(s,1);
     else if(!strcmp(a,"recent-apps"))go(s,WINDOWS);
     else if(!strcmp(a,"desktop-home"))go(s,HOME);
-    else if(!strcmp(a,"applications")){s->query[0]=0;ku_edit_init(&s->edit,s->query,sizeof s->query);s->category=0;view_pages[APPS]=0;go(s,APPS);}
+    else if(!strcmp(a,"applications"))open_catalog(s);
     else if(!strcmp(a,"light-toggle")){sample(s);if(s->light_can_toggle&&s->light_enabled>=0)platform(s,s->light_enabled?"light-off":"light-on",NULL);}
     else if(!strcmp(a,"refresh")){
         XEvent x={0};x.xclient.type=ClientMessage;x.xclient.window=s->root;x.xclient.message_type=display_request;x.xclient.format=32;x.xclient.data.l[0]=1;
@@ -2812,7 +2870,7 @@ int main(int argc,char **argv){
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
         tab_tick(s);restore_settings_focus(s);
-        if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;go(s,APPS);}
+        if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;back_to(s,DESKTOP);}
         if(s->config_notice&&s->visible&&!s->quick&&!s->confirm&&!*s->message){
             s->config_notice=0;
             snprintf(s->message,sizeof s->message,"%s",_("Settings could not be saved. Check the configuration directory permissions and available storage."));

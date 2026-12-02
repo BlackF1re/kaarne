@@ -116,6 +116,32 @@ static void audit_compact(Shell *s){
     s->font_percent=100;ku_font_scale(&s->ui,100);s->idle_counter=0;
     fprintf(stderr,"UX audit: %dx%d compact work area, 120%% text, targets in bounds and disjoint\n",max(500,root_w-192),root_h-256);
 }
+static void audit_navigation(Shell *s){
+    /* Drive the production transition dispatcher, not a separate model. */
+    history_count=0;s->view=HOME;s->confirm=0;s->message[0]=0;
+    go(s,SETTINGS);go(s,DESKTOP);go(s,PAGES);
+    assert(history_count==3&&s->view==PAGES);
+    selected_page=1;go(s,RENAME);action(s,FORM_CANCEL,0,(KuRect){0},0);
+    assert(s->view==PAGES&&selected_page==1&&history_count==3);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==DESKTOP&&history_count==2);
+    go(s,EDIT);action(s,EDIT_CANCEL,0,(KuRect){0},0);
+    assert(s->view==DESKTOP&&!editing&&history_count==2);
+    go(s,SHORTCUT);action(s,FORM_CANCEL,0,(KuRect){0},0);
+    assert(s->view==DESKTOP&&history_count==2);
+    action(s,GRID,-1,(KuRect){0},0);assert(dropdown);
+    action(s,BACK,0,(KuRect){0},0);assert(!dropdown&&s->view==DESKTOP);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==SETTINGS&&history_count==1);
+    go(s,CATEGORIES);action(s,CATEGORY,3,(KuRect){0},0);
+    assert(s->view==APPS&&s->category==3&&history_count==3);
+    action(s,APP_MENU,0,(KuRect){0},0);assert(s->view==PROPERTIES);
+    go(s,SHORTCUT);action(s,FORM_CANCEL,0,(KuRect){0},0);
+    assert(s->view==PROPERTIES&&history_count==4);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==APPS&&s->category==3&&history_count==3);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==CATEGORIES&&history_count==2);
+    action(s,BACK,0,(KuRect){0},0);assert(s->view==SETTINGS&&history_count==1);
+    open_catalog(s);assert(s->view==APPS&&!s->category&&!history_count);
+    fprintf(stderr,"UX audit: back stack, form cancellation, grid dismissal and category navigation OK\n");
+}
 int main(int argc,char **argv){
     if(argc!=3)return 2;
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
@@ -180,6 +206,6 @@ int main(int argc,char **argv){
     render(s,"Быстрые настройки",HOME,1);
     s->wifi=s->wifi_enabled=s->light=s->light_level=s->light_enabled=-1;unsetenv("KAARNE_REFRESH_COMMAND");render(s,"Быстрые настройки — без аппаратных функций",HOME,1);
     s->theme=1;apply_theme(s);render(s,"Тёмная тема",HOME,0);s->theme=2;apply_theme(s);render(s,"Монохромная тема",HOME,0);
-    audit_compact(s);
+    audit_compact(s);audit_navigation(s);
     XCloseDisplay(s->d);return 0;
 }
