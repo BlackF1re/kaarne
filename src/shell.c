@@ -839,10 +839,10 @@ static void idle_configure(Shell *s){
     if(off&&(!idle_order(dim,blank,sleep,off)))off=0;
     if(blank&&sleep&&blank>=sleep)blank=0;
     if(dim&&((blank&&dim>=blank)||(sleep&&dim>=sleep)||(off&&dim>=off)))dim=0;
-    ka_idle_configure(s->d,s->idle_counter,&s->idle_sleep,sleep*60000);
-    ka_idle_configure(s->d,s->idle_counter,&s->idle_dim,dim*60000);
-    ka_idle_configure(s->d,s->idle_counter,&s->idle_blank,blank*60000);
-    ka_idle_configure(s->d,s->idle_counter,&s->idle_off,off*60000);
+    ka_idle_configure(s->d,s->idle_counter,&s->idle_sleep,ka_idle_minutes_ms(sleep));
+    ka_idle_configure(s->d,s->idle_counter,&s->idle_dim,ka_idle_minutes_ms(dim));
+    ka_idle_configure(s->d,s->idle_counter,&s->idle_blank,ka_idle_minutes_ms(blank));
+    ka_idle_configure(s->d,s->idle_counter,&s->idle_off,ka_idle_minutes_ms(off));
     if(s->idle_dim_active&&!s->blank.window)s->idle_restore_pending=true;
 }
 static void idle_blank_close(Shell *s){

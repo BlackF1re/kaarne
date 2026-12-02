@@ -63,6 +63,7 @@ jobs:
           export CCACHE_DIR="$PWD/.ccache" CCACHE_BASEDIR="$PWD"
           ccache --zero-stats
           make -j"$(nproc)" all test-binaries
+          if [ "$arch" = amd64 ]; then make -j"$(nproc)" build/test-idle-shell; fi
           ccache --show-stats
           size build/kaarne build/desktop
           sh scripts/package.sh "$arch" '${{ inputs.strip }}'
@@ -99,6 +100,7 @@ jobs:
           name: kaarne-native-test-binaries
           path: |
             build/test-*
+            !build/test-idle-shell.o
             build/auth_kaarne
             build/desktop
             build/wifi

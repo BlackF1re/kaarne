@@ -37,6 +37,13 @@ $(BUILD)/libkaarne-ui.a: $(UI)
 $(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
 	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
+# Isolated shell fixture, never used by all/install/package.
+$(BUILD)/test-idle-shell.o: src/shell.c src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h include/kaarne/ui.h | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" -DLOCALEDIR=\"$(LOCALEDIR)\" -DKAARNE_TEST_FAST_IDLE -c $< -o $@
+
+$(BUILD)/test-idle-shell: $(BUILD)/test-idle-shell.o $(filter-out $(BUILD)/shell.o,$(SHELL_OBJS)) $(BUILD)/libkaarne-ui.a
+	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
+
 $(BUILD)/kaarne-keyboard: src/keyboard.c $(BUILD)/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(shell $(PKG_CONFIG) --cflags atspi-2 gio-2.0 xi xkbcommon) $(LDFLAGS) $^ $(UI_LIBS) $(shell $(PKG_CONFIG) --libs atspi-2 gio-2.0 xi xkbcommon) -o $@
 

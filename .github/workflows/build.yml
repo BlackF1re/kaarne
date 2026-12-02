@@ -6,6 +6,11 @@ on:
     tags: ['*']
   pull_request:
   workflow_dispatch:
+    inputs:
+      extended_session:
+        description: Also observe a full minute of idle CPU and PSS
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -64,7 +69,7 @@ jobs:
           name: kaarne-debian-amd64
           path: dist
       - uses: actions/download-artifact@v4
-        if: matrix.suite == 'controls'
+        if: matrix.suite == 'controls' || matrix.suite == 'idle'
         with:
           name: kaarne-native-test-binaries
           path: build
@@ -75,7 +80,8 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends ./dist/*.deb python3 xvfb xauth xdotool x11-utils
           case '${{ matrix.suite }}' in
-            session|idle) ;;
+            session) ;;
+            idle) chmod +x build/test-idle-shell ;;
             interface)
               apt-get install -y --no-install-recommends locales openbox xsecurelock xterm wmctrl imagemagick
               localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
@@ -91,8 +97,8 @@ jobs:
           mkdir -p build/previews
       - name: Session startup, catalog and resident memory
         if: matrix.suite == 'session'
-        run: python3 -u tests/session.py
-      - name: Real idle stages in parallel
+        run: python3 -u tests/session.py --seconds ${{ inputs.extended_session && '65' || '15' }}
+      - name: Fast real-X11 idle stages in parallel
         if: matrix.suite == 'idle'
         shell: bash
         run: |
@@ -117,9 +123,19 @@ jobs:
         shell: bash
         run: |
           set -eux
-          python3 -u tests/ui.py
-          python3 -u tests/tabs.py
-          python3 -u tests/lock.py
+          pids=()
+          python3 -u tests/ui.py portrait > build/ui-portrait.log 2>&1 & pids+=("$!")
+          python3 -u tests/ui.py landscape > build/ui-landscape.log 2>&1 & pids+=("$!")
+          python3 -u tests/tabs.py > build/ui-tabs.log 2>&1 & pids+=("$!")
+          python3 -u tests/lock.py > build/ui-lock.log 2>&1 & pids+=("$!")
+          failed=0
+          for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+          for log in build/ui-*.log; do
+            echo "::group::$log"
+            cat "$log"
+            echo "::endgroup::"
+          done
+          exit "$failed"
       - name: Unit and integration controls
         if: matrix.suite == 'controls'
         shell: bash

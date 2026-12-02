@@ -16,6 +16,9 @@ static void step(Display *d,int base,XSyncCounter counter,KaIdleStage *dim,KaIdl
     }
 }
 int main(void){
+    assert(ka_idle_minutes_ms(0)==0);
+    assert(ka_idle_minutes_ms(1)==60000);
+    assert(ka_idle_minutes_ms(5)==300000);
     Display *d=XOpenDisplay(NULL);assert(d);
     int base,error,major,minor;
     assert(XSyncQueryExtension(d,&base,&error)&&XSyncInitialize(d,&major,&minor));

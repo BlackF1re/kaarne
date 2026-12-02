@@ -10,6 +10,15 @@ typedef struct {
     bool waiting_activity,pending;
 } KaIdleStage;
 enum { KA_IDLE_IGNORED, KA_IDLE_FIRED, KA_IDLE_RESET };
+/* Only the explicitly built, non-installable integration fixture uses
+ * compressed minutes. Production has no runtime test-mode switch. */
+static inline int ka_idle_minutes_ms(int minutes){
+#ifdef KAARNE_TEST_FAST_IDLE
+    return minutes*2000;
+#else
+    return minutes*60000;
+#endif
+}
 static inline void ka_idle_destroy(Display *d,KaIdleStage *s){
     if(s->alarm)XSyncDestroyAlarm(d,s->alarm);
     *s=(KaIdleStage){0};

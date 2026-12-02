@@ -334,5 +334,10 @@ def check_ui(size, display, language):
                         p.kill()
                         p.wait()
 
-check_ui("758x1024", ":92", "C.UTF-8")
-check_ui("1024x758", ":93", "ru_RU.UTF-8")
+if __name__=="__main__":
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument("orientation",nargs="?",default="both",choices=("both","portrait","landscape"))
+    orientation=parser.parse_args().orientation
+    if orientation in ("both","portrait"):check_ui("758x1024", ":92", "C.UTF-8")
+    if orientation in ("both","landscape"):check_ui("1024x758", ":93", "ru_RU.UTF-8")
