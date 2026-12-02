@@ -1,0 +1,119 @@
+version	1
+page	kaarne.keyboard	2	keyboard	Keyboard	Клавиатура		
+field	hold	number	Hold time (ms)	Удержание (мс)	200	1200	1
+field	double	number	Shift double-tap (ms)	Двойное нажатие Shift (мс)	150	700	1
+field	height	number	Keyboard height (%)	Высота клавиатуры (%)	22	42	1
+field	numbers	switch	Number row	Цифровой ряд
+field	gap	number	Key spacing (px)	Расстояние между клавишами (пкс)	2	14	1
+field	repeat	number	Backspace repeat (ms)	Повтор Backspace (мс)	50	500	1
+field	layouts	text	XKB layouts (comma-separated, up to 4)	Раскладки XKB (до 4 через запятую)
+field	variants	text	XKB variants (comma-separated)	Варианты XKB (через запятую)
+end
+page	kaarne.clock	3	clock	Date & time	Дата и время		
+field	zone	choices	Time zone	Часовой пояс
+field	ntp	switch	Automatic time (NTP)	Автоматическое время (NTP)
+field	sync	status	Synchronization	Синхронизация
+end
+page	kaarne.identity	3	identity	Identity	Имя компьютера		
+field	hostname	text	Computer name	Имя компьютера
+field	address	status	Network hardware address	Аппаратный адрес сети
+end
+page	kaarne.cpu	0	cpu	CPU governor	Режим процессора		
+field	governor	choices	CPU frequency governor	Регулятор частоты процессора
+end
+page	kaarne.storage	3	storage	Storage	Накопители	Apply the selected storage operation?	Выполнить выбранную операцию с накопителем?
+field	device	choices	Device / capacity / mount point	Устройство / объём / точка подключения
+field	operation	choice	Operation	Операция
+option	none	No change	Без изменений
+option	mount	Mount	Подключить
+option	unmount	Unmount safely	Безопасно извлечь
+end
+page	kaarne.dpi	1	dpi	Application DPI	Масштаб приложений	Apply display scale to new application windows?	Применить масштаб к новым окнам приложений?
+field	dpi	choice	Application DPI (new windows)	DPI приложений (новые окна)
+option	auto	auto	auto
+option	72	72	72
+option	84	84	84
+option	96	96	96
+option	108	108	108
+option	120	120	120
+option	132	132	132
+option	144	144	144
+option	156	156	156
+option	168	168	168
+option	180	180	180
+option	192	192	192
+option	216	216	216
+option	240	240	240
+option	264	264	264
+option	288	288	288
+option	320	320	320
+end
+page	kaarne.icons	1	icons	Icon theme	Тема пиктограмм		
+field	theme	choices	Icon theme	Тема пиктограмм
+end
+page	kaarne.font	1	font	Font	Шрифт		
+field	current	status	Interface font	Шрифт интерфейса
+field	path	text	Absolute path to TTF or OTF	Абсолютный путь к TTF или OTF
+field	operation	choice	Operation	Операция
+option	none	No change	Без изменений
+option	import	Import font	Импортировать шрифт
+option	reset	System default	Системный шрифт
+end
+page	kaarne.about	3	about	About system	О системе		
+field	version	status	Kaarne UI	Kaarne UI
+field	os	status	Operating system	Операционная система
+field	kernel	status	Kernel	Ядро
+field	session	status	Session	Сессия
+end
+page	kaarne.actions	3	actions	System actions	Системные действия	Execute the selected system action?	Выполнить выбранное системное действие?
+field	action	choices	Action	Действие
+end
+page	kaarne.wifi	0	wifi	Wi-Fi networks	Сети Wi-Fi		
+field	station	choices	Adapter	Адаптер
+field	network	choices	Network	Сеть
+field	password	secret	Wi-Fi password	Пароль Wi-Fi
+field	operation	choice	Operation	Операция
+option	none	No change	Без изменений
+option	connect	Connect	Подключиться
+option	scan	Scan	Сканировать
+option	disconnect	Disconnect	Отключиться
+end
+page	kaarne.poweroff	1	poweroff	Power-off image	Изображение выключения	Replace the saved power-off image?	Заменить сохранённое изображение выключения?
+field	path	text	Absolute image path	Абсолютный путь к изображению
+field	rotation	choice	Rotate	Поворот
+option	0	0	0
+option	90	90	90
+option	180	180	180
+option	270	270	270
+field	zoom	number	Zoom (%)	Масштаб (%)	100	400	25
+field	x	number	Horizontal crop position (%)	Положение по горизонтали (%)	0	100	5
+field	y	number	Vertical crop position (%)	Положение по вертикали (%)	0	100	5
+field	operation	choice	Operation	Операция
+option	none	No change	Без изменений
+option	save	Save image	Сохранить изображение
+option	clear	Use white screen	Белый экран
+end
+page	kaarne.buttons	2	buttons	Key bindings	Назначение кнопок		
+field	k00	choices	Left — Short	Влево — Одинарное
+field	k01	choices	Left — Hold	Влево — Долгое
+field	k02	choices	Left — Double	Влево — Двойное
+field	k10	choices	Right — Short	Вправо — Одинарное
+field	k11	choices	Right — Hold	Вправо — Долгое
+field	k12	choices	Right — Double	Вправо — Двойное
+field	k20	choices	Home — Short	Домой — Одинарное
+field	k21	choices	Home — Hold	Домой — Долгое
+field	k22	choices	Home — Double	Домой — Двойное
+field	k30	choices	Menu — Short	Меню — Одинарное
+field	k31	choices	Menu — Hold	Меню — Долгое
+field	k32	choices	Menu — Double	Меню — Двойное
+field	k40	choices	Power — Short	Питание — Одинарное
+field	k41	choices	Power — Hold	Питание — Долгое
+field	k42	choices	Power — Double	Питание — Двойное
+field	hold	number	Hold interval (ms)	Удержание (мс)	300	2000	1
+field	double	number	Double-press interval (ms)	Двойное нажатие (мс)	200	750	1
+end
+page	kaarne.powerkey	2	powerkey	Power button	Кнопка питания		
+field	single	choices	Single press	Одинарное
+field	double	choices	Double press	Двойное
+field	interval	number	Double-press interval (ms)	Двойное нажатие (мс)	200	750	1
+end

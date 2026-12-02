@@ -55,3 +55,5 @@ not yet part of v1; these are required before removing remaining legacy
 settings. The read model is bounded; no persistent daemon or polling.
 
 Dynamic `choices` fields accept `option<TAB>FIELD<TAB>ID<TAB>LABEL` records before the corresponding value; IDs and labels are bounded non-control UTF-8 strings. `text` fields accept text values. At most one `secret` field per page is allowed; it has no read value and its write argument is a placeholder `-`, with the actual value delivered over stdin followed by a newline, never argv. The shell wipes secret fields after dispatch and on navigation. Builtin pages have their own unprivileged C backend, separate from the external provider.
+
+The built-in manifest is shipped with Kaarne and is serviced by a native, short-lived C backend. It uses standard Linux/X11 interfaces and only delegates privileged operations to the selected platform when the operation is explicitly advertised. Existing preference files are retained.
