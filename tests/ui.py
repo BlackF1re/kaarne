@@ -330,10 +330,11 @@ def check_ui(size, display, language):
             run("xdotool","mousemove",str(dx-10),str(dy))
             capture("display-drag-preview")
             assert signature("display-drag-before",f"{dw}x64+{dx}+{dy-32}")!=signature("display-drag-preview",f"{dw}x64+{dx}+{dy-32}")
-            assert log.read_text().splitlines()==before
+            wait(lambda:(fake/"brightness").read_text().strip()=="1","Display brightness follows held slider")
+            assert log.read_text().splitlines()==before+["light-level 1"],log.read_text()
             run("xdotool","mouseup","1")
-            wait(lambda:(fake/"brightness").read_text().strip()=="1","Display slider committed at release")
-            assert log.read_text().splitlines()==before+["light-level 1"]
+            time.sleep(.4)
+            assert log.read_text().splitlines()==before+["light-level 1"],log.read_text()
             assert shell.poll() is None
             print("EWMH, fullscreen, quick settings and screenshots:", size, language)
         finally:
