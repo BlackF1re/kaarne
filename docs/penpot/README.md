@@ -1,30 +1,19 @@
-# Kaarne Design Bridge — pilot
+# Kaarne Design Bridge — full source import (qualification build)
 
-Penpot is the visual editor; GitHub stores structured page snapshots and proposed patches.
-The working C/X11 shell is not touched. No third-party server, no MCP quota.
+The GitHub patch/snapshot protocol is unchanged. The new import path uses a verified source-trace model, not hand-drawn mockups. Production C code is unchanged.
 
-## Setup
+## Full transfer
 
-1. Download this branch or clone it. From the repository root run:
-   python3 docs/penpot/serve.py
-   On Windows: double-click docs/penpot/start-windows.cmd (or py -3 docs/penpot/serve.py).
-2. Open a new blank design at https://design.penpot.app. Plugins → manage/install plugin,
-   enter http://localhost:8765/manifest.json. Start Kaarne Design Bridge.
-   If Chrome asks for local network access, allow it for Penpot. The pilot is local-only;
-   GitHub Pages deployment requires changing the UI URL in plugin.js to the actual hosted URL.
-3. Extract model.json from kaarne-wireframe-v2.zip (previous exported artifact).
-   Select 1–12 screen IDs (the UI preselects a small portrait flow).
-   Import into an EMPTY page only. Real library components and instances are created for
-   referenced controls, with original render trace coordinates. Click targets are editable
-   transparent rectangles. Only transitions between selected boards are connected.
-4. In a separate public repository BlackF1re/kaarne-design initialize main with a README;
-   grant the ChatGPT GitHub connection access. Make a fine-grained token with Contents
-   read/write restricted to that repository. Enter it ONLY in the local plugin UI; never
-   send it in chat, commit it, or put it in a URL. Plugin holds token in memory, sends it only
-   to https://api.github.com, and clears it when closed. Public repo snapshots are public.
-5. Publish the current page. A JSON file is written to design/<file-id>/<page-id>/snapshot.json.
-   Send the repository path to ChatGPT. Edit shapes in Penpot and publish again to share
-   your changes. The plugin refuses to overwrite a snapshot with an unexpected SHA.
+1. Start the local host using `python docs/penpot/serve.py` or `docs/penpot/start-windows.cmd` (Windows).
+2. Install/reinstall the manifest at http://localhost:8765/manifest.json. Use a **new blank design file**, not the bridge test.
+3. Load `model.json` from the source-transfer package. Use the exact font DejaVu Sans (regular and bold); upload it to the team's Fonts section if missing. The preflight refuses to substitute a font or a missing raster.
+4. Press Check model and fonts. Run **Import next batch** first and inspect the result. The complete library is imported before the screens, with catalog assets grouped by control family. Source-specific size/state masters are kept separate from the named catalog variants and reused across pages by source ID and model SHA-256.
+5. If the first batch is good, use Import all remaining batches. The worker creates new pages in small batches; the stop checkbox takes effect after each batch. If Penpot closes the plugin during page activation, reopen it, reload the same model, and continue. Do not change the model bytes mid-import. Existing pages are not overwritten; a failed batch may leave a partial page. Inspect/undo before manually removing an incomplete page. Use a backup for any valuable file.
+6. Inspect representative boards against the source X11 PNG reference archive before using Publish all imported pages. Publish to your private `BlackF1re/kaarne-design` repository using the same token as the pilot. Never share the token in chat. The pause checkbox works for publication as well.
+
+## Known limits
+
+Native Penpot renders are not guaranteed pixel-identical to Xft. Source reference PNGs are the authoritative pixel comparison. The model preserves native shape geometry, control boundaries, text, theme colors, original action/argument/target coordinates and source IDs. The two sleep screens are raster-only in the existing CI export. The raw target traces do not identify every destination, so unknown navigation is preserved as metadata, not fabricated. Native Penpot component variant sets and token bindings are not created in this build; the catalog variants are individual native components in semantic asset folders. The native browser import has not yet been integration-tested at full scale. The snapshot/patch protocol remains limited to 8 MB per page. The local server only hosts the plugin files.
 
 ## Patch protocol
 
@@ -54,17 +43,3 @@ The plugin wraps edits in one Penpot undo block. Penpot API failures can still l
 partial application; undo the block and inspect before retrying. Never use this on a
 valuable design without a backup. Publish the resulting page after reviewing it.
 
-## Pilot boundaries
-
-This is a deliberately bounded first integration, NOT a complete import of 619 screens.
-The page snapshot contains native UUIDs, hierarchy, indices, geometry, text, colors,
-component identities and interaction destinations, not the complete internal Penpot file
-format. Unsupported properties (e.g. rich-text ranges, arbitrary layout constraints,
-image asset bytes, full token collections and variants) are not restored from patches.
-Imported control masters are separate size/state components on the same page; variant
-grouping and a dedicated library page are later qualification steps. Model font may fall
-back to Roboto. Dynamic system operations, keyboard entry, and omitted destinations are
-not simulated as working navigation. Keep the original Penpot file as source of truth.
-Each published JSON is limited to 8 MB; the plugin uses the Git Blobs API for files over
-1 MB. Split larger designs across pages. Only the public plugin assets are served locally. Native Penpot/browser compatibility must be verified
-by the user before full transfer. Unit tests exercise protocol logic with a mock only.

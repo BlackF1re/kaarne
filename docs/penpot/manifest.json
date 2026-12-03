@@ -1,7 +1,7 @@
 {
   "name": "Kaarne Design Bridge",
   "description": "Versioned Penpot–GitHub handoff for Kaarne",
-  "version": 2,
+  "version": 3,
   "code": "plugin.js",
   "icon": "icon.svg",
   "permissions": [

@@ -1,5 +1,5 @@
 @echo off
 cd /d "%~dp0"
-where py >nul 2>nul
-if errorlevel 1 (python serve.py) else (py -3 serve.py)
+python serve.py
+if errorlevel 1 echo Server failed. Check the Python installation and port 8765.
 pause
