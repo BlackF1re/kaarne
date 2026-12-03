@@ -9,3 +9,6 @@ const api=require("./import.js");
 assert.throws(()=>api.modelInventory({components:[],screens:{a:[{id:"bad",w:10,h:10,ops:[["u",0,0,10,10,"missing",[]]],targets:[],routes:[]}]}}),/Invalid source component/);
 assert.throws(()=>api.modelInventory({components:[],screens:{a:[{id:"bad",w:10,h:10,ops:[["i",0,0,10,10,"missing"]],targets:[],routes:[]}]}}),/Missing raster assets/);
 assert.deepEqual(api.modelInventory({components:[],screens:{a:[{id:"ok",w:10,h:10,ops:[["r",0,0,10,10,0,255,255,0]],targets:[],routes:[]}]}}).screens,1);
+
+// A paint operation must explicitly move its shape above earlier siblings.
+{const order=[];const shape={bringToFront(){order.push("front")}},parent={appendChild(s){assert.equal(s,shape);order.push("append")}};assert.equal(api.appendPaint(parent,shape),shape);assert.deepEqual(order,["append","front"]);console.log("PASS: paint stacking order")}

@@ -19,8 +19,13 @@ wrap("import",async()=>{invalidate();if(!model)throw Error("Выбери model.j
 function requireModel(){if(!model||!modelKey)throw Error("Выбери model.json")}
 function batches(){
  const out=[],chunk=(xs,n)=>Array.from({length:Math.ceil(xs.length/n)},(_,i)=>xs.slice(i*n,(i+1)*n));
+ const catalog=model.components.filter(c=>c.kind==="catalog"),byId=new Map(model.components.map(c=>[c.id,c]));
+ const wanted=[["Button","Kind=Primary, State=Normal"],["Button","Kind=Secondary, State=Normal"],["Button","Kind=Primary, State=Focused"],["Checkbox","Value=Off, State=Normal"],["Checkbox","Value=On, State=Normal"],["Switch","Value=On, State=Normal"],["Field","State=Normal"],["Row","Value=Off, State=Normal"]];
+ const sample=[];for(const [family,variant] of wanted){const c=catalog.find(c=>c.family===family&&c.variant.startsWith(variant)&&c.variant.includes("Theme=Light"));const child=c?.ops.find(o=>o[0]==="u");if(child&&byId.has(child[5])&&!sample.includes(child[5]))sample.push(child[5]);}
+ if(sample.length)out.push({mode:"library",ids:sample,name:"Kaarne / 00 — Visual check",qualification:true});
  for(const [kind,label] of [["trace","Source controls"],["catalog","Control catalogue"],["icon","Symbolic SVG icons"]]){
-  const list=model.components.filter(c=>(c.kind||"trace")===kind);
+  const list=model.components.filter(c=>(c.kind||"trace")===kind&&!sample.includes(c.id));
+  // Dependency order of the source trace is retained.
   for(const [i,part] of chunk(list,40).entries())out.push({mode:"library",ids:part.map(c=>c.id),name:"Kaarne / "+label+" / "+String(i+1).padStart(2,"0")});
  }
  for(const [group,screens] of Object.entries(model.screens)){
@@ -38,7 +43,7 @@ async function runBatches(all){
   const result=await rpc("importBatch",{model,ids:b.ids,options:{...b,fileId,modelKey,requireLibrary:true}});
   status=await rpc("importStatus",{modelKey});n++;
   log({result,completedScreens:status.screens.length,completedComponents:status.components.length,expectedScreens:Object.values(model.screens).flat().length,expectedComponents:model.components.length});
-  if(!all||$("pause").checked)break;
+  if(!all||b.qualification||$("pause").checked)break;
  }
  if(!n)log({message:"Все партии уже импортированы.",screens:status.screens.length,components:status.components.length});
 }

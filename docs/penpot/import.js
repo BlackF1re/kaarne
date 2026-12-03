@@ -1,6 +1,6 @@
 /* Kaarne Design Bridge. No network access or credentials in the Penpot worker. */
 (() => {
-const P=penpot, NS="kaarne-bridge", VERSION=3;
+const P=penpot, NS="kaarne-bridge", VERSION=4;
 let busy=false, pending=null;
 const fail=m=>{throw Error(m)};
 const clean=v=>JSON.parse(JSON.stringify(v));
@@ -34,10 +34,11 @@ function snapshot(){
 function readLayout(l){const o={};for(const k of ["dir","direction","alignItems","justifyContent","alignContent","wrap","rowGap","columnGap","paddingTop","paddingLeft","paddingRight","paddingBottom","horizontalSizing","verticalSizing"])if(get(l,k)!==undefined)o[k]=clean(get(l,k));return o}
 const color=n=>"#"+Math.max(0,Math.min(255,Math.round(n))).toString(16).padStart(2,"0").repeat(3);
 const fill=(n,opacity=1)=>[{fillColor:color(n),fillOpacity:opacity}];
+function appendPaint(parent,s){parent.appendChild(s);s.bringToFront();return s}
 function attach(s,parent,x,y,w,h){
  if(!s)fail("Penpot did not create a shape");
- if(parent)parent.appendChild(s);
- if(w>0&&h>0)s.resize(w,h);
+ if(parent)appendPaint(parent,s);
+ if(w>0&&h>0&&(Math.abs(s.width-w)>0.001||Math.abs(s.height-h)>0.001))s.resize(w,h);
  // x/y are canvas coordinates; parentX/Y are relative coordinates.
  if(parent){s.parentX=x;s.parentY=y}else{s.x=x;s.y=y}
  return s;
@@ -48,7 +49,7 @@ function path(parent,points,c,sw,closed){
  if(points.length<2)return null;const x=Math.min(...points.map(p=>p[0])),y=Math.min(...points.map(p=>p[1]));
  const w=Math.max(1,...points.map(p=>p[0]-x)),h=Math.max(1,...points.map(p=>p[1]-y));
  const d=points.map((p,i)=>(i?"L":"M")+(p[0]-x)+" "+(p[1]-y)).join(" ")+(closed?" Z":"");
- const s=P.createPath();s.d=d;s.fills=closed?fill(c):[];s.strokes=closed?[]:[{strokeColor:color(c),strokeWidth:sw,strokeStyle:"solid",strokeAlignment:"center",strokeOpacity:1}];s.name="Native path";parent.appendChild(s);s.parentX=x;s.parentY=y;return s
+ const s=P.createPath();s.d=d;s.fills=closed?fill(c):[];s.strokes=closed?[]:[{strokeColor:color(c),strokeWidth:sw,strokeStyle:"solid",strokeAlignment:"center",strokeOpacity:1}];s.name="Native path";appendPaint(parent,s);s.parentX=x;s.parentY=y;return s
 }
 function exactFont(family,bold){
  const font=P.fonts.findByName(family);
@@ -85,17 +86,19 @@ function text(parent,v,labels,idx){
  const label=labels?labels[idx]??original:original;if(!label||w<=0||h<=0)return null;
  const s=P.createText(label);if(!s)fail("createText failed");
  const {font,variant}=exactFont(family,bold);
+ attach(s,parent,x,y,w,h);
  font.applyToText(s,variant);
- s.fontSize=String(size);s.fontWeight=bold?"700":"400";s.growType="fixed";s.align=center?"center":"left";s.verticalAlign="center";s.fills=fill(c);s.name="Label";
- attach(s,parent,x,y,w,h);return s;
+ s.fontSize=String(size);s.growType="fixed";s.align=center?"center":"left";s.verticalAlign="center";s.lineHeight="1";s.letterSpacing="0";s.fills=fill(c);s.name="Label";
+ s.parentX=x;s.parentY=y;
+ return s;
 }
-function mask(parent,v){const [x,y,c,first,...rows]=v;let d="";for(let j=0;j<rows.length;j++){const n=parseInt(rows[j],16);for(let k=0;k<40;){if(Math.floor(n/2**(39-k))%2===0){k++;continue}const start=k++;while(k<40&&Math.floor(n/2**(39-k))%2)k++;d+="M"+start+" "+(first+j)+"h"+(k-start)+"v1h-"+(k-start)+"Z "}}if(!d)return null;const s=P.createPath();s.d=d;s.fills=fill(c);s.strokes=[];s.name="Native mask";parent.appendChild(s);const points=[...d.matchAll(/M(\d+) (\d+)/g)].map(m=>[Number(m[1]),Number(m[2])]);s.parentX=x+Math.min(...points.map(p=>p[0]));s.parentY=y+Math.min(...points.map(p=>p[1]));return s}
+function mask(parent,v){const [x,y,c,first,...rows]=v;let d="";for(let j=0;j<rows.length;j++){const n=parseInt(rows[j],16);for(let k=0;k<40;){if(Math.floor(n/2**(39-k))%2===0){k++;continue}const start=k++;while(k<40&&Math.floor(n/2**(39-k))%2)k++;d+="M"+start+" "+(first+j)+"h"+(k-start)+"v1h-"+(k-start)+"Z "}}if(!d)return null;const s=P.createPath();s.d=d;s.fills=fill(c);s.strokes=[];s.name="Native mask";appendPaint(parent,s);const points=[...d.matchAll(/M(\d+) (\d+)/g)].map(m=>[Number(m[1]),Number(m[2])]);s.parentX=x+Math.min(...points.map(p=>p[0]));s.parentY=y+Math.min(...points.map(p=>p[1]));return s}
 const decode=s=>{const tab="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";let a=0,bits=0;const out=[];for(const c of s){if(c==="=")break;const n=tab.indexOf(c);if(n<0)continue;a=(a<<6)|n;bits+=6;if(bits>=8){bits-=8;out.push((a>>bits)&255)}}return Uint8Array.from(out)};
 function sourceMasters(modelKey){
  const masters=new Map();
  for(const lib of P.library.local.components||[]){
   const source=read(lib,"source");if(!source)continue;
-  if(read(lib,"model")!==modelKey)fail("Existing Kaarne components belong to another import model. Use a new file.");
+  if(read(lib,"model")!==modelKey||read(lib,"importRevision")!==String(VERSION))fail("Existing Kaarne components were imported by an earlier renderer or another model. Use a new blank file.");
   if(masters.has(source))fail("Duplicate imported source component "+source);
   masters.set(source,lib);
  }
@@ -135,7 +138,8 @@ async function importModel(model,ids,options={}){
  if(!ids.length||new Set(ids).size!==ids.length||(!library&&(screens.length!==ids.length||screens.length>12))||(library&&ids.length>48))fail("Invalid batch size/IDs");
  const p=page();if(roots().length)fail("Import requires an EMPTY Penpot page. Existing pages are never overwritten.");
  const byId=new Map(model.components.map(c=>[c.id,c])), masters=sourceMasters(modelKey), frames=new Map(), visiting=new Set(),media=new Map();let created=0,count=0,linked=0,omitted=0;
- const maxW=Math.max(1,...model.components.map(c=>c.w)),maxH=Math.max(1,...model.components.map(c=>c.h));
+ const selected=ids.map(id=>byId.get(id)).filter(Boolean),maxW=Math.max(1,...selected.map(c=>c.w)),maxH=Math.max(1,...selected.map(c=>c.h)),cols=options.qualification?2:Math.max(2,Math.min(4,Math.floor(1300/(maxW+64))));
+ if(P.flags)P.flags.naturalChildOrdering=true;
  const block=P.history.undoBlockBegin();
  async function master(cid){
   if(masters.has(cid))return masters.get(cid);
@@ -144,12 +148,12 @@ async function importModel(model,ids,options={}){
   visiting.add(cid);
   if(!library&&options.requireLibrary)fail("Import library first: "+cid);
   const i=created++,name=c.variant+(c.kind==="trace"?" / "+cid.slice(-8):"");
-  const root=board(null,library?(i%4)*(maxW+80):-c.w-200,Math.floor(i/4)*(maxH+80),c.w,c.h,c.family+" / "+name);
+  const root=board(null,library?(i%cols)*(maxW+64):-c.w-200,Math.floor(i/cols)*(maxH+64),c.w,c.h,c.family+" / "+name);
   root.clipContent=false;
   await draw(root,c.ops,c.labels);const lib=P.library.local.createComponent([root]);
   if(!lib)fail("Component creation failed");
   lib.path=(c.kind==="catalog"?"Kaarne / Controls / ":c.kind==="icon"?"Kaarne / SVG icons / ":"Kaarne / Source instances / ")+c.family;lib.name=name;
-  tag(lib,"source",cid);tag(lib,"model",modelKey);tag(lib.mainInstance(),"source",cid);
+  tag(lib,"source",cid);tag(lib,"model",modelKey);tag(lib,"importRevision",VERSION);tag(lib.mainInstance(),"source",cid);
   masters.set(cid,lib);visiting.delete(cid);return lib;
  }
  async function draw(parent,ops,labels){let index=0;for(const o of ops){
@@ -168,7 +172,7 @@ async function importModel(model,ids,options={}){
    const svg=original.replace(/<svg\b[^>]*>/,m=>m+'<rect x="0" y="0" width="'+w+'" height="'+h+'" fill="#000000" fill-opacity="0" stroke="none"/>');
    const n=P.createShapeFromSvg(svg);if(!n)fail("SVG import failed: "+key);
    if(Math.abs(n.width-w)>0.05||Math.abs(n.height-h)>0.05)fail("SVG viewport mismatch: "+key);
-   parent.appendChild(n);n.parentX=x;n.parentY=y;n.name=key;
+   appendPaint(parent,n);n.parentX=x;n.parentY=y;n.name=key;
   }
   else if(type==="i"){const [x,y,w,h,key]=v;if(!model.backdrops?.[key])fail("Missing raster asset "+key);const n=rect(parent,x,y,w,h,0,238,"Source raster");if(!media.has(key))media.set(key,await P.uploadMediaData(key,decode(model.backdrops[key]),"image/png"));n.fills=[{fillImage:media.get(key),fillOpacity:1}]}
   else fail("Unsupported trace op "+type);
@@ -177,7 +181,10 @@ async function importModel(model,ids,options={}){
   if(library){
    for(const cid of ids)await master(cid);
    if(P.waitForLayoutUpdate)await P.waitForLayoutUpdate();
-   return {screens:0,masters:created,totalMasters:masters.size,instances:count};
+   const samples=ids.map(cid=>masters.get(cid)?.mainInstance()).filter(Boolean);
+   if(options.qualification){P.selection=samples;if(P.viewport?.zoomToFitAll)P.viewport.zoomToFitAll();}
+   const textAudit=[];for(const root of samples)walk([root],s=>{if(s.type==="text"&&textAudit.length<16)textAudit.push({characters:s.characters,fontFamily:s.fontFamily,fontId:s.fontId,fontSize:s.fontSize,fontWeight:s.fontWeight,bounds:s.textBounds});});
+   return {screens:0,masters:created,totalMasters:masters.size,instances:count,textAudit};
   }
   for(let i=0;i<screens.length;i++){const f=screens[i],b=board(null,(i%4)*(Math.max(...screens.map(s=>s.w))+100),Math.floor(i/4)*(Math.max(...screens.map(s=>s.h))+100),f.w,f.h,f.id+" · "+f.n);b.fills=fill(model.palette?.[f.meta?.shell?.[2]||f.meta?.picker?.[2]||0]?.[0]??255);tag(b,"source",f.id);tag(b,"reference",f.reference||"");tag(b,"meta",JSON.stringify(f.meta||{}));frames.set(f.id,b);await draw(b,f.ops,null)}
   for(const f of screens){const b=frames.get(f.id);for(let i=0;i<f.targets.length;i++){const [x,y,w,h,a,arg,enabled,surface]=f.targets[i],r=f.routes[i];if(w<=0||h<=0)continue;const hshape=rect(b,x,y,w,h,0,0,"Hit / "+(r?.label||a)+" / "+surface,0);tag(hshape,"source",f.id+":hit:"+i);tag(hshape,"route",JSON.stringify(r||{}));if(enabled&&r?.to&&frames.has(r.to)){hshape.addInteraction("click",{type:"navigate-to",destination:frames.get(r.to)});linked++}else if(enabled&&r?.mode==="back"){hshape.addInteraction("click",{type:"previous-screen"});linked++}else if(enabled)omitted++}}
@@ -229,7 +236,7 @@ async function apply(base,patch,allowRemove){
  if(P.waitForLayoutUpdate)await P.waitForLayoutUpdate();
  return {created:made,snapshot:snapshot()};
 }
-const api={snapshot,plan,apply,importModel,importBatch,modelInventory,importStatus,eq};
+const api={snapshot,plan,apply,importModel,importBatch,modelInventory,importStatus,appendPaint,eq};
 if(typeof module!=="undefined"&&module.exports){module.exports=api;return}
 P.ui.open("Kaarne Source Importer","http://localhost:8765/import.html",{width:420,height:680});
 P.ui.onMessage(async m=>{if(!m||m.ns!==NS||!Number.isInteger(m.seq))return;if(busy){P.ui.sendMessage({ns:NS,seq:m.seq,error:"Plugin is busy"});return}busy=true;try{let value;
