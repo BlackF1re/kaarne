@@ -11,4 +11,8 @@ void trace_path(KuCanvas *c,const XPoint *points,int n,KuColor color);
 void trace_image(const char *path,int w,int h);
 void trace_gc_path(Display *d,Drawable win,GC gc,const XPoint *points,int n);
 void trace_gc_arc(Display *d,Drawable win,GC gc,int x,int y,unsigned w,unsigned h);
+void trace_target(Display *,Drawable,KuRect,int,int,int,const char *);
+void trace_mask(KuCanvas *,int,int,const uint64_t *,int,int,KuColor);
+void trace_clip_fill(KuCanvas *,KuRect,int,KuColor);
+void trace_polygon(KuCanvas *,const XPoint *,int,KuColor);
 #endif

@@ -96,3 +96,24 @@ void trace_end(void){
     fclose(f);XDestroyImage(im);
     fputs("END\n",logfile);fflush(logfile);active=0;
 }
+
+void trace_target(Display *d,Drawable win,KuRect r,int action,int arg,int enabled,const char *surface){
+    if(!active)return;int x,y;offset(d,win,&x,&y);
+    fprintf(logfile,"TARGET\t%d\t%d\t%d\t%d\t%d\t%d\t%d\t%s\n",x+r.x,y+r.y,r.w,r.h,action,arg,enabled,surface);
+}
+void trace_mask(KuCanvas *c,int ox,int oy,const uint64_t *rows,int first,int count,KuColor col){
+    if(!active)return;int x,y;offset(c->display,c->drawable,&x,&y);
+    fprintf(logfile,"MASK\t%d\t%d\t%u\t%d",x+ox,y+oy,shade(c,col),first);
+    for(int i=0;i<count;i++)fprintf(logfile,"\t%010llx",(unsigned long long)rows[i]);fputc('\n',logfile);
+}
+void trace_clip_fill(KuCanvas *c,KuRect r,int radius,KuColor col){
+    if(!active)return;int x,y;offset(c->display,c->drawable,&x,&y);
+    KuRect q=c->clipped?ku_intersect(r,c->clip):r;
+    if(q.w<=0||q.h<=0)return;
+    if(q.x==r.x&&q.y==r.y&&q.w==r.w&&q.h==r.h){rect(c->display,c->drawable,r,radius,shade(c,col),shade(c,col),0);return;}
+    fprintf(logfile,"CLIPRECT\t%d\t%d\t%d\t%d\t%d\t%u\t%d\t%d\t%d\t%d\n",x+r.x,y+r.y,r.w,r.h,radius,shade(c,col),x+q.x,y+q.y,q.w,q.h);
+}
+void trace_polygon(KuCanvas *c,const XPoint *p,int n,KuColor col){
+    if(!active)return;int x,y;offset(c->display,c->drawable,&x,&y);
+    fprintf(logfile,"POLY\t%u",shade(c,col));for(int i=0;i<n;i++)fprintf(logfile,"\t%d,%d",x+p[i].x,y+p[i].y);fputc('\n',logfile);
+}

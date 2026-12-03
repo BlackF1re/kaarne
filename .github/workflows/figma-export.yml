@@ -1,0 +1,28 @@
+name: Figma source trace
+on:
+  push:
+    branches: ['experiment/figma-wireframe-export']
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update
+          apt-get install -y --no-install-recommends gcc make pkg-config libcrypt-dev libx11-dev libxext-dev libxtst-dev libxi-dev libxkbcommon-dev libatspi2.0-dev libxft-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev gettext locales xvfb xauth fonts-dejavu-core fonts-liberation python3 python3-pil imagemagick xsecurelock xdotool git
+          localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
+      - run: bash tests/export-ui.sh
+      - name: Export native control variants
+        run: |
+          gcc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 $(pkg-config --cflags x11 xft fontconfig xext) tests/export-figma-controls.c build/export-canvas.c src/controls.c src/input.c tests/export-trace.c $(pkg-config --libs x11 xft fontconfig xext) -o build/export-figma-controls
+          LC_ALL=ru_RU.UTF-8 xvfb-run -a -s '-screen 0 758x1024x16 -nolisten tcp' build/export-figma-controls build/layout controls
+      - name: Transfer trace records
+        run: python3 tests/figma-trace.py build/layout
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaarne-editable-layouts
+          path: |
+            build/layout/*.tsv
+            build/layout/kaarne.drawio
+          if-no-files-found: error

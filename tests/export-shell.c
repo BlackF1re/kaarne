@@ -37,7 +37,15 @@ static void render(Shell *s,const char *name,int view,int quick){
     body(s);panels(s);
     if(quick){assert(quick_background(s));XMapRaised(s->d,overlay);quick_draw(s);}
     if(s->confirm||*s->message)modal_open(s);
-    XSync(s->d,False);trace_end();
+    XSync(s->d,False);
+    if(modal)for(int i=0;i<s->target_count;i++){Target t=s->targets[i];trace_target(s->d,modal,t.rect,t.action,t.arg,t.enabled,"modal");}
+    else if(quick)for(int i=0;i<noverlay;i++){Target t=overlay_targets[i];trace_target(s->d,overlay,t.rect,t.action,t.arg,t.enabled,"quick");}
+    else{
+      for(int i=0;i<s->target_count;i++){Target t=s->targets[i];trace_target(s->d,s->win,t.rect,t.action,t.arg,t.enabled,"body");}
+      if(s->panel_visible)for(int i=0;i<npanel;i++){Target t=panel_targets[i];trace_target(s->d,s->bottom,t.rect,t.action,t.arg,t.enabled,"navigation");}
+      if(s->status_visible){XWindowAttributes a;if(XGetWindowAttributes(s->d,s->top,&a))trace_target(s->d,s->top,(KuRect){0,0,a.width,a.height},QUICK_OPEN,0,1,"status");}
+    }
+    trace_end();
     if(modal)modal_close(s);
     if(quick_backdrop){XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;}
     if(quick)XUnmapWindow(s->d,overlay);
@@ -342,6 +350,18 @@ int main(int argc,char **argv){
     render(s,"Быстрые настройки",HOME,1);
     s->wifi=s->wifi_enabled=s->light=s->light_level=s->light_enabled=-1;unsetenv("KAARNE_REFRESH_COMMAND");render(s,"Быстрые настройки — без аппаратных функций",HOME,1);
     s->theme=1;apply_theme(s);render(s,"Тёмная тема",HOME,0);s->theme=2;apply_theme(s);render(s,"Монохромная тема",HOME,0);
+    /* Export previously audited but not rendered real views. */
+    s->theme=0;apply_theme(s);s->wifi=s->wifi_enabled=1;s->light=s->light_level=45;s->light_enabled=1;s->light_can_set=s->light_can_toggle=true;
+    s->idle_counter=1;setenv("KAARNE_NETWORK_COMMAND","/bin/true",1);setenv("KAARNE_TETHER_COMMAND","/bin/true",1);setenv("KAARNE_SYSTEM_SETTINGS_CONTROL","1",1);
+    render(s,"Навигационная панель",NAV_SETTINGS,0);
+    render(s,"Вкладки приложений",TABS_SETTINGS,0);
+    render(s,"Панель состояния",STATUS_LABEL_SETTINGS,0);
+    render(s,"Подсветка при простое",IDLE_DIM_SETTINGS,0);
+    render(s,"Дисплей",DISPLAY_SETTINGS,0);
+    render(s,"Сеть",NETWORK_SETTINGS,0);
+    render(s,"USB",USB_SETTINGS,0);
+    render(s,"Блокировка",LOCK_VIEW,0);
+    s->idle_counter=0;
     audit_compact(s);audit_provider(s);audit_navigation(s);audit_transients(s);
     XCloseDisplay(s->d);return 0;
 }
