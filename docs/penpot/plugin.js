@@ -19,7 +19,7 @@ function action(a){if(!a)return null;const r={};for(const k of ["type","url","cl
 const PROPS=["name","type","x","y","parentX","parentY","width","height","rotation","opacity","hidden","blocked","borderRadius","borderRadiusTopLeft","borderRadiusTopRight","borderRadiusBottomLeft","borderRadiusBottomRight","fills","strokes","flipX","flipY","constraintsHorizontal","constraintsVertical","blendMode","shadows","blur","backgroundBlur","clipContent","showInViewMode","characters","fontFamily","fontId","fontVariantId","fontSize","fontWeight","fontStyle","growType","align","verticalAlign","lineHeight","letterSpacing","textDecoration","textTransform","direction","d","content","tokens"];
 function snapshot(){
  const p=page(), nodes=[];
- walk(roots(),s=>{const n={id:s.id,parent:id(s.parent)===id(p.root)?null:id(s.parent),index:s.parentIndex,source:read(s,"source"),component:component(s),interactions:(s.interactions||[]).map(i=>({trigger:i.trigger,delay:i.delay??null,action:action(i.action)}))};
+ walk(roots(),s=>{const n={id:s.id,parent:id(s.parent)===id(p.root)?null:id(s.parent),index:s.parentIndex,source:read(s,"source"),route:read(s,"route"),component:component(s),interactions:(s.interactions||[]).map(i=>({trigger:i.trigger,delay:i.delay??null,action:action(i.action)}))};
  for(const k of PROPS){const v=get(s,k);if(v!==undefined&&typeof v!=="function")n[k]=clean(v)}
  if(s.type==="board"){n.layout=s.flex?{kind:"flex",data:readLayout(s.flex)}:s.grid?{kind:"grid",data:readLayout(s.grid)}:null}
  nodes.push(n)});
@@ -53,7 +53,7 @@ function text(parent,v,labels,idx){
  s.fontSize=String(size);s.fontWeight=bold?"700":"400";s.growType="fixed";s.align=center?"center":"left";s.verticalAlign="center";s.fills=fill(c);s.name="Label";
  attach(s,parent,x,y,w,h);return s;
 }
-function mask(parent,v){const [x,y,c,first,...rows]=v;let d="";for(let j=0;j<rows.length;j++){const n=parseInt(rows[j],16);for(let k=0;k<40;){if(Math.floor(n/2**(39-k))%2===0){k++;continue}const start=k++;while(k<40&&Math.floor(n/2**(39-k))%2)k++;d+="M"+start+" "+(first+j)+"h"+(k-start)+"v1h-"+(k-start)+"Z "}}if(!d)return null;const s=P.createPath();s.d=d;s.fills=fill(c);s.strokes=[];s.name="Native mask";parent.appendChild(s);const b=s.bounds;s.parentX=x+(b?.x||0);s.parentY=y+(b?.y||0);return s}
+function mask(parent,v){const [x,y,c,first,...rows]=v;let d="";for(let j=0;j<rows.length;j++){const n=parseInt(rows[j],16);for(let k=0;k<40;){if(Math.floor(n/2**(39-k))%2===0){k++;continue}const start=k++;while(k<40&&Math.floor(n/2**(39-k))%2)k++;d+="M"+start+" "+(first+j)+"h"+(k-start)+"v1h-"+(k-start)+"Z "}}if(!d)return null;const s=P.createPath();s.d=d;s.fills=fill(c);s.strokes=[];s.name="Native mask";parent.appendChild(s);const points=[...d.matchAll(/M(\d+) (\d+)/g)].map(m=>[Number(m[1]),Number(m[2])]);s.parentX=x+Math.min(...points.map(p=>p[0]));s.parentY=y+Math.min(...points.map(p=>p[1]));return s}
 const decode=s=>{const tab="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";let a=0,bits=0;const out=[];for(const c of s){if(c==="=")break;const n=tab.indexOf(c);if(n<0)continue;a=(a<<6)|n;bits+=6;if(bits>=8){bits-=8;out.push((a>>bits)&255)}}return Uint8Array.from(out)};
 async function importModel(model,ids){
  if(!model||!model.screens||!Array.isArray(model.components))fail("Expected Kaarne wireframe v2 model.json");
@@ -85,10 +85,10 @@ async function importModel(model,ids){
   else fail("Unsupported trace op "+type);
  }}
  try{
-  for(let i=0;i<screens.length;i++){const f=screens[i],b=board(null,(i%4)*(Math.max(...screens.map(s=>s.w))+100),Math.floor(i/4)*(Math.max(...screens.map(s=>s.h))+100),f.w,f.h,f.id+" · "+f.n);b.fills=fill(255);tag(b,"source",f.id);frames.set(f.id,b);await draw(b,f.ops,null)}
-  for(const f of screens){const b=frames.get(f.id);for(let i=0;i<f.targets.length;i++){const [x,y,w,h,a,arg,enabled,surface]=f.targets[i],r=f.routes[i];if(w<=0||h<=0)continue;const hshape=rect(b,x,y,w,h,0,0,"Hit / "+(r?.label||a)+" / "+surface,0);tag(hshape,"source",f.id+":hit:"+i);tag(hshape,"route",JSON.stringify(r||{}));if(enabled&&r?.to&&frames.has(r.to)){hshape.addInteraction("click",{type:"navigate-to",destination:frames.get(r.to)});linked++}else if(enabled&&r?.mode==="back"){hshape.addInteraction("click",{type:"previous-screen"});linked++}else if(enabled&&r?.to)omitted++}}
-  if(screens.length>0&&!p.flows?.length)p.createFlow("Kaarne pilot",frames.get(screens[0].id));
-  P.selection=[frames.get(screens[0].id)];return {screens:frames.size,masters:masters.size,instances:count,linked,omitted};
+  for(let i=0;i<screens.length;i++){const f=screens[i],b=board(null,(i%4)*(Math.max(...screens.map(s=>s.w))+100),Math.floor(i/4)*(Math.max(...screens.map(s=>s.h))+100),f.w,f.h,f.id+" · "+f.n);b.fills=fill(model.palette?.[f.meta?.shell?.[2]||f.meta?.picker?.[2]||0]?.[0]??255);tag(b,"source",f.id);frames.set(f.id,b);await draw(b,f.ops,null)}
+  for(const f of screens){const b=frames.get(f.id);for(let i=0;i<f.targets.length;i++){const [x,y,w,h,a,arg,enabled,surface]=f.targets[i],r=f.routes[i];if(w<=0||h<=0)continue;const hshape=rect(b,x,y,w,h,0,0,"Hit / "+(r?.label||a)+" / "+surface,0);tag(hshape,"source",f.id+":hit:"+i);tag(hshape,"route",JSON.stringify(r||{}));if(enabled&&r?.to&&frames.has(r.to)){hshape.addInteraction("click",{type:"navigate-to",destination:frames.get(r.to)});linked++}else if(enabled&&r?.mode==="back"){hshape.addInteraction("click",{type:"previous-screen"});linked++}else if(enabled)omitted++}}
+  if(screens.length>0&&!p.flows?.some(flow=>id(flow.startingBoard)===id(frames.get(screens[0].id))))p.createFlow("Kaarne pilot",frames.get(screens[0].id));
+  P.selection=[frames.get(screens[0].id)];if(P.waitForLayoutUpdate)await P.waitForLayoutUpdate();return {screens:frames.size,masters:masters.size,instances:count,linked,omitted};
  }finally{P.history.undoBlockFinish(block)}
 }
 const EDIT=new Set(["name","x","y","parentX","parentY","width","height","rotation","opacity","hidden","blocked","borderRadius","borderRadiusTopLeft","borderRadiusTopRight","borderRadiusBottomLeft","borderRadiusBottomRight","fills","strokes","characters","fontSize","fontWeight","align","verticalAlign","lineHeight","letterSpacing","clipContent","d"]);
@@ -137,14 +137,14 @@ async function apply(base,patch,allowRemove){
 }
 const api={snapshot,plan,apply,importModel,eq};
 if(typeof module!=="undefined"&&module.exports){module.exports=api;return}
-P.ui.open("Kaarne Design Bridge","index.html",{width:420,height:680});
+P.ui.open("Kaarne Design Bridge","http://localhost:8765/index.html",{width:420,height:680});
 P.ui.onMessage(async m=>{if(!m||m.ns!==NS||!Number.isInteger(m.seq))return;if(busy){P.ui.sendMessage({ns:NS,seq:m.seq,error:"Plugin is busy"});return}busy=true;try{let value;
- if(m.cmd==="snapshot")value=snapshot();
+ if(m.cmd==="snapshot"){if(P.waitForLayoutUpdate)await P.waitForLayoutUpdate();value=snapshot();}
  else if(m.cmd==="info")value={fileId:P.currentFile.id,pageId:page().id,pageName:page().name,lastSha:read(page(),"sha")};
  else if(m.cmd==="mark"){if(m.pageId!==page().id||!/^([a-f0-9]{40})$/.test(m.sha))fail("Wrong page/SHA");tag(page(),"sha",m.sha);value=true}
  else if(m.cmd==="import")value=await importModel(m.model,m.ids);
- else if(m.cmd==="plan"){pending={base:m.base,patch:m.patch};value=plan(m.base,m.patch)}
- else if(m.cmd==="apply"){if(!pending)fail("Preview patch first");const q=pending;pending=null;value=await apply(q.base,q.patch,m.allowRemove===true)}
+ else if(m.cmd==="plan"){pending=null;if(P.waitForLayoutUpdate)await P.waitForLayoutUpdate();value=plan(m.base,m.patch);pending={base:m.base,patch:m.patch}}
+ else if(m.cmd==="apply"){if(P.waitForLayoutUpdate)await P.waitForLayoutUpdate();if(!pending)fail("Preview patch first");const q=pending;pending=null;value=await apply(q.base,q.patch,m.allowRemove===true)}
  else fail("Unknown command");
  P.ui.sendMessage({ns:NS,seq:m.seq,value});
  }catch(e){P.ui.sendMessage({ns:NS,seq:m.seq,error:String(e.message||e)})}finally{busy=false}});

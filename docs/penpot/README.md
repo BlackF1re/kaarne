@@ -6,11 +6,12 @@ The working C/X11 shell is not touched. No third-party server, no MCP quota.
 ## Setup
 
 1. Download this branch or clone it. From the repository root run:
-   python3 -m http.server 8765 --directory docs/penpot
-   On Windows: py -m http.server 8765 --directory docs/penpot
+   python3 docs/penpot/serve.py
+   On Windows: double-click docs/penpot/start-windows.cmd (or py -3 docs/penpot/serve.py).
 2. Open a new blank design at https://design.penpot.app. Plugins → manage/install plugin,
    enter http://localhost:8765/manifest.json. Start Kaarne Design Bridge.
-   Alternatively host the docs folder via GitHub Pages and install its manifest URL.
+   If Chrome asks for local network access, allow it for Penpot. The pilot is local-only;
+   GitHub Pages deployment requires changing the UI URL in plugin.js to the actual hosted URL.
 3. Extract model.json from kaarne-wireframe-v2.zip (previous exported artifact).
    Select 1–12 screen IDs (the UI preselects a small portrait flow).
    Import into an EMPTY page only. Real library components and instances are created for
@@ -64,6 +65,6 @@ Imported control masters are separate size/state components on the same page; va
 grouping and a dedicated library page are later qualification steps. Model font may fall
 back to Roboto. Dynamic system operations, keyboard entry, and omitted destinations are
 not simulated as working navigation. Keep the original Penpot file as source of truth.
-Each published JSON is limited to 850 KB so GitHub Contents API can return it as base64.
-Split large designs across pages. Native Penpot/browser compatibility must be verified
+Each published JSON is limited to 8 MB; the plugin uses the Git Blobs API for files over
+1 MB. Split larger designs across pages. Only the public plugin assets are served locally. Native Penpot/browser compatibility must be verified
 by the user before full transfer. Unit tests exercise protocol logic with a mock only.
