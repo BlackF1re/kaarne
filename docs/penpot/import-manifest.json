@@ -1,0 +1,13 @@
+{
+  "name": "Kaarne Source Importer",
+  "description": "One-time import of original Kaarne source traces and control library",
+  "version": 2,
+  "code": "import.js",
+  "icon": "icon.svg",
+  "permissions": [
+    "content:read",
+    "content:write",
+    "library:read",
+    "library:write"
+  ]
+}

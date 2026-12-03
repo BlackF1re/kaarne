@@ -4,7 +4,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from functools import partial
 
-FILES = {"/manifest.json", "/plugin.js", "/index.html", "/ui.js", "/icon.svg"}
+FILES = {"/manifest.json", "/plugin.js", "/index.html", "/ui.js", "/icon.svg", "/import-manifest.json", "/import.js", "/import.html", "/import-ui.js"}
 class Handler(SimpleHTTPRequestHandler):
     def end_headers(self):
         self.send_header("Access-Control-Allow-Origin", "*")
@@ -30,6 +30,7 @@ if __name__ == "__main__":
     root = str(Path(__file__).resolve().parent)
     server = ThreadingHTTPServer(("127.0.0.1", 8765), partial(Handler, directory=root))
     print("Install this manifest in Penpot: http://localhost:8765/manifest.json", flush=True)
+    print("One-time source importer: http://localhost:8765/import-manifest.json", flush=True)
     print("Leave this window open. Ctrl+C stops the server.", flush=True)
     try:
         server.serve_forever()
