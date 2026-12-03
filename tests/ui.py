@@ -176,8 +176,8 @@ def check_ui(size, display, language):
             assert log.read_text().splitlines() == ["light-on"], log.read_text()
             assert (fake / "brightness").read_text().strip() == "37"
             time.sleep(.4)
-            # The handle follows real pointer motion before release; hardware
-            # brightness does not change until release, even outside the track.
+            # Both the handle and hardware follow pointer motion before release,
+            # even outside the track.
             capture("light-drag-before")
             bulb_crop=f"56x62+{width-162}+0"
             assert signature("quick-settings",bulb_crop)!=signature("light-drag-before",bulb_crop),"Frontlight icon did not follow power state"
@@ -188,15 +188,16 @@ def check_ui(size, display, language):
             capture("light-drag-preview")
             crop=f"{track_w}x64+{track_x}+{track_y-32}"
             assert signature("light-drag-before",crop)!=signature("light-drag-preview",crop),"Handle did not follow motion"
-            assert (fake/"brightness").read_text().strip()=="37"
-            assert log.read_text().splitlines()==["light-on"],log.read_text()
+            wait(lambda:(fake/"brightness").read_text().strip()=="100","Hardware brightness follows held slider")
+            assert log.read_text().splitlines()==["light-on","light-level 100"],log.read_text()
             run("xdotool","mouseup","1")
-            wait(lambda:(fake/"brightness").read_text().strip()=="100","Brightness committed at release")
+            time.sleep(.4)
+            assert (fake/"brightness").read_text().strip()=="100"
             assert log.read_text().splitlines()==["light-on","light-level 100"],log.read_text()
             time.sleep(.4)
             # A hold opens Display without dispatching the short light toggle.
             run("xdotool","mousemove",str(light_x),str(qy+52),"mousedown","1")
-            time.sleep(.65)
+            wait(lambda:not visible("Kaarne Quick Settings"),"Hold opens Display before release")
             run("xdotool","mouseup","1")
             time.sleep(.3)
             assert log.read_text().splitlines()==["light-on","light-level 100"]

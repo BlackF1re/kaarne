@@ -1211,3 +1211,6 @@ msgstr "Недопустимое значение"
 
 msgid "Unable to open directory"
 msgstr "Не удалось открыть каталог"
+
+msgid "Settings action failed; re-reading actual values"
+msgstr "Не удалось применить настройки; считываем фактические значения"

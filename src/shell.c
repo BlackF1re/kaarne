@@ -3136,7 +3136,7 @@ static void event(Shell *s,XEvent *e){
             if(tab_more_pressed&&!ku_contains(tab_more,e->xmotion.x,e->xmotion.y))tab_cancel();
         }
         if(!slider.drag.active&&(e->xmotion.state&Button1Mask)&&pressed_window==overlay&&
-           !ku_contains(pressed_target.rect,e->xmotion.x,e->xmotion.y))ku_cancel(&s->input);
+           !ku_contains(pressed_target.rect,e->xmotion.x,e->xmotion.y)){pressed_window=None;ku_cancel(&s->input);}
         slider_motion(s,&e->xmotion);break;
     case KeyPress:key(s,&e->xkey);break;
     case PropertyNotify:
