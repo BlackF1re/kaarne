@@ -104,7 +104,7 @@ static void extension_view(Shell *s){
             ku_field(&s->ui,entry,ready?f->input:_("Unknown"),ready?flags(s):KU_UNAVAILABLE);target_enabled(s,entry,EXT_TEXT,i,ready);
             ku_icon_button(&s->ui,browse,KU_FOLDER,ready?flags(s):KU_UNAVAILABLE);target_enabled(s,browse,EXT_FILE,i,ready);
         }else if(f->type==KS_TEXT||f->type==KS_SECRET){
-            const char *label=f->type==KS_SECRET?(f->input[0]?"********":""):f->input;
+            const char *label=f->type==KS_SECRET?(f->input&&f->input[0]?"********":""):f->input;
             ku_field(&s->ui,r,ready?label:_("Unknown"),ready?flags(s):KU_UNAVAILABLE);
             target_enabled(s,r,EXT_TEXT,i,ready);
         }else if(f->type==KS_STATUS){

@@ -15,9 +15,22 @@ static bool ident(const char *s){
     size_t n=strlen(s);
     return n>0&&n<64&&strspn(s,"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_.-")==n;
 }
+/* Reject control characters, overlong encodings, surrogates and invalid UTF-8. */
 static bool plain(const char *s,size_t max){
-    if(strlen(s)>=max)return false;
-    for(;*s;s++)if((unsigned char)*s<32||(unsigned char)*s==127)return false;
+    if(!s||strlen(s)>=max)return false;
+    const unsigned char *p=(const unsigned char *)s;
+    while(*p){
+        unsigned c=*p++;
+        if(c<32||c==127)return false;
+        if(c<128)continue;
+        unsigned n,cp,min;
+        if(c>=0xc2&&c<=0xdf){n=1;cp=c&31;min=0x80;}
+        else if(c>=0xe0&&c<=0xef){n=2;cp=c&15;min=0x800;}
+        else if(c>=0xf0&&c<=0xf4){n=3;cp=c&7;min=0x10000;}
+        else return false;
+        while(n--){if((*p&0xc0)!=0x80)return false;cp=(cp<<6)|(*p++&63);}
+        if(cp<min||cp>0x10ffff||(cp>=0xd800&&cp<=0xdfff))return false;
+    }
     return true;
 }
 static bool integer(const char *s,int lo,int hi,int *v){
@@ -94,12 +107,19 @@ bool ks_file_list(KsField *f,const char *dir){
 static void wipe(char *s,size_t n){volatile char *p=s;while(n--)*p++=0;}
 void ks_clear_input(KsPage *p){
     if(!p)return;
-    for(int i=0;i<p->count;i++)if(p->fields[i].type==KS_SECRET)wipe(p->fields[i].input,sizeof p->fields[i].input);
+    for(int i=0;i<p->count;i++)if(p->fields[i].type==KS_SECRET&&p->fields[i].input)wipe(p->fields[i].input,KS_VALUE);
+}
+static void field_state_clear(KsField *f){
+    if(f->input){wipe(f->input,KS_VALUE);free(f->input);f->input=NULL;}
+    free(f->status);f->status=NULL;
 }
 void ks_unload(KsPage *p){
     if(!p)return;
     ks_clear_input(p);p->loaded=false;p->refresh=false;p->failed=false;
-    for(int i=0;i<p->count;i++)if(p->fields[i].dynamic||p->fields[i].type==KS_FILE)options_clear(&p->fields[i]);
+    for(int i=0;i<p->count;i++){
+        KsField *f=&p->fields[i];field_state_clear(f);
+        if(f->dynamic||f->type==KS_FILE)options_clear(f);
+    }
 }
 static int field_index(const KsPage *p,const char *id){
     for(int i=0;i<p->count;i++)if(!strcmp(p->fields[i].id,id))return i;
@@ -115,7 +135,7 @@ void ks_free(KsCatalog *c){
         KsPage *p=c->pages[i];
         for(int j=0;j<p->count;j++){
             KsField *f=&p->fields[j];
-            options_clear(f);wipe(f->input,sizeof f->input);
+            options_clear(f);field_state_clear(f);
             free(f->id);free(f->label);free(f->suffixes);
         }
         free(p->fields);free(p->id);free(p->label);free(p->slot);free(p->parent);free(p->icon);free(p->confirm);free(p->provider);free(p);
@@ -126,23 +146,10 @@ int ks_find(const KsCatalog *c,const char *id){
     if(c)for(int i=0;i<c->count;i++)if(!strcmp(c->pages[i]->id,id))return i;
     return -1;
 }
-/* External and builtin catalogs have separate backend identity. A provider
- * cannot acquire builtin authority by using a matching page ID. */
-KsCatalog *ks_merge(KsCatalog *external,KsCatalog *builtin){
-    if(!builtin)return external;
-    for(int i=0;i<builtin->count;i++)builtin->pages[i]->builtin=true;
-    if(!external)return builtin;
-    /* Reject collisions, not just the colliding page: a partial tree can orphan children. */
-    if(external->count+builtin->count>KS_PAGES){ks_free(external);return builtin;}
-    for(int i=0;i<external->count;i++)if(ks_find(builtin,external->pages[i]->id)>=0||(!strcmp(external->pages[i]->slot,"-")?false:ks_slot(builtin,external->pages[i]->slot)>=0)){ks_free(external);return builtin;}
-    for(int i=0;i<builtin->count;){
-        KsPage *p=builtin->pages[i];
-        if(external->count==KS_PAGES||ks_find(external,p->id)>=0){i++;continue;}
-        external->pages[external->count++]=p;
-        memmove(&builtin->pages[i],&builtin->pages[i+1],(size_t)(builtin->count-i-1)*sizeof p);
-        builtin->count--;
-    }
-    ks_free(builtin);return external;
+KsCatalog *ks_builtin(const char *path,bool russian){
+    KsCatalog *c=ks_load(path,russian);
+    if(c)for(int i=0;i<c->count;i++)c->pages[i]->builtin=true;
+    return c;
 }
 int ks_slot(const KsCatalog *c,const char *slot){
     if(c)for(int i=0;i<c->count;i++)if(!strcmp(c->pages[i]->slot,slot))return i;
@@ -196,7 +203,7 @@ static bool valid_page(const KsPage *p){
 }
 KsCatalog *ks_load(const char *path,bool russian){
     if(!path||path[0]!='/')return NULL;
-    FILE *file=fopen(path,"r");if(!file)return NULL;
+    FILE *file=fopen(path,"r");if(!file){fprintf(stderr,"kaarne: cannot read settings manifest %s: %s\n",path,strerror(errno));return NULL;}
     KsCatalog *c=calloc(1,sizeof *c);
     if(!c){fclose(file);return NULL;}
     c->current=c->choice=c->job_page=c->confirm_field=c->edit_field=c->gesture_key=-1;
@@ -330,7 +337,8 @@ bool ks_changed(const KsPage *p){
     if(!p||!p->loaded)return false;
     for(int i=0;i<p->count;i++){
         const KsField *f=&p->fields[i];
-        if(f->type==KS_TEXT||f->type==KS_FILE||f->type==KS_SECRET){if(strcmp(f->input,f->status))return true;}
+        if(f->type==KS_SECRET){if(f->input&&*f->input)return true;}
+        else if(f->type==KS_TEXT||f->type==KS_FILE){if(strcmp(f->input,f->status))return true;}
         else if(f->type!=KS_ACTION&&f->type!=KS_STATUS&&f->actual!=f->draft)return true;
     }
     return false;
@@ -345,7 +353,7 @@ const char *ks_value(const KsField *f,char *buf,size_t n){
 }
 bool ks_state(KsPage *p,const char *data,size_t len){
     if(!p)return false;
-    p->loaded=false;ks_clear_input(p);
+    ks_unload(p);
     if(len>524288||(len&&!data)||(len&&memchr(data,0,len)))return false;
     bool seen[KS_FIELDS]={0};int values[KS_FIELDS]={0};
     char status[KS_FIELDS][KS_VALUE]={{0}};
@@ -391,8 +399,17 @@ bool ks_state(KsPage *p,const char *data,size_t len){
     for(int i=0;i<p->count;i++)if(p->fields[i].type!=KS_ACTION&&p->fields[i].type!=KS_SECRET&&!seen[i])return false;
     for(int i=0;i<p->count;i++){
         KsField *f=&p->fields[i];f->actual=f->draft=values[i];
-        memcpy(f->status,status[i],sizeof f->status);
-        if(f->type==KS_TEXT||f->type==KS_FILE)memcpy(f->input,f->status,sizeof f->input);
+        bool textual=f->type==KS_TEXT||f->type==KS_FILE;
+        if(textual||f->type==KS_STATUS){
+            f->status=calloc(KS_VALUE,1);
+            if(!f->status){ks_unload(p);return false;}
+            memcpy(f->status,status[i],KS_VALUE);
+        }
+        if(textual||f->type==KS_SECRET||f->type==KS_NUMBER){
+            f->input=calloc(KS_VALUE,1);
+            if(!f->input){ks_unload(p);return false;}
+            if(textual)memcpy(f->input,f->status,KS_VALUE);
+        }
     }
     p->loaded=true;return true;
 }

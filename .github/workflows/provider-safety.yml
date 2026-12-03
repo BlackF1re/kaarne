@@ -1,0 +1,14 @@
+name: Provider safety
+on:
+  pull_request:
+  push:
+    branches: [main, 'stabilize/**']
+jobs:
+  parser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 tests/check-provider-icons.py
+      - run: |
+          cc -std=c11 -g -O1 -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/settings-provider.c src/settings-provider.c -o /tmp/provider-test
+          /tmp/provider-test

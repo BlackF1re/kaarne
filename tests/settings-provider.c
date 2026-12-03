@@ -17,7 +17,13 @@ int main(void){
     KsCatalog *c=ks_load(path,true);assert(c&&c->count==1&&ks_slot(c,"usb")==0);
     KsPage *p=c->pages[0];assert(!strcmp(p->label,"Устройство")&&!strcmp(p->icon,"drive-removable-media")&&!strcmp(p->parent,"root"));
     const char *state="value\tmode\ta\nvalue\tlimit\t15\nvalue\tactive\t1\nvalue\tstate\tReady\ndisabled\tmode\tb\n";
+    assert(!p->fields[0].input&&!p->fields[0].status);
     assert(ks_state(p,state,strlen(state)));assert(!ks_changed(p));
+    assert(!p->fields[0].input&&!p->fields[0].status);
+    assert(p->fields[1].input&&!p->fields[1].status);
+    assert(p->fields[3].status&&!p->fields[3].input);
+    ks_unload(p);assert(!p->fields[1].input&&!p->fields[3].status);
+    assert(ks_state(p,state,strlen(state)));
     assert(!ks_valid(&p->fields[0],1));assert(!ks_valid(&p->fields[1],31));
     p->fields[1].draft=20;assert(ks_changed(p));
     char val[32];assert(!strcmp(ks_value(&p->fields[1],val,sizeof val),"20"));
@@ -32,6 +38,8 @@ int main(void){
     strcpy(p->fields[2].input,"secret");assert(ks_changed(p));
     assert(!strcmp(ks_value(&p->fields[2],val,sizeof val),"-"));
     ks_clear_input(p);assert(!ks_changed(p));
+    const char *invalid="option\tnet\t/a/b\t\xc0\xaf\nvalue\tnet\t/a/b\nvalue\tname\tExample\n";
+    assert(!ks_state(p,invalid,strlen(invalid)));
     ks_free(c);
     f=fopen(path,"w");assert(f);fputs("version\t2\nsection\tvendor.menu\t0\t-\tdisplay\tvideo-display\tMenu\tMenu\t\t\nend\npage\tvendor.child\t0\t-\tvendor.menu\tbattery\tChild\tChild\t\t\nfield\tstatus\tstatus\tState\tState\nend\n",f);assert(!fclose(f));
     c=ks_load(path,false);assert(c&&c->count==2&&c->pages[0]->section&&ks_has_children(c,"vendor.menu"));ks_free(c);

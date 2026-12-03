@@ -12,7 +12,7 @@ typedef struct {
     int min,max,step,option_count,actual,draft;
     KsOption *options;
     bool dynamic;
-    char status[KS_VALUE], input[KS_VALUE];
+    char *status, *input; /* Allocated only for applicable types on an open page. */
 } KsField;
 typedef struct {
     char *id,*label,*slot,*parent,*icon,*confirm,*provider;
@@ -31,7 +31,7 @@ typedef struct {
 KsCatalog *ks_load(const char *path,bool russian);
 void ks_free(KsCatalog *);
 int ks_find(const KsCatalog *,const char *);
-KsCatalog *ks_merge(KsCatalog *,KsCatalog *);
+KsCatalog *ks_builtin(const char *,bool);
 KsCatalog *ks_discover(KsCatalog *,const char *,bool);
 void ks_clear_input(KsPage *);
 void ks_unload(KsPage *);

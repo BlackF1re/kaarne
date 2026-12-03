@@ -104,12 +104,11 @@ Panels → Application tabs and Status labels configure optional tabs, edge, thi
 An optional `KAARNE_TOUCH_POWER_STATE` readable file containing 0 or 1 and a platform `touch-toggle` command expose a hardware power switch, not XInput event suppression. Assign the action to a physical key gesture or the power key in System settings. It is not a default binding. Hardware autorepeat cannot toggle the state repeatedly. Re-enabling works even under a foreign keyboard grab without sending synthetic input or unlocking the session. Pending requests wait for existing platform jobs. A session with no provider does not advertise the action.
 
 
-Companion windows identify themselves through stable ASCII `WM_CLASS` values (KaarneSystemSettings and KaarneKeyBindings), not the localized title or the PID of an inner Tk window. Integration tests independently verify direct installed launch and settings-menu launch and dump the actual X11 window tree on timeout.
 
 
 ### UI v7 boundary
 
-Kaarne UI does not identify the board. The USB page is offered only with the existing neutral tether provider; hardware gadget configuration remains external. Device-specific tools belong in the XDG application catalog (the old adapter contract remains available for compatibility). The public session name is Kaarne UI; executable names, configuration and XDG desktop identifiers remain compatible. Settings authorization and critical power policies remain with the OS. The named icon lookup uses the same helper and theme selection as application icons; no SVG engine is added to the resident shell.
+Kaarne UI does not identify the board. The USB page is offered only with the existing neutral tether provider; hardware gadget configuration remains external. Device-specific settings belong in independent Settings Provider modules; standalone user applications belong in the XDG catalog. Settings authorization and critical power policies remain with the OS. The named icon lookup uses the same helper and theme selection as application icons; no SVG engine is added to the resident shell.
 
 The optional `KAARNE_ICON_THEME` environment override takes precedence over `$XDG_CONFIG_HOME/kaarne/icon-theme` and GTK's icon theme. Unresolved named UI icons fall back to the installed `KaarneUI` symbolic theme, then the native fallback. Assets are decoded only by the disposable helper.
 
@@ -118,7 +117,7 @@ The short-lived Wi-Fi helper supports `ssid IFACE` through the read-only Network
 The shared backdrop filter evaluates the same reflected checkerboard/3×3 integer kernel using cached horizontal rows and a palette; exact output is compared to the original scalar reference in tests/visual.c. X11 strips remain bounded; no renderer-specific code or new dependency.
 
 
-Application DPI preview changes only Xft.dpi and requires confirmation in 10 seconds. Cancellation restores the previous actual X resource (including an absent override) without touching unrelated resources. Custom UI fonts are imported from bounded local TTF/OTF files, validated by Fontconfig and stored per user. Native Xft clients load the selected file through Fontconfig; existing shell reloads its font on closing the settings window. Other already-running clients may need reopening. The About section uses the repository banner and `/etc/os-release`, not hard-coded distribution or hardware values. Storage reads all disks and partitions using lsblk, but mounts only validated removable devices via the installed authorized backend.
+Application DPI changes Xft.dpi for newly opened applications after explicit confirmation. Custom UI fonts are imported from bounded local TTF/OTF files, validated by Fontconfig and stored per user. Native Xft clients load the selected file through Fontconfig; existing shell reloads its font on closing the settings window. Other already-running clients may need reopening. The About section reads `/etc/os-release` and kernel information through the built-in provider. Storage reads all disks and partitions using lsblk, but mounts only validated removable devices via the installed authorized backend.
 
 ## Native settings
 

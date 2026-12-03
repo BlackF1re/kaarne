@@ -134,10 +134,34 @@ static bool keyboard_write(int n,char **v){
     if(!EXACT("hold","double","height","numbers","gap","repeat","layouts","variants"))return false;
     int a[6],lo[]={200,150,22,0,2,50},hi[]={1200,700,42,1,14,500};
     for(int i=0;i<6;i++)if(!integer(v[2*i+1],lo[i],hi[i],&a[i]))return false;
-    if(!apply_xkb(v[13],v[15]))return false;
-    g_autofree char *layout=g_strdup_printf("%s\n%s\n",v[13],v[15]);
-    g_autofree char *keys=g_strdup_printf("%d %d %d %d %d %d\n",a[0],a[1],a[2],a[3],a[4],a[5]);
-    return save("xkb-layouts.conf",layout)&&save("keyboard.conf",keys)&&DO("kaarne-keyboard","--reload");
+    /* Snapshot the live map and both preferences before the first mutation. */
+    g_autofree char *query=RUN("setxkbmap","-query");
+    if(!query)return false;
+    g_autofree char *old_layout=property(query,"layout",':'),*old_variant=property(query,"variant",':');
+    if(!xkb_names(old_layout,old_variant))return false;
+    const char *names[]={"xkb-layouts.conf","keyboard.conf"};
+    char *saved[2]={NULL,NULL};
+    bool snapshot=true;
+    for(int i=0;i<2;i++){
+        g_autofree char *path=cfg(names[i]);GError *err=NULL;
+        if(!g_file_get_contents(path,&saved[i],NULL,&err)){
+            if(!g_error_matches(err,G_FILE_ERROR,G_FILE_ERROR_NOENT))snapshot=false;
+            g_clear_error(&err);
+        }
+    }
+    bool ok=false;
+    if(snapshot&&xkb_names(v[13],v[15])){
+        g_autofree char *layout=g_strdup_printf("%s\n%s\n",v[13],v[15]);
+        g_autofree char *keys=g_strdup_printf("%d %d %d %d %d %d\n",a[0],a[1],a[2],a[3],a[4],a[5]);
+        ok=apply_xkb(v[13],v[15])&&save(names[0],layout)&&save(names[1],keys)&&DO("kaarne-keyboard","--reload");
+        if(!ok){
+            bool restored=apply_xkb(old_layout,old_variant);
+            for(int i=0;i<2;i++)if(!(saved[i]?save(names[i],saved[i]):clear_pref(names[i])))restored=false;
+            if(!DO("kaarne-keyboard","--reload"))restored=false;
+            if(!restored)fprintf(stderr,"kaarne: keyboard rollback incomplete; re-read actual state\n");
+        }
+    }
+    g_free(saved[0]);g_free(saved[1]);return ok;
 }
 static bool clock_read(void){
     g_autofree char *out=RUN("timedatectl","show","-p","Timezone","-p","NTP","-p","NTPSynchronized");

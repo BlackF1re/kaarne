@@ -1640,17 +1640,6 @@ static void lock_settings_view(Shell *s){
     int y=heading(s,_("Screen lock"),1);
     if(has_program("kaarne-lock-settings"))settings_row(s,(KuRect){24,y,s->w-48,64},_("PIN and pattern settings"),"@system-lock-screen",KU_POWER,LOCK_SETTINGS,0);
 }
-static void about_settings(Shell *s){
-    int y=heading(s,_("About system"),1);
-    text(s,(KuRect){24,y,s->w-48,48},KU_TITLE,KU_INK,"Kaarne UI 0.2.1");y+=56;
-    struct utsname u;
-    if(uname(&u)==0){
-        text(s,(KuRect){24,y,s->w-48,40},KU_BODY,KU_INK,u.sysname);y+=44;
-        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,u.release);y+=44;
-        text(s,(KuRect){24,y,s->w-48,40},KU_SECONDARY,KU_MUTED,u.machine);y+=48;
-    }
-    settings_row(s,(KuRect){24,y,s->w-48,64},_("System status"),"@utilities-system-monitor",KU_SETTINGS,GO,STATUS);
-}
 static const char *lock_command(void){
     const char *p=getenv("KAARNE_LOCK_COMMAND");
     return p&&*p?p:access("/usr/bin/xsecurelock",X_OK)==0?"/usr/bin/kaarne-lock":NULL;
@@ -1681,7 +1670,7 @@ static void body(Shell *s){
     case WIDGETS:widgets(s);break;case WIDGET_SETTINGS:widget_settings(s);break;case STATUS:status_view(s);break;
     case PROPERTIES:properties(s);break;case POWER:power(s);break;case POWER_SETTINGS:power_settings(s);break;case POWERSAVE:powersave_settings(s);break;
     case DISPLAY_SETTINGS:display_settings(s);break;case NETWORK_SETTINGS:network_settings(s);break;
-    case EXT_SETTINGS_VIEW:extension_view(s);break;case USB_SETTINGS:usb_settings(s);break;case ABOUT_SETTINGS:about_settings(s);break;case LOCK_VIEW:lock_settings_view(s);break;
+    case EXT_SETTINGS_VIEW:extension_view(s);break;case USB_SETTINGS:usb_settings(s);break;case LOCK_VIEW:lock_settings_view(s);break;
     case IDLE_DIM_SETTINGS:idle_dim_settings(s);break;
     case IDLE_BLANK_SETTINGS:case IDLE_SLEEP_SETTINGS:case IDLE_OFF_SETTINGS:idle_timeout_settings(s,s->view);break;
     case FOLDER:folder_view(s);break;case FOLDER_CHOOSE:choose_folder(s);break;
@@ -2460,8 +2449,8 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         KsPage *p=extension_page(s);if(!p||!p->loaded||p->refresh||extension_busy(s)||arg<0||arg>=p->count)break;
         KsField *f=&p->fields[arg];if(f->type!=KS_TEXT&&f->type!=KS_FILE&&f->type!=KS_SECRET&&f->type!=KS_NUMBER)break;
         if(s->extensions->edit_field==arg)break;
-        if(f->type==KS_NUMBER)snprintf(f->input,sizeof f->input,"%d",f->draft);
-        if(!ku_edit_init(&s->form_edit,f->input,sizeof f->input))break;
+        if(f->type==KS_NUMBER)snprintf(f->input,KS_VALUE,"%d",f->draft);
+        if(!ku_edit_init(&s->form_edit,f->input,KS_VALUE))break;
         s->extensions->edit_field=arg;edit_keyboard(s,1);if(s->ic)XSetICFocus(s->ic);break;}
     case EXT_TEXT_DONE:if(s->extensions){
         KsPage *p=extension_page(s);int i=s->extensions->edit_field;
@@ -2503,7 +2492,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             if(f->options[arg].directory){
                 if(ks_file_list(f,selected)){snprintf(c->directory,sizeof c->directory,"%s",selected);s->app_page=0;}
                 else snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));
-            }else{snprintf(f->input,sizeof f->input,"%s",selected);ks_file_close(f);c->choice=-1;s->app_page=c->return_page;}
+            }else{snprintf(f->input,KS_VALUE,"%s",selected);ks_file_close(f);c->choice=-1;s->app_page=c->return_page;}
             break;
         }
 if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],arg)){p->fields[i].draft=arg;edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};}break;}
@@ -3187,7 +3176,7 @@ int main(int argc,char **argv){
     const char *lang=getenv("LANGUAGE");if(!lang||!*lang)lang=setlocale(LC_MESSAGES,NULL);
     bool russian=lang&&!strncmp(lang,"ru",2);
     const char *provider_dir=getenv("KAARNE_PROVIDER_DIR");
-    s->extensions=ks_discover(ks_merge(NULL,ks_load("/usr/share/kaarne/builtin-settings.tsv",russian)),provider_dir?provider_dir:"/usr/share/kaarne/providers.d",russian);
+    s->extensions=ks_discover(ks_builtin("/usr/share/kaarne/builtin-settings.tsv",russian),provider_dir?provider_dir:"/usr/share/kaarne/providers.d",russian);
     (void)ks_buttons(s->extensions,getenv("KAARNE_BUTTON_CATALOG"),russian);
     s->tether_state=-1;s->job.fd=s->settings_job.fd=s->light_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
     config_load(s);s->page=s->start_page;ku_edit_init(&s->edit,s->query,sizeof s->query);

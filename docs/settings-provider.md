@@ -11,7 +11,7 @@ manifest	/usr/share/vendor/settings.tsv
 exec	/usr/libexec/vendor/settings-provider
 ```
 
-Kaarne discovers descriptors in filename order at session start. Each page is bound to its own executable; a malformed or colliding module is rejected independently and reported on stderr. No global platform adapter is needed for settings. KAARNE_PROVIDER_DIR overrides the descriptor directory for development and tests. State is read only when a page opens.
+Kaarne discovers descriptors in filename order at session start. Each page is bound to its own executable; a malformed or colliding module is rejected independently and reported on stderr. No global platform adapter is needed for settings. KAARNE_PROVIDER_DIR overrides the descriptor directory for development and tests. State is read only when a page opens; text buffers and dynamic choices are released when it closes.
 
 ## Manifest
 
