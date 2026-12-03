@@ -1223,3 +1223,6 @@ msgstr "Открыть документ"
 
 msgid "Apply or refresh changes before switching selection"
 msgstr "Примени или сбрось изменения перед сменой выбора"
+
+msgid "Settings saved. Restart the desktop now? This closes graphical applications."
+msgstr "Настройки сохранены. Перезапустить рабочий стол? Все графические приложения будут закрыты."

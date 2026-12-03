@@ -184,7 +184,7 @@ int extension_command(Shell *s,int kind,int page,int field){
     }else return 0;
     args[n]=NULL;
     if(!start_input(s,kind,args,secret))return 0;
-    ks_clear_input(p);s->extensions->job_page=page;
+    ks_clear_input(p);s->extensions->job_page=page;s->extensions->job_field=field;
     if(kind==KS_WRITE_JOB)s->settings_job.deadline=now_ms()+120000;
     return 1;
 }
@@ -209,13 +209,17 @@ static void extension_result(Shell *s,int kind,int result,const char *data,size_
         }
      }else if(kind==KS_READ_JOB){
         p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;
+        if(c->restart_pending){
+            if(p->loaded&&c->restart_pending==c->current+1&&c->pages[c->current]==p&&s->view==EXT_SETTINGS_VIEW)s->confirm=7;
+            c->restart_pending=0;
+        }
         if(p->loaded&&p->refresh_field){
             KsField *f=&p->fields[p->refresh_field-1];char buf[32];
             const char *v=ks_value(f,buf,sizeof buf);
             if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
         }
     }
-    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
+    else{if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)c->restart_pending=c->current+1;p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
     if(!file||!*file||s->settings_job.kind==KS_WRITE_JOB)return 0;

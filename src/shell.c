@@ -46,7 +46,7 @@ enum {
     FOLDER_OPEN, FOLDER_NEW, FOLDER_RENAME, FOLDER_DISSOLVE, FOLDER_ADD, FOLDER_REMOVE,
     FOLDER_SELECT, SHORTCUT_NEW, SHORTCUT_EDIT, FORM_FIELD, FORM_SAVE, FORM_CANCEL,
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
-    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, TETHER_ACTION, NETWORK_REFRESH, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE, EXT_FILTER, EXT_GESTURE, EXT_GESTURE_PICK, EXT_FILE, EXT_SLIDER
+    FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, TETHER_ACTION, NETWORK_REFRESH, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE, EXT_FILTER, EXT_GESTURE, EXT_GESTURE_PICK, EXT_FILE, EXT_SLIDER, EXT_DIRECT_OPTION
 };
 enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
@@ -1685,7 +1685,7 @@ static void modal_draw(Shell *s){
     ku_target(&s->ui,modal);
     int w=max(1,min(modal_w-48,640)),x=(modal_w-w)/2;
     const char *detail=s->confirm==1?_("Restart the device?"):s->confirm==2?_("Power off the device?"):
-        s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->confirm==5?_("End the desktop session?"):s->confirm==6&&extension_page(s)?extension_page(s)->confirm:s->message;
+        s->confirm==3?_("Remove page and move its shortcuts?"):s->confirm==4?_("Dissolve folder and keep its shortcuts?"):s->confirm==5?_("End the desktop session?"):s->confirm==6&&extension_page(s)?extension_page(s)->confirm:s->confirm==7?_("Settings saved. Restart the desktop now? This closes graphical applications."):s->message;
     char lines[128][256]={{0}};
     int count=tab_wrap(&s->ui,detail,max(1,w-48),lines);
     int lh=max(32,32*s->font_percent/100);
@@ -1696,7 +1696,7 @@ static void modal_draw(Shell *s){
     for(int i=0;i<shown;i++)text(s,(KuRect){x+24,y+80+i*lh,w-48,lh},KU_SECONDARY,KU_INK,i==shown-1&&shown<count?"…":lines[i]);
     if(s->confirm){
         button(s,(KuRect){x+24,y+152+extra,(w-56)/2,64},_("Cancel"),KU_SECONDARY_BUTTON,DISMISS,0);
-        button(s,(KuRect){x+32+(w-56)/2,y+152+extra,(w-56)/2,64},_("Confirm"),KU_PRIMARY,CONFIRM,0);
+        button(s,(KuRect){x+32+(w-56)/2,y+152+extra,(w-56)/2,64},s->confirm==7?_("Restart") : _("Confirm"),KU_PRIMARY,CONFIRM,0);
     }else button(s,(KuRect){x+24,y+152+extra,w-48,64},_("Close"),KU_PRIMARY,DISMISS,0);
     s->dirty=0;s->damage=(KuRect){0};
 }
@@ -2243,7 +2243,7 @@ static void history_push(int view){
     }
     history[history_count++]=view;
 }
-static bool navigation_busy(Shell *s){return (s->view==SHORTCUT&&s->job.kind==6)||s->settings_job.kind==KS_WRITE_JOB;}
+static bool navigation_busy(Shell *s){return (s->view==SHORTCUT&&s->job.kind==6)||s->settings_job.kind==KS_WRITE_JOB||(s->extensions&&s->extensions->restart_pending);}
 static void go(Shell *s,int view){
     if(view!=s->view&&navigation_busy(s))return;
     slider_cancel(s);
@@ -2291,9 +2291,16 @@ static void go(Shell *s,int view){
     if(view==PAGES&&!same&&!returning&&s->previous!=RENAME)selected_page=s->page;
     activate(s,s->win);s->dirty=1;s->damage=(KuRect){0};draw_panels(s,0,1);
 }
+static void cancel_extension_edit(Shell *s){
+    KsPage *p=extension_page(s);int i=s->extensions?s->extensions->edit_field:-1;
+    if(p&&p->autosave&&i>=0&&i<p->count){KsField *f=&p->fields[i];
+        if(f->type==KS_TEXT||f->type==KS_FILE)snprintf(f->input,KS_VALUE,"%s",f->status);
+        else if(f->type==KS_SECRET)ks_clear_input(p);
+    }
+}
 static void back_to(Shell *s,int fallback){
     if(navigation_busy(s))return;
-    if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->edit_field!=-1){s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
+    if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->edit_field!=-1){cancel_extension_edit(s);s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->gesture_key>=0){s->extensions->gesture_key=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->choice>=0){if(s->settings_job.kind==KS_FILE_JOB)settings_job_cancel(s);KsPage *p=extension_page(s);if(p&&s->extensions->choice<p->count)ks_file_close(&p->fields[s->extensions->choice]);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions){
@@ -2442,6 +2449,12 @@ static void extension_submit(Shell *s,int field){
     if(field>=0&&(field>=p->count||p->fields[field].type!=KS_ACTION||!ks_interactive(p,field)||ks_changed(p)))return;
     if(!extension_command(s,KS_WRITE_JOB,s->extensions->current,field))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 }
+static void extension_save(Shell *s){
+    KsPage *p=extension_page(s);
+    if(!p||!p->autosave||!ks_changed(p)||p->refresh||extension_busy(s))return;
+    if(*p->confirm){s->extensions->confirm_field=-1;s->confirm=6;}
+    else extension_submit(s,-1);
+}
 static void action(Shell *s,int a,int arg,KuRect r,int x){
     switch(a){
     case EXT_OPEN:open_extension(s,arg);break;
@@ -2460,6 +2473,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             f->draft=(int)n;
         }
         s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};
+        if(i>=0)extension_save(s);
     }break;
     case EXT_FILE:{
         KsPage *p=extension_page(s);KsCatalog *c=s->extensions;
@@ -2483,6 +2497,10 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     }break;
     case EXT_REFRESH:{KsPage *p=extension_page(s);if(p&&!extension_busy(s))p->refresh=true;break;}
     case EXT_CHOICE:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>=0&&arg<p->count&&ks_interactive(p,arg)&&p->fields[arg].type==KS_CHOICE){if(s->extensions->choice==arg){edit_keyboard(s,0);s->extensions->edit_field=-1;back_to(s,HOME);break;}s->extensions->choice=arg;s->extensions->filter[0]=0;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};}break;}
+    case EXT_DIRECT_OPTION:
+        if(!s->extensions)break;
+        s->extensions->choice=arg/KS_OPTIONS;s->extensions->return_page=s->app_page;arg%=KS_OPTIONS;
+        /* fall through */
     case EXT_OPTION:{KsPage *p=extension_page(s);int i=s->extensions?s->extensions->choice:-1;
         if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&p->fields[i].type==KS_FILE){
             KsField *f=&p->fields[i];KsCatalog *c=s->extensions;
@@ -2492,15 +2510,15 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             if(f->options[arg].directory){
                 if(extension_file_command(s,c->current,i,selected)){s->app_page=0;}
                 else snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));
-            }else{snprintf(f->input,KS_VALUE,"%s",selected);ks_file_close(f);c->choice=-1;s->app_page=c->return_page;}
+            }else{snprintf(f->input,KS_VALUE,"%s",selected);ks_file_close(f);c->choice=-1;s->app_page=c->return_page;extension_save(s);}
             break;
         }
 if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_valid(&p->fields[i],arg)){if(p->refresh_field==i+1&&p->fields[i].draft!=arg){
-            if(ks_changed(p)){snprintf(s->message,sizeof s->message,"%s",_("Apply or refresh changes before switching selection"));break;}
+            if(ks_changed(p)){snprintf(s->message,sizeof s->message,"%s",_("Apply or refresh changes before switching selection"));if(a==EXT_DIRECT_OPTION)s->extensions->choice=-1;break;}
             snprintf(s->extensions->read_value,sizeof s->extensions->read_value,"%s",p->fields[i].options[arg].id);p->refresh=true;
         }
-        p->fields[i].draft=arg;ks_apply_conditions(p);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};}break;}
-    case EXT_NUMBER:case EXT_SWITCH:{KsPage *p=extension_page(s);int i=a==EXT_NUMBER?arg/2:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)){KsField *f=&p->fields[i];int v=a==EXT_NUMBER?f->draft+(arg%2?f->step:-f->step):!f->draft;if(ks_valid(f,v)){f->draft=v;ks_apply_conditions(p);}}break;}
+        p->fields[i].draft=arg;ks_apply_conditions(p);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};extension_save(s);}break;}
+    case EXT_NUMBER:case EXT_SWITCH:{KsPage *p=extension_page(s);int i=a==EXT_NUMBER?arg/2:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)){KsField *f=&p->fields[i];int v=a==EXT_NUMBER?f->draft+(arg%2?f->step:-f->step):!f->draft;if(ks_valid(f,v)){f->draft=v;ks_apply_conditions(p);extension_save(s);}}break;}
     case EXT_APPLY:case EXT_INVOKE:{KsPage *p=extension_page(s);int field=a==EXT_APPLY?-1:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)){if(*p->confirm){s->extensions->confirm_field=field;s->confirm=6;}else extension_submit(s,field);}break;}
     case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;if(arg==APPS)open_catalog(s);else go(s,arg);break;
     case BACK:if(dropdown)close_dropdown(s);else back_to(s,HOME);break;
@@ -2528,7 +2546,11 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
         open_catalog(s);s->category=arg;history_count=n;history_push(origin);
         break;}
     case QUICK_OPEN:show_quick(s);break;
-    case DISMISS:s->confirm=0;s->message[0]=0;break;
+    case DISMISS:
+        if(s->confirm==6&&s->extensions&&s->extensions->confirm_field<0){
+            KsPage *p=extension_page(s);if(p&&p->autosave)p->refresh=true;
+        }
+        s->confirm=0;s->message[0]=0;break;
     case LOCK_SETTINGS:spawn_command(s,"/usr/bin/kaarne-lock-settings",NULL);break;
     case POWER_ACTION:if(arg==1){if(s->quick)show_quick(s);const char *p=lock_command();if(p)spawn_command(s,p,NULL);}else if(arg==7){request_sleep(s,false);}else s->confirm=arg-1;break;
     case IDLE_MINUTES:case IDLE_DIM_MINUTES:case IDLE_BLANK_MINUTES:case IDLE_OFF_MINUTES:idle_set_minutes(s,a,arg);break;
@@ -2546,6 +2568,11 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
             free(s->folder_names[current_folder-1]);s->folder_names[current_folder-1]=NULL;slots_index(s);config_save(s);back_to(s,HOME);
         }else if(s->confirm==5){logout_requested=true;s->running=0;}
         else if(s->confirm==6&&s->extensions)extension_submit(s,s->extensions->confirm_field);
+        else if(s->confirm==7&&s->extensions){
+            KsPage *p=extension_page(s);
+            if(p&&p->restart_field&&!extension_busy(s)&&!extension_command(s,KS_WRITE_JOB,s->extensions->current,p->restart_field-1))
+                snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
+        }
         s->confirm=0;break;
     case TOGGLE:
         if(arg==CFG_AUTO){s->auto_add=!s->auto_add;slots_reconcile(s);}
@@ -2676,7 +2703,7 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
             if(!save_shortcut(s,shortcut_id))snprintf(s->message,sizeof s->message,"%s",_("Application service is busy"));
             else {edit_keyboard(s,0);s->form_ready=0;}
         }break;
-    case KEY_DONE:if(s->view==EXT_SETTINGS_VIEW&&s->extensions)s->extensions->edit_field=-1;edit_keyboard(s,0);break;
+    case KEY_DONE:if(s->view==EXT_SETTINGS_VIEW&&s->extensions){cancel_extension_edit(s);s->extensions->edit_field=-1;}edit_keyboard(s,0);break;
     case DELETE_PAGE:
         if(page_count(s)>1){pending_power=arg;s->confirm=3;}
         else snprintf(s->message,sizeof s->message,"%s",_("At least one page is required"));
@@ -2712,7 +2739,7 @@ static KsField *provider_slider(Shell *s,Target t){
 static void slider_commit(Shell *s,Target t,int value){
     if(t.action!=EXT_SLIDER){commit_slider(s,t.action,value);return;}
     KsField *f=provider_slider(s,t);
-    if(f){f->draft=f->min+clamp(value,0,(f->max-f->min)/f->step)*f->step;ks_apply_conditions(extension_page(s));}
+    if(f){f->draft=f->min+clamp(value,0,(f->max-f->min)/f->step)*f->step;ks_apply_conditions(extension_page(s));extension_save(s);}
     s->dirty=1;s->damage=(KuRect){0};
 }
 static void slider_paint(Shell *s){
@@ -3285,7 +3312,7 @@ int main(int argc,char **argv){
             }
         }
         if(s->view==EXT_SETTINGS_VIEW&&s->visible&&s->settings_job.fd<0&&!session_suspending){
-            KsPage *p=extension_page(s);if(p&&p->refresh){p->refresh=false;p->failed=false;if(!extension_command(s,KS_READ_JOB,s->extensions->current,-1)){p->loaded=false;p->failed=true;}s->dirty=1;s->damage=(KuRect){0};}
+            KsPage *p=extension_page(s);if(p&&p->refresh){p->refresh=false;p->failed=false;if(!extension_command(s,KS_READ_JOB,s->extensions->current,-1)){p->loaded=false;p->failed=true;s->extensions->restart_pending=0;}s->dirty=1;s->damage=(KuRect){0};}
         }
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         if(!panel_mode&&!fullscreen_active&&!session_suspending&&s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&

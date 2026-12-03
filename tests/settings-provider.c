@@ -35,6 +35,13 @@ int main(void){
     assert(ks_state(p,state,strlen(state)));assert(!ks_changed(p));
     ks_free(c);
     f=fopen(path,"w");assert(f);
+    fputs("version\t2\npage\tvendor.auto\t0\t-\troot\tbattery\tAuto\tAuto\t\t\nfield\tvalue\tswitch\tValue\tValue\nfield\trestart\taction\tRestart\tRestart\nautosave\nrestart-after\trestart\nend\n",f);
+    assert(!fclose(f));c=ks_load(path,false);assert(c);p=c->pages[0];
+    assert(p->autosave&&p->restart_field==2&&!ks_visible(p,1));
+    state="value\tvalue\t1\n";assert(ks_state(p,state,strlen(state)));
+    assert(!ks_changed(p)&&ks_visible(p,0)&&!ks_interactive(p,1));
+    ks_free(c);
+    f=fopen(path,"w");assert(f);
     fputs("version\t2\npage\tvendor.dynamic\t0\t-\troot\tpreferences-system\tDynamic\tDynamic\t\t\nfield\tnet\tchoices\tNetwork\tNetwork\nfield\tname\ttext\tName\tName\nfield\tpassword\tsecret\tPassword\tPassword\nend\n",f);assert(!fclose(f));
     c=ks_load(path,false);assert(c);p=c->pages[0];
     state="option\tnet\t/a/b\tNetwork\nvalue\tnet\t/a/b\nvalue\tname\tExample\n";
