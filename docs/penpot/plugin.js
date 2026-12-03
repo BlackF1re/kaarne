@@ -60,9 +60,10 @@ function modelInventory(model){
  function checkOps(ops){
   if(!Array.isArray(ops))fail("Missing source ops");
   for(const o of ops){
-   if(!Array.isArray(o)||!["r","t","e","p","f","m","c","u","i"].includes(o[0]))fail("Unsupported source op");
+   if(!Array.isArray(o)||!["r","t","e","p","f","m","c","u","i","svg"].includes(o[0]))fail("Unsupported source op");
    if(o[0]==="u"){const c=byId.get(o[5]);if(!c||c.w!==o[3]||c.h!==o[4])fail("Invalid source component: "+o[5]);check(c)}
    if(o[0]==="i"&&!model.backdrops?.[o[5]])missing.add(o[5]);
+   if(o[0]==="svg"&&(!model.iconAssets?.[o[5]]||typeof P.createShapeFromSvg!=="function"))fail("Missing SVG asset or SVG import API: "+o[5]);
    if(o[0]==="t"&&o[10])fonts.set(o[9]+":"+o[8],[o[9],o[8]]);
   }
  }
@@ -135,7 +136,7 @@ async function importModel(model,ids,options={}){
   root.clipContent=false;
   await draw(root,c.ops,c.labels);const lib=P.library.local.createComponent([root]);
   if(!lib)fail("Component creation failed");
-  lib.path=(c.kind==="catalog"?"Kaarne / Controls / ":"Kaarne / Source instances / ")+c.family;lib.name=name;
+  lib.path=(c.kind==="catalog"?"Kaarne / Controls / ":c.kind==="icon"?"Kaarne / SVG icons / ":"Kaarne / Source instances / ")+c.family;lib.name=name;
   tag(lib,"source",cid);tag(lib,"model",modelKey);tag(lib.mainInstance(),"source",cid);
   masters.set(cid,lib);visiting.delete(cid);return lib;
  }
@@ -149,6 +150,14 @@ async function importModel(model,ids,options={}){
   else if(type==="m")mask(parent,v);
   else if(type==="c"){const [x,y,w,h,r,c,cx,cy,cw,ch]=v;const b=board(parent,cx,cy,cw,ch,"Native clip");rect(b,x-cx,y-cy,w,h,r,c)}
   else if(type==="u"){const [x,y,w,h,cid,ls]=v;const lib=await master(cid);const n=attach(lib.instance(),parent,x,y,w,h);tag(n,"source",cid);let j=0;walk([n],s=>{if(s.type==="text"&&j<ls.length){const a=ls[j++];if(s.characters!==a)s.characters=a}});count++}
+  else if(type==="svg"){
+   const [x,y,w,h,key]=v,original=model.iconAssets?.[key];if(!original)fail("Missing SVG "+key);
+   // The invisible viewport anchor preserves the original icon coordinate system.
+   const svg=original.replace(/<svg\b[^>]*>/,m=>m+'<rect x="0" y="0" width="'+w+'" height="'+h+'" fill="#000000" fill-opacity="0" stroke="none"/>');
+   const n=P.createShapeFromSvg(svg);if(!n)fail("SVG import failed: "+key);
+   if(Math.abs(n.width-w)>0.05||Math.abs(n.height-h)>0.05)fail("SVG viewport mismatch: "+key);
+   parent.appendChild(n);n.parentX=x;n.parentY=y;n.name=key;
+  }
   else if(type==="i"){const [x,y,w,h,key]=v;if(!model.backdrops?.[key])fail("Missing raster asset "+key);const n=rect(parent,x,y,w,h,0,238,"Source raster");if(!media.has(key))media.set(key,await P.uploadMediaData(key,decode(model.backdrops[key]),"image/png"));n.fills=[{fillImage:media.get(key),fillOpacity:1}]}
   else fail("Unsupported trace op "+type);
  }}

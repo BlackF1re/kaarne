@@ -19,7 +19,7 @@ wrap("import",async()=>{invalidate();if(!model)throw Error("Выбери model.j
 function requireModel(){if(!model||!modelKey)throw Error("Выбери model.json")}
 function batches(){
  const out=[],chunk=(xs,n)=>Array.from({length:Math.ceil(xs.length/n)},(_,i)=>xs.slice(i*n,(i+1)*n));
- for(const [kind,label] of [["trace","Source controls"],["catalog","Control catalogue"]]){
+ for(const [kind,label] of [["trace","Source controls"],["catalog","Control catalogue"],["icon","Symbolic SVG icons"]]){
   const list=model.components.filter(c=>(c.kind||"trace")===kind);
   for(const [i,part] of chunk(list,40).entries())out.push({mode:"library",ids:part.map(c=>c.id),name:"Kaarne / "+label+" / "+String(i+1).padStart(2,"0")});
  }
