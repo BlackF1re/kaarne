@@ -37,6 +37,10 @@ mkdir "$tmp/books"
 touch "$tmp/books/book.pdf"
 kaarne-file-picker "$tmp/books" pdf >"$tmp/picked" & picker=$!
 win=$(timeout 10 xdotool search --sync --onlyvisible --name '^Kaarne file picker
+xdotool windowfocus "$win" key Down Down Return
+timeout 10 sh -c 'while kill -0 "$1" 2>/dev/null; do sleep 0.1; done' sh "$picker"
+wait "$picker"
+test "$(cat "$tmp/picked")" = "$tmp/books/book.pdf"
 echo 'Native C settings backend and poweroff frame: OK'
  | head -1)
 xdotool windowfocus "$win" key Down Down Return
