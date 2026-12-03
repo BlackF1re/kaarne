@@ -28,13 +28,16 @@ static void fixture(Shell *s){
     setenv("KAARNE_REFRESH_COMMAND","/bin/true",1);
     setenv("KAARNE_LOCK_COMMAND","/usr/bin/kaarne-lock",1);
 }
+static int requested_page;
 static void render(Shell *s,const char *name,int view,int quick){
-    s->view=view;s->visible=1;s->quick=quick;s->app_page=0;s->damage=(KuRect){0};s->dirty=1;
+    s->app_page=requested_page;
+    s->view=view;s->visible=1;s->quick=quick;s->damage=(KuRect){0};s->dirty=1;
     filtered_epoch=UINT64_MAX;
     if(quick_backdrop){XDestroyWindow(s->d,quick_backdrop);quick_backdrop=None;}
     XUnmapWindow(s->d,overlay);
     trace_begin(s->d,s->root,root_w,root_h,name);
     body(s);panels(s);
+    trace_meta("shell",view,s->app_page,s->theme,quick);trace_meta("state",dropdown,s->confirm,s->list,keyboard);trace_meta("provider",s->extensions?s->extensions->current:-1,s->extensions?s->extensions->choice:-1,s->extensions?s->extensions->edit_field:-1,body_page_max);
     if(quick){assert(quick_background(s));XMapRaised(s->d,overlay);quick_draw(s);}
     if(s->confirm||*s->message)modal_open(s);
     XSync(s->d,False);
@@ -361,6 +364,11 @@ int main(int argc,char **argv){
     render(s,"Сеть",NETWORK_SETTINGS,0);
     render(s,"USB",USB_SETTINGS,0);
     render(s,"Блокировка",LOCK_VIEW,0);
+    render(s,"Навигационная панель — выбор стороны",NAV_SETTINGS,0);dropdown=1;render(s,"Навигационная панель — раскрытый список",NAV_SETTINGS,0);render(s,"Вкладки — раскрытый список",TABS_SETTINGS,0);render(s,"Статус — раскрытый список",STATUS_LABEL_SETTINGS,0);dropdown=0;
+    for(int cat=1;cat<=11;cat++){char n[128];snprintf(n,sizeof n,"Каталог — категория %d",cat);s->category=cat;render(s,n,APPS,0);}s->category=0;
+    s->form_ready=1;s->form_name[0]=s->form_exec[0]=s->form_path[0]=s->form_icon[0]=0;render(s,"Новый ярлык",SHORTCUT,0);
+    s->tabs_visible=1;geometry(s);render(s,"Рабочий стол — вкладки",HOME,0);s->tabs_visible=0;geometry(s);
+    for(int edge=0;edge<4;edge++){char n[128];s->status_position=edge;geometry(s);snprintf(n,sizeof n,"Быстрые настройки — сторона %d",edge);render(s,n,HOME,1);}s->status_position=1;geometry(s);
     s->idle_counter=0;
     audit_compact(s);audit_provider(s);audit_navigation(s);audit_transients(s);
     XCloseDisplay(s->d);return 0;

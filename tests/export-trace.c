@@ -117,3 +117,10 @@ void trace_polygon(KuCanvas *c,const XPoint *p,int n,KuColor col){
     if(!active)return;int x,y;offset(c->display,c->drawable,&x,&y);
     fprintf(logfile,"POLY\t%u",shade(c,col));for(int i=0;i<n;i++)fprintf(logfile,"\t%d,%d",x+p[i].x,y+p[i].y);fputc('\n',logfile);
 }
+
+int trace_control_begin(KuCanvas *c,const char *name,KuRect r,int a,int b,int f){
+    if(!active)return 0;int x,y;offset(c->display,c->drawable,&x,&y);
+    fprintf(logfile,"CONTROL\t%s\t%d\t%d\t%d\t%d\t%d\t%d\t%d\n",name,x+r.x,y+r.y,r.w,r.h,a,b,f);return 1;
+}
+void trace_control_end(int *p){if(*p&&active)fputs("ENDCONTROL\n",logfile);}
+void trace_meta(const char *key,int a,int b,int c,int d){if(active)fprintf(logfile,"META\t%s\t%d\t%d\t%d\t%d\n",key,a,b,c,d);}

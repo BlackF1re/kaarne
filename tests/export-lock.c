@@ -20,7 +20,11 @@ static void screen(Lock *l,const char *name,int stage,int pattern,int rows,int c
     if(blurred){l->backdrop=kv_backdrop(l->d,l->win);if(l->backdrop)XSetWindowBackgroundPixmap(l->d,l->win,l->backdrop);}
     trace_begin(l->d,l->win,l->w,l->h,name);
     if(l->backdrop)trace_image(getenv("KAARNE_LOCK_BACKDROP"),l->w,l->h);
-    draw(l);trace_end();
+    draw(l);trace_meta("lock",stage,pattern,rows,cols);
+    if(stage==0){trace_target(l->d,l->win,(KuRect){24,0,64,64},1,7,1,"lock-settings");for(int i=0;i<9;i++)trace_target(l->d,l->win,l->controls[i],1,i,1,"lock-settings");}
+    else if(pattern){trace_target(l->d,l->win,l->grid,2,0,1,"lock-pattern");for(int i=10;i<12;i++)trace_target(l->d,l->win,l->keys[i],3,i,1,"lock-key");}
+    else for(int i=0;i<12;i++)trace_target(l->d,l->win,l->keys[i],3,i,1,"lock-key");
+    trace_end();
 }
 int main(int argc,char **argv){
     if(argc!=4)return 2;

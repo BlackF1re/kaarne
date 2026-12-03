@@ -10,19 +10,57 @@ jobs:
       - uses: actions/checkout@v4
       - run: |
           apt-get update
-          apt-get install -y --no-install-recommends gcc make pkg-config libcrypt-dev libx11-dev libxext-dev libxtst-dev libxi-dev libxkbcommon-dev libatspi2.0-dev libxft-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev gettext locales xvfb xauth fonts-dejavu-core fonts-liberation python3 python3-pil imagemagick xsecurelock xdotool git
+          apt-get install -y --no-install-recommends gcc make pkg-config libcrypt-dev libx11-dev libxext-dev libxtst-dev libxi-dev libxkbcommon-dev libatspi2.0-dev libxft-dev libfontconfig-dev libglib2.0-dev libgdk-pixbuf-2.0-dev gettext locales xvfb xauth fonts-dejavu-core fonts-liberation python3 python3-pil imagemagick xsecurelock xdotool git x11-xkb-utils
           localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
-      - run: bash tests/export-ui.sh
+      - run: |
+          make -j2 all && make install
+          python3 tests/instrument-canvas.py src/canvas.c build/export-canvas.c
+      - name: Instrument control boundaries
+        run: |
+          python3 tests/instrument-controls.py build/export-canvas.c build/export-canvas2.c
+          python3 tests/instrument-controls.py src/controls.c build/export-controls.c
+          mv build/export-canvas2.c build/export-canvas.c
+      - name: Export semantic shell, lock, keyboard and picker
+        run: |
+          set -e
+          flags="-D_GNU_SOURCE -Iinclude -Isrc -Itests -O2"
+          common="build/export-canvas.c build/export-controls.c src/input.c tests/export-trace.c"
+          pkg="x11 xft fontconfig xext xtst xrender"
+          gcc $flags '-DLOCALEDIR="/usr/share/locale"' '-DKAARNE_HELPER="/usr/libexec/kaarne/desktop"' $(pkg-config --cflags $pkg) tests/export-shell.c src/catalog.c src/config.c src/battery.c src/settings-provider.c $common src/visual.c $(pkg-config --libs $pkg) -o build/export-shell2
+          gcc $flags '-DLOCALEDIR="/usr/share/locale"' $(pkg-config --cflags $pkg) tests/export-lock.c $common src/visual.c $(pkg-config --libs $pkg) -lcrypt -o build/export-lock2
+          gcc $flags $(pkg-config --cflags $pkg xi xkbcommon atspi-2 glib-2.0 gobject-2.0) tests/export-keyboard.c $common $(pkg-config --libs $pkg xi xkbcommon atspi-2 glib-2.0 gobject-2.0) -o build/export-keyboard
+          gcc $flags $(pkg-config --cflags $pkg) tests/export-picker.c src/settings-provider.c $common $(pkg-config --libs $pkg) -o build/export-picker
+          mkdir -p build/semantic /tmp/kaarne-wireframe-files/{Books,Empty}
+          touch /tmp/kaarne-wireframe-files/Books/Example.epub
+          for i in $(seq -w 1 18); do touch /tmp/kaarne-wireframe-files/Document-$i.pdf; done
+          export LC_ALL=ru_RU.UTF-8 XDG_CONFIG_HOME=$(mktemp -d)
+          for size in 758x1024 1024x758; do
+            xvfb-run -a -s "-screen 0 ${size}x16 -extension Composite -nolisten tcp" bash -ec '
+              setxkbmap -layout us,ru,de
+              build/export-shell2 "$1" "$2-shell"
+              build/export-lock2 "$1" "$2-lock" "$1/$2-shell-backdrop.pgm"
+              build/export-keyboard "$1" "$2-keyboard"
+              build/export-picker "$1" "$2-picker"
+            ' bash "$(pwd)/build/semantic" "$size"
+          done
       - name: Export native control variants
         run: |
-          gcc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 $(pkg-config --cflags x11 xft fontconfig xext) tests/export-figma-controls.c build/export-canvas.c src/controls.c src/input.c tests/export-trace.c $(pkg-config --libs x11 xft fontconfig xext) -o build/export-figma-controls
-          LC_ALL=ru_RU.UTF-8 xvfb-run -a -s '-screen 0 758x1024x16 -nolisten tcp' build/export-figma-controls build/layout controls
-      - name: Transfer trace records
-        run: python3 tests/figma-trace.py build/layout
+          gcc -D_GNU_SOURCE -Iinclude -Isrc -Itests -O2 $(pkg-config --cflags x11 xft fontconfig xext) tests/export-figma-controls.c build/export-canvas.c build/export-controls.c src/input.c tests/export-trace.c $(pkg-config --libs x11 xft fontconfig xext) -o build/export-figma-controls
+          LC_ALL=ru_RU.UTF-8 xvfb-run -a -s '-screen 0 758x1024x16 -nolisten tcp' build/export-figma-controls build/semantic controls
+      - name: Pack source metadata
+        run: |
+          cp data/builtin-settings.tsv build/semantic/
+          cp -r data/icons/KaarneUI build/semantic/
+          cp include/kaarne/ui.h build/semantic/
+          cp src/controls.c src/canvas.c src/keyboard.c src/file-picker.c src/shell.h src/shell.c src/lock.c src/settings-view.h build/semantic/
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          for p in Path('build/semantic').glob('*.ppm'):
+            Image.open(p).save(p.with_suffix('.png')); p.unlink()
+          PY
       - uses: actions/upload-artifact@v4
         with:
-          name: kaarne-editable-layouts
-          path: |
-            build/layout/*.tsv
-            build/layout/kaarne.drawio
+          name: kaarne-semantic-traces
+          path: build/semantic/
           if-no-files-found: error

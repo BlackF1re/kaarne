@@ -15,4 +15,7 @@ void trace_target(Display *,Drawable,KuRect,int,int,int,const char *);
 void trace_mask(KuCanvas *,int,int,const uint64_t *,int,int,KuColor);
 void trace_clip_fill(KuCanvas *,KuRect,int,KuColor);
 void trace_polygon(KuCanvas *,const XPoint *,int,KuColor);
+int trace_control_begin(KuCanvas *,const char *,KuRect,int,int,int);
+void trace_control_end(int *);
+void trace_meta(const char *,int,int,int,int);
 #endif

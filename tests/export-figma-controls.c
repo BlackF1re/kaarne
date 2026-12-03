@@ -8,10 +8,11 @@ int main(int argc,char **argv){
  if(argc!=3)return 2;setlocale(LC_ALL,"");bindtextdomain("kaarne","/usr/share/locale");textdomain("kaarne");
  Display *d=XOpenDisplay(NULL);assert(d);int sc=DefaultScreen(d);Window root=RootWindow(d,sc),win=XCreateSimpleWindow(d,root,0,0,400,260,0,0,WhitePixel(d,sc));
  XMapWindow(d,win);XSync(d,False);KuCanvas c={0};assert(ku_open(&c,d,win,DefaultVisual(d,sc),DefaultColormap(d,sc)));
- trace_open(argv[1],argv[2]);char name[128];
- #define START(label,W,H) do{snprintf(name,sizeof name,"%s",label);XResizeWindow(d,win,W,H);XSync(d,False);trace_begin(d,win,W,H,name);ku_clear(&c,(KuRect){0,0,W,H});}while(0)
+ trace_open(argv[1],argv[2]);char name[128]; int theme=0;
+ #define START(label,W,H) do{snprintf(name,sizeof name,"%s%s",label,theme==1?", Theme=Dark":theme==2?", Theme=Mono":", Theme=Light");XResizeWindow(d,win,W,H);XSync(d,False);trace_begin(d,win,W,H,name);ku_clear(&c,(KuRect){0,0,W,H});}while(0)
  #define END trace_end()
  #define R ((KuRect){0,0,300,64})
+ for(theme=0;theme<3;theme++){ku_theme(&c,theme);
  const char *states[]={"Normal","Focused","Unavailable"};
  const unsigned flags[]={0,KU_FOCUSED,KU_UNAVAILABLE};
  const char *kinds[]={"Primary","Secondary","Quiet"};
@@ -43,5 +44,6 @@ int main(int argc,char **argv){
  for(int k=0;k<3;k++)for(int i=0;i<3;i++){char label[100];snprintf(label,sizeof label,"Round control/Kind=%s, State=%s",k==0?"Power":k==1?"Light off":"Light on",states[i]);START(label,64,64);ku_round_control(&c,(KuRect){0,0,64,64},k,flags[i]);END;}
  const char *icons[]={"Home","Grid","Windows","Settings","Wi-Fi","Battery","Sun","Keyboard","Refresh","Power","Folder","Terminal","Left","Right","Down","Close","Check","Plus","Minus","Search","Moon","Lock","Wi-Fi off","Up"};
  for(int k=0;k<24;k++){char label[100];snprintf(label,sizeof label,"Native icon/Name=%s",icons[k]);START(label,32,32);ku_icon(&c,(KuRect){0,0,32,32},k,KU_INK);END;}
+ }
  ku_close(&c);XCloseDisplay(d);return 0;
 }
