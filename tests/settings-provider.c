@@ -50,7 +50,12 @@ int main(void){
     f=fopen(path,"w");assert(f);fputs("version\t2\npage\tvendor.file\t0\t-\troot\tfolder\tFile\tFile\t\t\nfield\tpath\tfile\tPath\tPath\tttf,otf\nend\n",f);assert(!fclose(f));
     c=ks_load(path,false);assert(c);p=c->pages[0];
     state="value\tpath\t\n";assert(ks_state(p,state,strlen(state)));
-    assert(ks_file_list(&p->fields[0],"/tmp"));ks_file_close(&p->fields[0]);assert(!p->fields[0].options);ks_free(c);
+    assert(ks_file_list(&p->fields[0],"/tmp"));ks_file_close(&p->fields[0]);assert(!p->fields[0].options);
+    const char *listing="dir\t/tmp\t..\nfile\t/tmp/font.ttf\tfont.ttf\n";
+    assert(ks_file_state(&p->fields[0],listing,strlen(listing)));
+    assert(p->fields[0].option_count==2&&p->fields[0].options[0].directory);
+    assert(!ks_file_state(&p->fields[0],"bad",3)&&p->fields[0].option_count==2);
+    ks_file_close(&p->fields[0]);ks_free(c);
     f=fopen(path,"w");assert(f);fputs("version\t1\n",f);assert(!fclose(f));
     assert(!ks_load(path,false));unlink(path);
     char dir[]="/tmp/kaarne-providers-XXXXXX";assert(mkdtemp(dir));

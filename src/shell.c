@@ -2278,7 +2278,7 @@ static void go(Shell *s,int view){
             else history_push(s->view);
         }
     }
-    if(!same&&s->view==EXT_SETTINGS_VIEW&&s->extensions){if(extension_busy(s)&&s->settings_job.kind==KS_READ_JOB)settings_job_cancel(s);ks_unload(extension_page(s));s->extensions->edit_field=-1;}
+    if(!same&&s->view==EXT_SETTINGS_VIEW&&s->extensions){if(extension_busy(s)&&(s->settings_job.kind==KS_READ_JOB||s->settings_job.kind==KS_FILE_JOB))settings_job_cancel(s);ks_unload(extension_page(s));s->extensions->edit_field=-1;}
     edit_keyboard(s,0);s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;
     if(!same){s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};}
     dropdown=0;ku_cancel(&s->input);
@@ -2295,11 +2295,11 @@ static void back_to(Shell *s,int fallback){
     if(navigation_busy(s))return;
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->edit_field!=-1){s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->gesture_key>=0){s->extensions->gesture_key=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
-    if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->choice>=0){KsPage *p=extension_page(s);if(p&&s->extensions->choice<p->count)ks_file_close(&p->fields[s->extensions->choice]);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
+    if(s->view==EXT_SETTINGS_VIEW&&s->extensions&&s->extensions->choice>=0){if(s->settings_job.kind==KS_FILE_JOB)settings_job_cancel(s);KsPage *p=extension_page(s);if(p&&s->extensions->choice<p->count)ks_file_close(&p->fields[s->extensions->choice]);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;}
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions){
         KsPage *p=extension_page(s);int parent=p?ks_find(s->extensions,p->parent):-1;
         if(parent>=0){
-            if(s->settings_job.kind==KS_READ_JOB)settings_job_cancel(s);
+            if((s->settings_job.kind==KS_READ_JOB||s->settings_job.kind==KS_FILE_JOB))settings_job_cancel(s);
             ks_unload(p);s->extensions->current=parent;s->extensions->edit_field=s->extensions->choice=s->extensions->gesture_key=-1;
             s->app_page=s->extensions->parent_pages[parent];s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;
         }
@@ -2333,7 +2333,7 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
 }
 static void open_extension(Shell *s,int page){
     if(!s->extensions||page<0||page>=s->extensions->count||navigation_busy(s))return;
-    if(extension_busy(s)&&s->settings_job.kind==KS_READ_JOB)settings_job_cancel(s);
+    if(extension_busy(s)&&(s->settings_job.kind==KS_READ_JOB||s->settings_job.kind==KS_FILE_JOB))settings_job_cancel(s);
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions->current>=0)s->extensions->parent_pages[s->extensions->current]=s->app_page;
     ks_unload(extension_page(s));
     if(s->view!=EXT_SETTINGS_VIEW)go(s,EXT_SETTINGS_VIEW);
@@ -2467,7 +2467,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         const char *home=getenv("HOME");if(!home||home[0]!='/'||strlen(home)>=sizeof c->directory)home="/";
         snprintf(c->directory,sizeof c->directory,"%s",home);size_t len=strlen(c->directory);
         while(len>1&&c->directory[len-1]=='/')c->directory[--len]=0;
-        if(!ks_file_list(&p->fields[arg],c->directory)){snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));break;}
+        if(!extension_file_command(s,c->current,arg,c->directory)){snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));break;}
         c->choice=arg;c->filter[0]=0;c->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};break;}
     case EXT_FILTER:if(s->extensions&&s->extensions->choice>=0){
         if(s->extensions->edit_field==-2)break;
@@ -2490,7 +2490,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             char selected[KS_VALUE];snprintf(selected,sizeof selected,"%s",f->options[arg].id);
             edit_keyboard(s,0);c->edit_field=-1;c->filter[0]=0;s->input=(KuInput){0};
             if(f->options[arg].directory){
-                if(ks_file_list(f,selected)){snprintf(c->directory,sizeof c->directory,"%s",selected);s->app_page=0;}
+                if(extension_file_command(s,c->current,i,selected)){s->app_page=0;}
                 else snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));
             }else{snprintf(f->input,KS_VALUE,"%s",selected);ks_file_close(f);c->choice=-1;s->app_page=c->return_page;}
             break;

@@ -104,6 +104,26 @@ bool ks_file_list(KsField *f,const char *dir){
     if(f->option_count>first)qsort(f->options+first,(size_t)(f->option_count-first),sizeof(KsOption),compare_files);
     return true;
 }
+/* Parse a bounded listing from the disposable backend. Replace only on success. */
+bool ks_file_state(KsField *f,const char *data,size_t len){
+    if(!f||f->type!=KS_FILE||len>524288||(len&&(!data||memchr(data,0,len))))return false;
+    KsField tmp={.type=KS_FILE};
+    for(size_t off=0;off<len;){
+        const char *end=memchr(data+off,'\n',len-off);
+        if(!end)goto bad;
+        size_t n=(size_t)(end-(data+off));
+        char line[1024],*v[4];
+        if(!n||n>=sizeof line)goto bad;
+        memcpy(line,data+off,n);line[n]=0;off+=n+1;
+        if(split(line,v,4)!=3||v[1][0]!='/'||!plain(v[1],KS_VALUE)||!*v[2]||!plain(v[2],KS_VALUE)||
+           (strcmp(v[0],"dir")&&strcmp(v[0],"file")))goto bad;
+        if(!options_add(&tmp,v[1],v[2]))goto bad;
+        tmp.options[tmp.option_count-1].directory=!strcmp(v[0],"dir");
+    }
+    options_clear(f);f->options=tmp.options;f->option_count=tmp.option_count;return true;
+bad:
+    options_clear(&tmp);return false;
+}
 static void wipe(char *s,size_t n){volatile char *p=s;while(n--)*p++=0;}
 void ks_clear_input(KsPage *p){
     if(!p)return;

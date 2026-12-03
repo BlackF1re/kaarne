@@ -24,4 +24,8 @@ xrdb -query | grep -Eq '^Xft.dpi:[[:space:]]+120$'
 if xrdb -query | grep -q '^Xft.dpi:'; then exit 1; fi
 kaarne-poweroff-frame 16 16 >"$tmp/frame"
 test "$(wc -c <"$tmp/frame")" -eq 269
+touch "$tmp/font.ttf" "$tmp/ignored.txt"
+"$backend" --list-files "$tmp" ttf >"$tmp/files"
+grep -Fq 'font.ttf' "$tmp/files"
+! grep -Fq 'ignored.txt' "$tmp/files"
 echo 'Native C settings backend and poweroff frame: OK'

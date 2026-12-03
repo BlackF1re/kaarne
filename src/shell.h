@@ -79,6 +79,7 @@ void slots_reconcile(Shell *);
 int launch_app(Shell *,int);
 int run_command(Shell *,const char *,const char *,const char *);
 int extension_command(Shell *,int,int,int);
+int extension_file_command(Shell *,int,int,const char *);
 int tether_command(Shell *,const char *,const char *);
 int connectivity_command(Shell *,const char *,int);
 int ssid_command(Shell *);

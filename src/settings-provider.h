@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stddef.h>
 enum { KS_PAGES=48, KS_FIELDS=98, KS_OPTIONS=1024, KS_VALUE=256 };
-enum { KS_READ_JOB=12, KS_WRITE_JOB=13 };
+enum { KS_READ_JOB=12, KS_WRITE_JOB=13, KS_FILE_JOB=17 };
 typedef enum { KS_CHOICE, KS_NUMBER, KS_SWITCH, KS_STATUS, KS_ACTION, KS_TEXT, KS_SECRET, KS_FILE } KsType;
 typedef struct { char *id,*label; bool disabled,directory; } KsOption;
 typedef struct { int source; char *value; } KsCondition; /* source is field index + 1 */
@@ -28,7 +28,7 @@ typedef struct {
     int confirm_field,edit_field,gesture_key;
     int parent_pages[KS_PAGES];
     unsigned char gestures[32];
-    char filter[KS_VALUE],directory[KS_VALUE];
+    char filter[KS_VALUE],directory[KS_VALUE],file_directory[KS_VALUE];
 } KsCatalog;
 KsCatalog *ks_load(const char *path,bool russian);
 void ks_free(KsCatalog *);
@@ -38,6 +38,7 @@ KsCatalog *ks_discover(KsCatalog *,const char *,bool);
 void ks_clear_input(KsPage *);
 void ks_unload(KsPage *);
 bool ks_file_list(KsField *,const char *);
+bool ks_file_state(KsField *,const char *,size_t);
 void ks_file_close(KsField *);
 bool ks_buttons(KsCatalog *,const char *,bool);
 int ks_slot(const KsCatalog *,const char *);

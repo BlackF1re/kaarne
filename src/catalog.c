@@ -72,7 +72,7 @@ static int parse_catalog(Shell *s,char *data){
 }
 static uint64_t now_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+(uint64_t)t.tv_nsec/1000000;}
 static Job *job_slot(Shell *s,int kind){
-    if(kind==KS_READ_JOB||kind==KS_WRITE_JOB)return &s->settings_job;
+    if(kind==KS_READ_JOB||kind==KS_WRITE_JOB||kind==KS_FILE_JOB)return &s->settings_job;
     if(kind==KA_LIGHT_LEVEL_JOB||kind==KA_LIGHT_TOGGLE_JOB)return &s->light_job;
     return &s->job;
 }
@@ -179,10 +179,25 @@ int extension_command(Shell *s,int kind,int page,int field){
     if(kind==KS_WRITE_JOB)s->settings_job.deadline=now_ms()+120000;
     return 1;
 }
+int extension_file_command(Shell *s,int page,int field,const char *dir){
+    KsCatalog *c=s->extensions;
+    if(!c||page<0||page>=c->count||field<0||field>=c->pages[page]->count||!dir||strlen(dir)>=KS_VALUE)return 0;
+    KsField *f=&c->pages[page]->fields[field];
+    if(f->type!=KS_FILE)return 0;
+    char *args[]={"/usr/libexec/kaarne/settings-backend","--list-files",(char *)dir,f->suffixes,NULL};
+    if(!start(s,KS_FILE_JOB,args))return 0;
+    c->job_page=page;snprintf(c->file_directory,sizeof c->file_directory,"%s",dir);return 1;
+}
 static void extension_result(Shell *s,int kind,bool ok,const char *data,size_t len){
     KsCatalog *c=s->extensions;if(!c||c->job_page<0||c->job_page>=c->count)return;
     KsPage *p=c->pages[c->job_page];c->job_page=-1;
-    if(kind==KS_READ_JOB){p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;}
+    if(kind==KS_FILE_JOB){
+        int i=c->choice;
+        if(c->current>=0&&c->pages[c->current]==p&&i>=0&&i<p->count){
+            if(ok&&ks_file_state(&p->fields[i],data,len)){snprintf(c->directory,sizeof c->directory,"%s",c->file_directory);s->app_page=0;}
+            else snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));
+        }
+    }else if(kind==KS_READ_JOB){p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;}
     else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("Settings action failed; re-reading actual values"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
@@ -274,14 +289,14 @@ void icon_cache_clear(Shell *s){
     }
 }
 static void cancel_slot(Shell *s,Job *j){
-    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)extension_result(s,j->kind,false,NULL,0);
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB)extension_result(s,j->kind,false,NULL,0);
     if(j->fd>=0)close(j->fd);
     if(j->pid>0)kill(-j->pid,SIGKILL);
     for(int i=0;i<j->count;i++)free(j->ids[i]);
     free(j->data);*j=(Job){.fd=-1};
 }
 void job_cancel(Shell *s){cancel_slot(s,&s->job);}
-void settings_job_cancel(Shell *s){cancel_slot(s,&s->settings_job);}
+void settings_job_cancel(Shell *s){if(s->settings_job.kind==KS_FILE_JOB&&s->extensions)s->extensions->job_page=-1;cancel_slot(s,&s->settings_job);}
 void light_job_cancel(Shell *s){cancel_slot(s,&s->light_job);}
 void job_reap(Shell *s){
     int status;pid_t pid;
@@ -302,7 +317,7 @@ static void read_slot(Shell *s,Job *j){
     char b[8192];ssize_t n=0;
     if(j->fd<0)return;
     while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
-        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)?524288u:JOB_LIMIT)){cancel_slot(s,j);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
+        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB)?524288u:JOB_LIMIT)){cancel_slot(s,j);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
         if(j->len+(size_t)n+1>j->cap){
             size_t cap=j->cap?j->cap*2:16384;
             if(cap<j->len+(size_t)n+1)cap=j->len+(size_t)n+1;
@@ -315,7 +330,7 @@ static void read_slot(Shell *s,Job *j){
     if(!j->reaped)return;
     int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
     j->pid=0;
-    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB){extension_result(s,j->kind,ok,j->data,j->len);}
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB){extension_result(s,j->kind,ok,j->data,j->len);}
     else if(ok&&j->kind==1){
         ku_cancel(&s->input);
         if(j->data){char *compact=realloc(j->data,j->len+1);if(compact)j->data=compact;}

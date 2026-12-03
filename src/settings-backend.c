@@ -13,6 +13,7 @@
 #include <errno.h>
 #include <glob.h>
 #include "buttons.h"
+#include "settings-provider.h"
 
 #ifndef KAARNE_WIFI_HELPER
 #define KAARNE_WIFI_HELPER "/usr/libexec/kaarne/wifi"
@@ -594,6 +595,13 @@ static bool image_write(int n,char **v){
     g_free(buf);return ok;
 }
 int main(int argc,char **argv){
+    if(argc==4&&!strcmp(argv[1],"--list-files")){
+        if(!*argv[3]||strlen(argv[3])>63||strspn(argv[3],"abcdefghijklmnopqrstuvwxyz0123456789,")!=strlen(argv[3]))return 2;
+        KsField f={.type=KS_FILE,.suffixes=argv[3]};
+        if(!ks_file_list(&f,argv[2]))return 1;
+        for(int i=0;i<f.option_count;i++)printf("%s\t%s\t%s\n",f.options[i].directory?"dir":"file",f.options[i].id,f.options[i].label);
+        ks_file_close(&f);return fflush(stdout)==0?0:1;
+    }
     if(argc==2&&!strcmp(argv[1],"--apply-xkb"))return restore_xkb()?0:1;
     if(argc==2&&!strcmp(argv[1],"--apply-dpi")){g_autofree char *v=pref("application-dpi");return !*v||dpi_apply(v)?0:1;}
     if(argc==3&&g_str_has_suffix(argv[0],"poweroff-frame")){

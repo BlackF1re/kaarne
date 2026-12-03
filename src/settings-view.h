@@ -5,7 +5,7 @@ static KsPage *extension_page(Shell *s){
     return c&&c->current>=0&&c->current<c->count?c->pages[c->current]:NULL;
 }
 static bool extension_busy(Shell *s){
-    return s->settings_job.kind==KS_READ_JOB||s->settings_job.kind==KS_WRITE_JOB;
+    return s->settings_job.kind==KS_READ_JOB||s->settings_job.kind==KS_WRITE_JOB||s->settings_job.kind==KS_FILE_JOB;
 }
 static void extension_button(Shell *s,KuRect r,const char *label,KuButton style,int action,int arg,bool enabled){
     ku_button(&s->ui,r,label,style,enabled?flags(s):KU_UNAVAILABLE);
@@ -23,7 +23,7 @@ static void extension_view(Shell *s){
     if(gesture||choice)s->app_page=c->return_page;
     if(c->choice>=0&&c->choice<p->count&&!choice){
         KsField *f=&p->fields[c->choice];int y=heading(s,f->label,1);
-        if(f->type==KS_FILE){text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,c->directory);y+=40;}
+        if(f->type==KS_FILE){text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):c->directory);y+=40;}
         if((f->dynamic||f->type==KS_FILE)&&f->option_count>8){
             KuRect search={24,y,w,64};
             if(c->edit_field==-2)ku_edit_field(&s->ui,search,c->filter,s->form_edit.cursor,KU_FOCUSED);
