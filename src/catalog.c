@@ -193,7 +193,8 @@ int extension_file_command(Shell *s,int page,int field,const char *dir){
     if(!start(s,KS_FILE_JOB,args))return 0;
     c->job_page=page;snprintf(c->file_directory,sizeof c->file_directory,"%s",dir);return 1;
 }
-static void extension_result(Shell *s,int kind,bool ok,const char *data,size_t len){
+static void extension_result(Shell *s,int kind,int result,const char *data,size_t len){
+    bool ok=result==1;
     KsCatalog *c=s->extensions;if(!c||c->job_page<0||c->job_page>=c->count)return;
     KsPage *p=c->pages[c->job_page];c->job_page=-1;
     if(kind==KS_FILE_JOB){
@@ -203,7 +204,7 @@ static void extension_result(Shell *s,int kind,bool ok,const char *data,size_t l
             else snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));
         }
     }else if(kind==KS_READ_JOB){p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;}
-    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("Settings action failed; re-reading actual values"));}
+    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
     if(!file||!*file||s->settings_job.kind==KS_WRITE_JOB)return 0;
@@ -294,7 +295,7 @@ void icon_cache_clear(Shell *s){
     }
 }
 static void cancel_slot(Shell *s,Job *j){
-    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB)extension_result(s,j->kind,false,NULL,0);
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB)extension_result(s,j->kind,j->kind==KS_WRITE_JOB?-1:0,NULL,0);
     if(j->fd>=0)close(j->fd);
     if(j->pid>0)kill(-j->pid,SIGKILL);
     for(int i=0;i<j->count;i++)free(j->ids[i]);
@@ -336,7 +337,7 @@ static void read_slot(Shell *s,Job *j){
     if(!j->reaped)return;
     int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
     j->pid=0;
-    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB){extension_result(s,j->kind,ok,j->data,j->len);}
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB){extension_result(s,j->kind,ok?1:(!WIFEXITED(j->status)||WEXITSTATUS(j->status)==3)?-1:0,j->data,j->len);}
     else if(ok&&j->kind==1){
         ku_cancel(&s->input);
         if(j->data){char *compact=realloc(j->data,j->len+1);if(compact)j->data=compact;}

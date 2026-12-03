@@ -81,6 +81,29 @@ option	disconnect	Disconnect	Отключиться
 visible-if	network	operation	connect
 visible-if	password	operation	connect
 end
+page	kaarne.profiles	0	-	network	network-wireless	Saved networks	Сохранённые сети	Apply this profile operation? Address changes apply on reconnect.	Выполнить операцию с профилем? Адреса изменятся после переподключения.
+field	profile	choices	Saved network	Сохранённая сеть
+field	operation	choice	Operation	Операция
+option	none	No change	Без изменений
+option	auto-on	Enable automatic connection	Включить автоподключение
+option	auto-off	Disable automatic connection	Отключить автоподключение
+option	forget	Forget network	Забыть сеть
+option	configure	Configure IPv4 / MAC	Настроить IPv4 / MAC
+field	method	choice	IPv4 method	Метод IPv4
+option	auto	DHCP	DHCP
+option	manual	Static	Статический
+field	address	text	IPv4 address / prefix	Адрес IPv4 / префикс
+field	gateway	text	IPv4 gateway	Шлюз IPv4
+field	dns	text	DNS IPv4 (comma-separated; empty = automatic)	DNS IPv4 (через запятую; пусто = авто)
+field	mac	text	MAC (default, random, stable or address)	MAC (default, random, stable или адрес)
+visible-if	method	operation	configure
+visible-if	address	operation	configure
+enabled-if	address	method	manual
+visible-if	gateway	operation	configure
+enabled-if	gateway	method	manual
+visible-if	dns	operation	configure
+visible-if	mac	operation	configure
+end
 page	kaarne.poweroff	1	poweroff	personalization	video-display	Power-off image	Изображение выключения	Replace the saved power-off image?	Заменить сохранённое изображение выключения?
 field	path	file	Image file	Файл изображения	png,jpg,jpeg,bmp,gif,webp,tif,tiff
 field	rotation	choice	Rotate	Поворот

@@ -40,9 +40,13 @@ After all field/option records, optionally declare `visible-if FIELD SOURCE VALU
 - `settings-write vendor.led mode off` → apply all writable fields in declared order. Secret value is `-` in argv; actual secret is one line on stdin.
 - `settings-invoke PAGE FIELD` → invoke an action field.
 
-Exit 0 on success, nonzero on failure. Kaarne re-reads actual state after every write, including failed writes; a provider must not claim success after partial application. Signed numbers are supported within ±1,000,000. Validate every argument, cross-field constraint, permission and actual device state in the backend; never execute user-supplied commands. Confirmation is not authorization. Privileged operations must be explicitly allowlisted by the root helper. Bounds: 48 pages, 98 fields/page, 1024 options/field, 64 KiB manifest, 512 KiB read response.
+Exit 0 on success, 3 for partial application or an uncertain outcome, other nonzero on failure. Kaarne re-reads actual state after every write, including failed writes; a provider must not claim success after partial application. Signed numbers are supported within ±1,000,000. Validate every argument, cross-field constraint, permission and actual device state in the backend; never execute user-supplied commands. Confirmation is not authorization. Privileged operations must be explicitly allowlisted by the root helper. Bounds: 48 pages, 98 fields/page, 1024 options/field, 64 KiB manifest, 512 KiB read response.
 
 Use the built-in symbolic icons in `data/icons/KaarneUI/scalable/actions/` or install additional correctly named symbolic icons in an icon theme. Use standard system APIs where available; no Python or graphical program is needed.
+
+## Network backends
+
+Saved Wi-Fi profiles use NetworkManager or iwd. Forget/autoconnect and explicit IPv4/DNS/MAC configuration are separate from connecting to a scanned access point. Configuration is exposed only if the OS supports the relevant operation (`nmcli` or a platform `wifi-profile` operation). Profile edits apply on reconnect; the helper must preserve unrelated settings and credentials. No credentials are returned by settings-read.
 
 ## Minimal provider
 

@@ -54,8 +54,8 @@ $(BUILD)/desktop: src/desktop.c | $(BUILD)
 $(BUILD)/wifi: src/wifi.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
 
-$(BUILD)/settings-backend: src/settings-backend.c src/buttons.h $(BUILD)/settings-provider.o | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(DESKTOP_FLAGS) -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" $(LDFLAGS) $< $(BUILD)/settings-provider.o $(UI_LIBS) $(DESKTOP_LIBS) -o $@
+$(BUILD)/settings-backend: src/settings-backend.c src/settings-network.c src/settings-network.h src/buttons.h $(BUILD)/settings-provider.o | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DESKTOP_FLAGS) -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" $(LDFLAGS) $< src/settings-network.c $(BUILD)/settings-provider.o $(UI_LIBS) $(DESKTOP_LIBS) -o $@
 
 $(BUILD)/auth_kaarne: src/lock.c $(BUILD)/visual.o $(BUILD)/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DLOCALEDIR=\"$(LOCALEDIR)\" $(LDFLAGS) $^ $(UI_LIBS) -lcrypt -o $@

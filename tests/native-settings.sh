@@ -28,4 +28,6 @@ touch "$tmp/font.ttf" "$tmp/ignored.txt"
 "$backend" --list-files "$tmp" ttf >"$tmp/files"
 grep -Fq 'font.ttf' "$tmp/files"
 ! grep -Fq 'ignored.txt' "$tmp/files"
+"$backend" settings-read kaarne.profiles | grep -q '^value[[:space:]]profile'
+if "$backend" settings-write kaarne.profiles profile none operation configure method manual address invalid gateway 1.2.3.4 dns '' mac default; then exit 1; fi
 echo 'Native C settings backend and poweroff frame: OK'
