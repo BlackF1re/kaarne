@@ -2,9 +2,16 @@
 
 Kaarne draws the entire interface. A **provider** is an unprivileged executable that describes pages and reads/writes state. A **root helper**, if needed, is a separate privileged executable that validates and performs a limited operation.
 
-1. Install an executable, e.g. /usr/libexec/vendor/platform, and a package-owned UTF-8 TSV manifest.
-2. Set KAARNE_PLATFORM to its absolute path before starting kaarne-session.
-3. Respond to `discover` with `version<TAB>1` and `settings-manifest<TAB>/absolute/path.tsv`. Kaarne loads the description once at startup; state is read only when a page opens.
+1. Install an executable and a package-owned UTF-8 TSV manifest.
+2. Install /usr/share/kaarne/providers.d/vendor.conf (real tabs):
+
+```tsv
+version	1
+manifest	/usr/share/vendor/settings.tsv
+exec	/usr/libexec/vendor/settings-provider
+```
+
+Kaarne discovers descriptors in filename order at session start. Each page is bound to its own executable; a malformed or colliding module is rejected independently and reported on stderr. No global platform adapter is needed for settings. KAARNE_PROVIDER_DIR overrides the descriptor directory for development and tests. State is read only when a page opens.
 
 ## Manifest
 
@@ -31,7 +38,7 @@ Field columns: `field ID TYPE EN RU`; for `number` append minimum, maximum, step
 - `settings-write vendor.led mode off` → apply all writable fields in declared order. Secret value is `-` in argv; actual secret is one line on stdin.
 - `settings-invoke PAGE FIELD` → invoke an action field.
 
-Exit 0 on success, nonzero on failure. Kaarne refreshes after writes. Validate every argument, cross-field constraint, permission and actual device state in the backend; never execute user-supplied commands. Confirmation is not authorization. Privileged operations must be explicitly allowlisted by the root helper. Bounds: 48 pages, 98 fields/page, 1024 options/field, 64 KiB manifest, 512 KiB read response.
+Exit 0 on success, nonzero on failure. Kaarne re-reads actual state after every write, including failed writes; a provider must not claim success after partial application. Signed numbers are supported within ±1,000,000. Validate every argument, cross-field constraint, permission and actual device state in the backend; never execute user-supplied commands. Confirmation is not authorization. Privileged operations must be explicitly allowlisted by the root helper. Bounds: 48 pages, 98 fields/page, 1024 options/field, 64 KiB manifest, 512 KiB read response.
 
 Use the built-in symbolic icons in `data/icons/KaarneUI/scalable/actions/` or install additional correctly named symbolic icons in an icon theme. Use standard system APIs where available; no Python or graphical program is needed.
 
@@ -44,7 +51,6 @@ Install the manifest above as /usr/share/vendor/settings.tsv. A test provider wi
 set -eu
 state="${XDG_CONFIG_HOME:-$HOME/.config}/vendor/led"
 case "$*" in
-  discover) printf 'version\t1\nsettings-manifest\t/usr/share/vendor/settings.tsv\n' ;;
   'settings-read vendor.led')
     mode=off; if [ -f "$state" ]; then read -r mode < "$state"; fi
     printf 'value\tmode\t%s\n' "$mode" ;;

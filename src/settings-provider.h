@@ -15,7 +15,7 @@ typedef struct {
     char status[KS_VALUE], input[KS_VALUE];
 } KsField;
 typedef struct {
-    char *id,*label,*slot,*parent,*icon,*confirm;
+    char *id,*label,*slot,*parent,*icon,*confirm,*provider;
     char icon_tag[66];
     int group,count;
     bool loaded,refresh,failed,builtin,section;
@@ -32,6 +32,7 @@ KsCatalog *ks_load(const char *path,bool russian);
 void ks_free(KsCatalog *);
 int ks_find(const KsCatalog *,const char *);
 KsCatalog *ks_merge(KsCatalog *,KsCatalog *);
+KsCatalog *ks_discover(KsCatalog *,const char *,bool);
 void ks_clear_input(KsPage *);
 void ks_unload(KsPage *);
 bool ks_file_list(KsField *,const char *);

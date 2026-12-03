@@ -42,5 +42,21 @@ int main(void){
     assert(ks_file_list(&p->fields[0],"/tmp"));ks_file_close(&p->fields[0]);assert(!p->fields[0].options);ks_free(c);
     f=fopen(path,"w");assert(f);fputs("version\t1\n",f);assert(!fclose(f));
     assert(!ks_load(path,false));unlink(path);
+    char dir[]="/tmp/kaarne-providers-XXXXXX";assert(mkdtemp(dir));
+    char manifest[512],descriptor[512];
+    for(int i=0;i<3;i++){
+        snprintf(manifest,sizeof manifest,"%s/m%d.tsv",dir,i);
+        f=fopen(manifest,"w");assert(f);
+        fprintf(f,"version\t2\npage\tvendor.%d\t0\t-\troot\tbattery\tModule\tModule\t\t\nfield\tn\tnumber\tN\tN\t-5\t5\t1\nend\n",i==2?0:i);
+        assert(!fclose(f));
+        snprintf(descriptor,sizeof descriptor,"%s/%d.conf",dir,i);
+        f=fopen(descriptor,"w");assert(f);
+        fprintf(f,"version\t1\nmanifest\t%s\nexec\t/bin/true\n",manifest);assert(!fclose(f));
+    }
+    c=ks_discover(NULL,dir,false);assert(c&&c->count==2);
+    assert(!strcmp(c->pages[0]->provider,"/bin/true")&&ks_find(c,"vendor.1")>=0);
+    state="value\tn\t-2\n";assert(ks_state(c->pages[0],state,strlen(state)));
+    ks_free(c);
+    for(int i=0;i<3;i++){snprintf(manifest,sizeof manifest,"%s/m%d.tsv",dir,i);unlink(manifest);snprintf(descriptor,sizeof descriptor,"%s/%d.conf",dir,i);unlink(descriptor);}rmdir(dir);
     puts("Native settings schema, localization, state and validation: OK");return 0;
 }

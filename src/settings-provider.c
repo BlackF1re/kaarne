@@ -9,6 +9,7 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <strings.h>
+#include <unistd.h>
 
 static bool ident(const char *s){
     size_t n=strlen(s);
@@ -20,7 +21,8 @@ static bool plain(const char *s,size_t max){
     return true;
 }
 static bool integer(const char *s,int lo,int hi,int *v){
-    if(!*s||strspn(s,"0123456789")!=strlen(s))return false;
+    const char *digits=*s=='-'?s+1:s;
+    if(!*digits||strspn(digits,"0123456789")!=strlen(digits))return false;
     char *end;errno=0;long n=strtol(s,&end,10);
     if(errno||*end||n<lo||n>hi)return false;
     *v=(int)n;return true;
@@ -116,7 +118,7 @@ void ks_free(KsCatalog *c){
             options_clear(f);wipe(f->input,sizeof f->input);
             free(f->id);free(f->label);free(f->suffixes);
         }
-        free(p->fields);free(p->id);free(p->label);free(p->slot);free(p->parent);free(p->icon);free(p->confirm);free(p);
+        free(p->fields);free(p->id);free(p->label);free(p->slot);free(p->parent);free(p->icon);free(p->confirm);free(p->provider);free(p);
     }
     free(c);
 }
@@ -198,8 +200,9 @@ KsCatalog *ks_load(const char *path,bool russian){
     KsCatalog *c=calloc(1,sizeof *c);
     if(!c){fclose(file);return NULL;}
     c->current=c->choice=c->job_page=c->confirm_field=c->edit_field=c->gesture_key=-1;
-    char line[2048],*v[12];size_t total=0;bool version=false;KsPage *p=NULL;KsField *f=NULL;
+    char line[2048],*v[12];size_t total=0;unsigned lineno=0;bool version=false;KsPage *p=NULL;KsField *f=NULL;
     while(fgets(line,sizeof line,file)){
+        lineno++;
         size_t len=strlen(line);total+=len;
         if(total>65536||!len||line[len-1]!='\n')goto bad;
         line[--len]=0;
@@ -231,7 +234,7 @@ KsCatalog *ks_load(const char *path,bool russian){
             if(!f->id||!f->label)goto bad;
             if(!strcmp(v[2],"number")){
                 f->type=KS_NUMBER;
-                if(n!=8||!integer(v[5],0,1000000,&f->min)||!integer(v[6],0,1000000,&f->max)||
+                if(n!=8||!integer(v[5],-1000000,1000000,&f->min)||!integer(v[6],-1000000,1000000,&f->max)||
                    !integer(v[7],1,1000000,&f->step)||f->max<f->min||(f->max-f->min)%f->step)goto bad;
             }else if(!strcmp(v[2],"file")){
                 if(n!=6||!*v[5]||strlen(v[5])>63||strspn(v[5],"abcdefghijklmnopqrstuvwxyz0123456789,")!=strlen(v[5]))goto bad;
@@ -259,7 +262,61 @@ KsCatalog *ks_load(const char *path,bool russian){
     if(ferror(file)||!version||p||!c->count||!valid_graph(c))goto bad;
     fclose(file);return c;
 bad:
+    fprintf(stderr,"kaarne: invalid settings manifest %s:%u\n",path,lineno);
     fclose(file);ks_free(c);return NULL;
+}
+/* A package-owned descriptor selects an unprivileged executable. One
+ * invalid module cannot hide the other modules or replace builtin pages. */
+static int descriptor_filter(const struct dirent *e){
+    size_t n=strlen(e->d_name);
+    return n>5&&!strcmp(e->d_name+n-5,".conf");
+}
+static bool descriptor(const char *path,char manifest[2048],char exec[2048]){
+    FILE *f=fopen(path,"r");if(!f)return false;
+    char line[4096],*v[3];bool version=false,ok=true;manifest[0]=exec[0]=0;
+    unsigned lines=0;
+    while(fgets(line,sizeof line,f)){
+        size_t n=strlen(line);
+        if(++lines>32||!n||line[n-1]!='\n'){ok=false;break;}
+        line[n-1]=0;if(!*line||*line=='#')continue;
+        if(split(line,v,3)!=2){ok=false;break;}
+        if(!version){if(strcmp(v[0],"version")||strcmp(v[1],"1")){ok=false;break;}version=true;continue;}
+        char *dest=!strcmp(v[0],"manifest")?manifest:!strcmp(v[0],"exec")?exec:NULL;
+        if(!dest||*dest||v[1][0]!='/'||!plain(v[1],2048)){ok=false;break;}
+        strcpy(dest,v[1]);
+    }
+    ok=ok&&!ferror(f)&&version&&*manifest&&*exec&&access(exec,X_OK)==0;
+    fclose(f);return ok;
+}
+KsCatalog *ks_discover(KsCatalog *base,const char *dir,bool russian){
+    if(!base){base=calloc(1,sizeof *base);if(!base)return NULL;
+        base->current=base->choice=base->job_page=base->confirm_field=base->edit_field=base->gesture_key=-1;}
+    if(!dir||dir[0]!='/')return base;
+    struct dirent **entries=NULL;int n=scandir(dir,&entries,descriptor_filter,alphasort);
+    if(n<0)return base;
+    int external=0;
+    for(int i=0;i<n;i++){
+        char path[4096],manifest[2048],exec[2048];
+        int length=snprintf(path,sizeof path,"%s/%s",dir,entries[i]->d_name);
+        free(entries[i]);
+        if(length<0||length>=(int)sizeof path||!descriptor(path,manifest,exec)){
+            fprintf(stderr,"kaarne: invalid provider descriptor %s\n",path);continue;
+        }
+        KsCatalog *module=ks_load(manifest,russian);if(!module)continue;
+        bool ok=module->count+base->count<=KS_PAGES;
+        for(int j=0;ok&&j<module->count;j++){
+            KsPage *p=module->pages[j];
+            if(ks_find(base,p->id)>=0||(strcmp(p->slot,"-")&&ks_slot(base,p->slot)>=0))ok=false;
+            else{p->provider=strdup(exec);ok=p->provider!=NULL;}
+        }
+        if(ok){
+            memmove(base->pages+external+module->count,base->pages+external,(size_t)(base->count-external)*sizeof base->pages[0]);
+            memcpy(base->pages+external,module->pages,(size_t)module->count*sizeof base->pages[0]);
+            base->count+=module->count;external+=module->count;module->count=0;
+        }else fprintf(stderr,"kaarne: provider collision or limit: %s\n",path);
+        ks_free(module);
+    }
+    free(entries);return base;
 }
 bool ks_valid(const KsField *f,int v){
     switch(f->type){

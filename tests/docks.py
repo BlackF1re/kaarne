@@ -74,7 +74,9 @@ case "$*" in
 esac
 """)
                 provider.chmod(0o755)
-                child_env.update(KAARNE_PLATFORM=str(provider),KAARNE_SETTINGS_MANIFEST=str(manifest),
+                registry=p/"providers.d";registry.mkdir()
+                (registry/"fixture.conf").write_text(f"version\t1\nmanifest\t{manifest}\nexec\t{provider}\n")
+                child_env.update(KAARNE_PLATFORM=str(provider),KAARNE_PROVIDER_DIR=str(registry),
                                  TEST_PROVIDER_LOG=str(log),TEST_PROVIDER_STATE=str(state))
                 values=run("/usr/libexec/kaarne/settings-backend","settings-read","kaarne.buttons",e=child_env)
                 assert "value\tk0_0\tLeft" in values and "value\thold\t" in values

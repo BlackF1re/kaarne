@@ -158,7 +158,7 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
 int extension_command(Shell *s,int kind,int page,int field){
     if(!s->extensions||page<0||page>=s->extensions->count)return 0;
     KsPage *p=s->extensions->pages[page];
-    const char *helper=p->builtin?"/usr/libexec/kaarne/settings-backend":getenv("KAARNE_PLATFORM");
+    const char *helper=p->builtin?"/usr/libexec/kaarne/settings-backend":p->provider;
     if(!helper||helper[0]!='/')return 0;
     char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
     char values[KS_FIELDS][32];int n=3;const char *secret=NULL;

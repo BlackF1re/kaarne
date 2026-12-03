@@ -12,7 +12,6 @@ discover_platform() {
             buttons) key=KAARNE_BUTTON_CATALOG ;;
             operations) key=KAARNE_PLATFORM_OPERATIONS ;;
             settings-actions) key=KAARNE_SETTINGS_ACTIONS ;;
-            settings-manifest) key=KAARNE_SETTINGS_MANIFEST ;;
             physical-buttons) key=KAARNE_PHYSICAL_BUTTONS ;;
             power-key) key=KAARNE_POWER_KEY_CONTROL ;;
             sleep-modes) key=KAARNE_SLEEP_MODE_CONTROL ;;
@@ -45,6 +44,8 @@ export GNOME_ACCESSIBILITY=1 QT_ACCESSIBILITY=1
 if [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v gdbus >/dev/null 2>&1; then
     gdbus call --session --timeout 3 --dest org.a11y.Bus --object-path /org/a11y/bus \
         --method org.freedesktop.DBus.Properties.Set org.a11y.Status IsEnabled '<true>' >/dev/null 2>&1 || :
+elif [ -n "${DBUS_SESSION_BUS_ADDRESS:-}" ] && command -v dbus-send >/dev/null 2>&1; then
+    dbus-send --session --print-reply --reply-timeout=3000 --dest=org.a11y.Bus /org/a11y/bus org.freedesktop.DBus.Properties.Set string:org.a11y.Status string:IsEnabled variant:boolean:true >/dev/null 2>&1 || :
 fi
 if command -v xsetroot >/dev/null 2>&1; then xsetroot -solid white; fi
 # The session owns its clients. Hardware packages may supply an executable

@@ -3179,8 +3179,8 @@ int main(int argc,char **argv){
     Shell *s=calloc(1,sizeof *s);if(!s)return 1;
     const char *lang=getenv("LANGUAGE");if(!lang||!*lang)lang=setlocale(LC_MESSAGES,NULL);
     bool russian=lang&&!strncmp(lang,"ru",2);
-    KsCatalog *external=custom_platform?ks_load(getenv("KAARNE_SETTINGS_MANIFEST"),russian):NULL;
-    s->extensions=ks_merge(external,ks_load("/usr/share/kaarne/builtin-settings.tsv",russian));
+    const char *provider_dir=getenv("KAARNE_PROVIDER_DIR");
+    s->extensions=ks_discover(ks_merge(NULL,ks_load("/usr/share/kaarne/builtin-settings.tsv",russian)),provider_dir?provider_dir:"/usr/share/kaarne/providers.d",russian);
     (void)ks_buttons(s->extensions,getenv("KAARNE_BUTTON_CATALOG"),russian);
     s->tether_state=-1;s->job.fd=s->settings_job.fd=s->light_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
     config_load(s);s->page=s->start_page;ku_edit_init(&s->edit,s->query,sizeof s->query);
