@@ -1,0 +1,17 @@
+name: Penpot bridge pilot
+on:
+  push:
+    branches: ['design/penpot-bridge']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --check docs/penpot/plugin.js && node --check docs/penpot/ui.js && node docs/penpot/test.cjs
+      - run: python3 -m json.tool docs/penpot/manifest.json > /dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaarne-penpot-bridge
+          path: docs/penpot/
