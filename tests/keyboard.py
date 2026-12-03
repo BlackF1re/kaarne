@@ -57,6 +57,27 @@ def lock_group(group):
         x11.XCloseDisplay(display)
 
 
+def pixmap_bytes(window):
+    # Query server-side resources rather than client RSS. XRes accepts
+    # a resource ID belonging to the client whose pixmaps are counted.
+    x11 = ctypes.CDLL("libX11.so.6")
+    xres = ctypes.CDLL("libXRes.so.1")
+    x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+    x11.XOpenDisplay.restype = ctypes.c_void_p
+    x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+    xres.XResQueryClientPixmapBytes.argtypes = [
+        ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong)]
+    xres.XResQueryClientPixmapBytes.restype = ctypes.c_int
+    display = x11.XOpenDisplay(None)
+    assert display
+    try:
+        size = ctypes.c_ulong()
+        assert xres.XResQueryClientPixmapBytes(display, int(window, 16), ctypes.byref(size))
+        return size.value
+    finally:
+        x11.XCloseDisplay(display)
+
+
 def wait_for(check, description):
     until = time.monotonic() + 8
     while time.monotonic() < until:
@@ -176,8 +197,24 @@ def test(daemon, wm_binary):
             wait_for(lambda: not mapped(), "preview did not close")
             field_click(0)
             wait_for(mapped, "keyboard did not reopen after preview")
+            # The server must actually release the back buffer, including
+            # any Xft Picture retaining it. Repeat after preview and typing.
+            visible_bytes = pixmap_bytes(kid)
             field_click(2)
             wait_for(lambda: not mapped(), "outside click did not close keyboard")
+            wait_for(lambda: visible_bytes - pixmap_bytes(kid) >= width * height,
+                     "hidden keyboard retained its server-side back buffer")
+            hidden_bytes = pixmap_bytes(kid)
+            for _ in range(3):
+                field_click(0)
+                wait_for(mapped, "keyboard did not reopen")
+                wait_for(lambda: pixmap_bytes(kid) - hidden_bytes >= width * height,
+                         "keyboard back buffer was not recreated")
+                field_click(2)
+                wait_for(lambda: not mapped(), "keyboard did not hide again")
+                wait_for(lambda: pixmap_bytes(kid) <= hidden_bytes + 4096,
+                         "keyboard pixmaps accumulated after hide/show")
+            print(f"Keyboard server pixmaps: shown={visible_bytes} hidden={hidden_bytes} bytes")
         finally:
             for proc in (app, keyboard, wm):
                 if proc is not None:
