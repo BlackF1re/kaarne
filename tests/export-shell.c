@@ -101,6 +101,18 @@ static void audit_provider(Shell *s){
         s->extensions->choice=-1;s->extensions->edit_field=4;assert(ku_edit_init(&s->form_edit,p->fields[4].input,KS_VALUE));body(s);
         audit_targets(s,"provider text",s->targets,s->target_count,s->w,s->body_h);s->extensions->edit_field=-1;
     }
+    /* Autosaving forms expose choices as direct touch targets, not a second
+       page, and reserve no Apply button. Check every resulting page. */
+    p->autosave=true;s->app_page=0;body(s);
+    bool direct=false;int autosave_pages=body_page_max;
+    for(int n=0;n<=autosave_pages;n++){
+        s->app_page=n;body(s);audit_targets(s,"autosave provider form",s->targets,s->target_count,s->w,s->body_h);
+        for(int j=0;j<s->target_count;j++){
+            assert(s->targets[j].action!=EXT_APPLY);
+            if(s->targets[j].action==EXT_DIRECT_OPTION)direct=true;
+        }
+    }
+    assert(direct);p->autosave=false;
     s->view=EXT_SETTINGS_VIEW;s->extensions->current=page;back_to(s,SETTINGS);assert(s->extensions->current==group);
     /* Export the new native settings, not the removed companion window. */
     s->w=oldw;s->h=oldh;s->body_h=oldbody;
@@ -111,6 +123,7 @@ static void audit_provider(Shell *s){
     s->extensions->current=page;
     assert(ks_state(p,state,strlen(state)));
     render(s,"Настройки — нативная форма",EXT_SETTINGS_VIEW,0);
+    p->autosave=true;render(s,"Настройки — автоматическое сохранение",EXT_SETTINGS_VIEW,0);p->autosave=false;
     s->extensions->choice=0;
     render(s,"Настройки — выбор значения",EXT_SETTINGS_VIEW,0);
     s->extensions->choice=-1;

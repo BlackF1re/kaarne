@@ -219,7 +219,7 @@ static bool valid_page(const KsPage *p){
     if(!p->count)return false;
     int secrets=0;
     for(int i=0;i<p->count;i++){const KsField *f=&p->fields[i];if(f->type==KS_CHOICE&&!f->dynamic&&!f->option_count)return false;if(f->type==KS_SECRET)secrets++;}
-    if(secrets>1)return false;
+    if(secrets>1||(p->restart_field&&!p->autosave))return false;
     return true;
 }
 KsCatalog *ks_load(const char *path,bool russian){
@@ -294,6 +294,14 @@ KsCatalog *ks_load(const char *path,bool russian){
             if(condition->source)goto bad;
             condition->source=source+1;condition->value=strdup(v[3]);if(!condition->value)goto bad;
             f=NULL;
+        }else if(n==1&&!strcmp(v[0],"autosave")){
+            if(!p||p->section||p->autosave)goto bad;
+            p->autosave=true;f=NULL;
+        }else if(n==2&&!strcmp(v[0],"restart-after")){
+            if(!p||p->section||p->restart_field)goto bad;
+            int i=field_index(p,v[1]);
+            if(i<0||p->fields[i].type!=KS_ACTION)goto bad;
+            p->restart_field=i+1;f=NULL;
         }else if(n==2&&!strcmp(v[0],"refresh-on")){
             if(!p||p->section||p->refresh_field)goto bad;
             int i=field_index(p,v[1]);
@@ -378,7 +386,7 @@ static bool condition_matches(const KsPage *p,const KsCondition *c){
     return value&&!strcmp(value,c->value);
 }
 bool ks_visible(const KsPage *p,int i){
-    return p&&i>=0&&i<p->count&&condition_matches(p,&p->fields[i].visible_if);
+    return p&&i>=0&&i<p->count&&p->restart_field!=i+1&&condition_matches(p,&p->fields[i].visible_if);
 }
 bool ks_interactive(const KsPage *p,int i){
     return ks_visible(p,i)&&condition_matches(p,&p->fields[i].enabled_if);

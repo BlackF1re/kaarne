@@ -20,13 +20,13 @@ typedef struct {
 typedef struct {
     char *id,*label,*slot,*parent,*icon,*confirm,*provider;
     char icon_tag[66];
-    int group,count,refresh_field; /* Field index + 1, or zero. */
-    bool loaded,refresh,failed,builtin,section;
+    int group,count,refresh_field,restart_field; /* Field index + 1, or zero. */
+    bool loaded,refresh,failed,builtin,section,autosave;
     KsField *fields;
 } KsPage;
 typedef struct {
     KsPage *pages[KS_PAGES]; int count,current,choice,return_page,job_page;
-    int confirm_field,edit_field,gesture_key;
+    int confirm_field,edit_field,gesture_key,job_field,restart_pending;
     int parent_pages[KS_PAGES];
     unsigned char gestures[32];
     char filter[KS_VALUE],directory[KS_VALUE],file_directory[KS_VALUE],read_value[KS_VALUE];

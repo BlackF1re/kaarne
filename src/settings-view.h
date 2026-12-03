@@ -11,6 +11,14 @@ static void extension_button(Shell *s,KuRect r,const char *label,KuButton style,
     ku_button(&s->ui,r,label,style,enabled?flags(s):KU_UNAVAILABLE);
     target_enabled(s,r,action,arg,enabled);
 }
+static int extension_columns(Shell *s,const KsField *f,int width,int height){
+    if(f->type!=KS_CHOICE||f->option_count<2||f->option_count>16)return 0;
+    int longest=0;
+    for(int i=0;i<f->option_count;i++)longest=max(longest,ku_text_width(&s->ui,KU_BODY,f->options[i].label));
+    int cols=clamp((width+8)/max(100,longest+48),1,min(4,f->option_count));
+    int rows=(f->option_count+cols-1)/cols;
+    return 40+rows*68<=height?cols:0;
+}
 static void extension_view(Shell *s){
     KsPage *p=extension_page(s);if(!p)return;
     KsCatalog *c=s->extensions;
@@ -55,7 +63,7 @@ static void extension_view(Shell *s){
         if(f->type==KS_SECRET){size_t n=strlen(f->input);memset(masked,'*',n);masked[n]=0;shown=masked;}
         ku_edit_field(&s->ui,r,shown,s->form_edit.cursor,KU_FOCUSED);
         target(s,r,EXT_TEXT,c->edit_field);
-        if(y+136<=s->body_h)button(s,(KuRect){24,y+72,w,64},_("Apply"),KU_PRIMARY,EXT_TEXT_DONE,0);
+        if(y+136<=s->body_h)button(s,(KuRect){24,y+72,w,64},p->autosave?_("Done") : _("Apply"),KU_PRIMARY,EXT_TEXT_DONE,0);
         return;
     }
     int y=heading(s,p->label,1);
@@ -64,13 +72,29 @@ static void extension_view(Shell *s){
             p->failed?_("Operation failed"):_("Unavailable");
         text(s,(KuRect){24,y,w,36},KU_SECONDARY,KU_MUTED,msg);y+=40;
     }
+    else if(p->autosave)y+=40; /* Stable layout during write/readback. */
     bool bindings=p->builtin&&!strcmp(p->id,"kaarne.buttons")&&p->count>=5&&(p->count-2)%3==0;
     int keys=bindings?(p->count-2)/3:0,rows=0,field_rows[KS_FIELDS];
     if(bindings)rows=keys+2;
     else for(int i=0;i<p->count;i++)if(ks_visible(p,i))field_rows[rows++]=i;
-    int per=max(1,(s->body_h-y-152)/112),pages=max(1,(rows+per-1)/per);
+    int columns[KS_FIELDS]={0},heights[KS_FIELDS],starts[KS_FIELDS+1]={0};
+    int available=max(112,s->body_h-y-152),pages=1,used=0;
+    for(int row=0;row<rows;row++){
+        int h=112;
+        if(p->autosave&&!bindings){
+            KsField *f=&p->fields[field_rows[row]];
+            int cols=extension_columns(s,f,w,available);
+            columns[row]=cols;
+            if(cols)h=40+((f->option_count+cols-1)/cols)*68;
+        }
+        heights[row]=h;
+        if(used&&used+h>available){starts[pages++]=row;used=0;}
+        used+=h;
+    }
+    starts[pages]=rows;
     s->app_page=clamp(s->app_page,0,pages-1);
-    for(int row=s->app_page*per;row<rows&&row<(s->app_page+1)*per;row++,y+=112){
+    int first=starts[s->app_page],last=starts[s->app_page+1];
+    for(int row=first;row<last;y+=heights[row++]){
         if(bindings&&row<keys){
             int k=row*3,j=c->gestures[row];KsField *f=&p->fields[k+j];
             const char *names[]={_("Single press"),_("Long press"),_("Double press")};
@@ -85,7 +109,15 @@ static void extension_view(Shell *s){
         bool field_ready=ready&&ks_interactive(p,i);
         KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
         if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,f->type==KS_SLIDER?w/2:w,32},KU_SECONDARY,KU_INK,f->label);
-        if(f->type==KS_CHOICE){
+        if(f->type==KS_CHOICE&&columns[row]){
+            int cols=columns[row],bw=(w-(cols-1)*8)/cols;
+            for(int j=0;j<f->option_count;j++){
+                KuRect item={24+(j%cols)*(bw+8),y+36+(j/cols)*68,bw,64};
+                bool enabled=field_ready&&ks_valid(f,j)&&!f->options[j].disabled;
+                ku_segment(&s->ui,item,f->options[j].label,(enabled?flags(s):KU_UNAVAILABLE)|(p->loaded&&f->draft==j?KU_SELECTED:0));
+                target_enabled(s,item,EXT_DIRECT_OPTION,i*KS_OPTIONS+j,enabled);
+            }
+        }else if(f->type==KS_CHOICE){
             const char *label=p->loaded?f->options[f->draft].label:_("Unknown");
             ku_dropdown(&s->ui,r,label,false,field_ready?flags(s):KU_UNAVAILABLE);
             target_enabled(s,r,EXT_CHOICE,i,field_ready);
@@ -122,9 +154,9 @@ static void extension_view(Shell *s){
         }
     }
     int by=s->body_h-144,bw=(w-8)/2;
-    extension_button(s,(KuRect){24,by,bw,64},_("Refresh"),KU_SECONDARY_BUTTON,EXT_REFRESH,0,!busy);
+    extension_button(s,(KuRect){24,by,p->autosave?w:bw,64},_("Refresh"),KU_SECONDARY_BUTTON,EXT_REFRESH,0,!busy);
     bool writable=false;for(int i=0;i<p->count;i++)if(p->fields[i].type!=KS_STATUS&&p->fields[i].type!=KS_ACTION)writable=true;
-    if(writable)extension_button(s,(KuRect){32+bw,by,w-bw-8,64},_("Apply"),KU_PRIMARY,EXT_APPLY,0,ready&&ks_changed(p));
+    if(writable&&!p->autosave)extension_button(s,(KuRect){32+bw,by,w-bw-8,64},_("Apply"),KU_PRIMARY,EXT_APPLY,0,ready&&ks_changed(p));
     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
     if(!gesture&&!choice)return;
 
