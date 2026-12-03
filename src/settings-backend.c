@@ -147,7 +147,9 @@ static bool clock_read(void){
     g_auto(GStrv) lines=g_strsplit(zones,"\n",-1);bool found=false;
     for(int i=0;lines[i]&&i<1000;i++)if(*lines[i]){option("zone",lines[i],lines[i]);if(!strcmp(lines[i],zone))found=true;}
     if(!found&&*zone)option("zone",zone,zone);
-    value("zone",zone);number("ntp",!strcmp(ntp,"yes"));value("sync",sync);return *zone!=0;
+    value("zone",zone);number("ntp",!strcmp(ntp,"yes"));
+    const char *lang=g_getenv("LANGUAGE");if(!lang||!*lang)lang=g_getenv("LANG");bool ru=lang&&!strncmp(lang,"ru",2);
+    value("sync",!strcmp(sync,"yes")?(ru?"Синхронизировано":"Synchronized"):!strcmp(ntp,"yes")?(ru?"Ожидание ответа NTP":"Waiting for NTP response"):(ru?"Синхронизация отключена":"Synchronization disabled"));return *zone!=0;
 }
 static bool clock_write(int n,char **v){
     if(!EXACT("zone","ntp")||(strcmp(v[3],"0")&&strcmp(v[3],"1")))return false;

@@ -2375,6 +2375,13 @@ static void request_sleep(Shell *s,bool idle){
     }
     platform(s,idle?"suspend-idle":"suspend",s->sleep_mode==1?"s2idle":"deep");
 }
+/* glibc may cache a timezone loaded from /etc/localtime. Use its current
+ * zoneinfo target after a successful system write, without restarting X11. */
+static void refresh_timezone(void){
+    char *path=realpath("/etc/localtime",NULL);
+    if(path&&strncmp(path,"/usr/share/zoneinfo/",20)==0)setenv("TZ",path+20,1);
+    free(path);tzset();
+}
 static unsigned long monotonic_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (unsigned long)t.tv_sec*1000ul+(unsigned long)t.tv_nsec/1000000ul;}
 static void mark_hidden(Shell *s,int app,int state){
     if(app<0||app>=s->app_count)return;
@@ -2460,7 +2467,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         KsPage *p=extension_page(s);int i=s->extensions->edit_field;
         if(p&&i>=0&&i<p->count&&p->fields[i].type==KS_NUMBER){
             KsField *f=&p->fields[i];char *end;long n=strtol(f->input,&end,10);
-            if(!*f->input||*end||n<0||n>1000000||!ks_valid(f,(int)n)){snprintf(s->message,sizeof s->message,"%s",_("Invalid value"));break;}
+            if(!*f->input||*end||n< -1000000||n>1000000||!ks_valid(f,(int)n)){snprintf(s->message,sizeof s->message,"%s",_("Invalid value"));break;}
             f->draft=(int)n;
         }
         s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};
@@ -3339,7 +3346,7 @@ int main(int argc,char **argv){
         }
         if((p[5].revents&(POLLIN|POLLHUP|POLLERR))||(s->settings_job.eof&&s->settings_job.reaped)){
             settings_job_read(s);
-            if(s->settings_job.fd<0){tzset();draw_panels(s,1,0);}
+            if(s->settings_job.fd<0){refresh_timezone();draw_panels(s,1,0);}
         }
         if((p[6].revents&(POLLIN|POLLHUP|POLLERR))||(s->light_job.eof&&s->light_job.reaped)){
             light_job_read(s);
