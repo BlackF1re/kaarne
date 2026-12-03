@@ -24,4 +24,28 @@ xrdb -query | grep -Eq '^Xft.dpi:[[:space:]]+120$'
 if xrdb -query | grep -q '^Xft.dpi:'; then exit 1; fi
 kaarne-poweroff-frame 16 16 >"$tmp/frame"
 test "$(wc -c <"$tmp/frame")" -eq 269
+touch "$tmp/font.ttf" "$tmp/ignored.txt"
+"$backend" --list-files "$tmp" ttf >"$tmp/files"
+grep -Fq 'font.ttf' "$tmp/files"
+! grep -Fq 'ignored.txt' "$tmp/files"
+"$backend" settings-read kaarne.profiles | grep -q '^value[[:space:]]profile'
+if "$backend" settings-write kaarne.profiles profile none operation configure method manual address invalid gateway 1.2.3.4 dns '' mac default; then exit 1; fi
+cat >"$tmp/platform" <<'EOF'
+#!/bin/sh
+exit 3
+EOF
+chmod +x "$tmp/platform"
+status=0
+KAARNE_PLATFORM="$tmp/platform" KAARNE_PLATFORM_OPERATIONS=hostname "$backend" settings-write kaarne.identity hostname fixture || status=$?
+test "$status" = 3
+test -x /usr/bin/kaarne-file-picker
+"$backend" settings-read kaarne.profiles profile none | grep -q "^value[[:space:]]profile[[:space:]]none"
+if kaarne-file-picker relative pdf; then exit 1; fi
+mkdir "$tmp/books"
+touch "$tmp/books/book.pdf"
+timeout 15 kaarne-file-picker "$tmp/books" pdf >"$tmp/picked" & picker=$!
+win=$(timeout 10 xdotool search --sync --onlyvisible --name '^Kaarne file picker$' | head -1)
+xdotool windowfocus "$win" key Down Down Return
+wait "$picker"
+test "$(cat "$tmp/picked")" = "$tmp/books/book.pdf"
 echo 'Native C settings backend and poweroff frame: OK'

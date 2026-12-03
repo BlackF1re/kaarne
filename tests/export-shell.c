@@ -78,7 +78,7 @@ static void audit_provider(Shell *s){
           "field\tlevel\tnumber\tLevel\tУровень\t0\t100\t1\nfield\tswitch\tswitch\tEnable\tВключить\n"
           "field\tstatus\tstatus\tStatus\tСостояние\nfield\tname\ttext\tName\tИмя\nend\n",f);
     assert(!fclose(f));
-    KsCatalog *old=s->extensions;s->extensions=ks_merge(ks_load(path,true),ks_load("/usr/share/kaarne/builtin-settings.tsv",true));unlink(path);
+    KsCatalog *old=s->extensions;s->extensions=ks_load(path,true);unlink(path);
     assert(s->extensions);
     int group=ks_find(s->extensions,"test.device"),page=ks_find(s->extensions,"test.panel");assert(group>=0&&page>=0);
     assert(!strcmp(s->extensions->pages[group]->icon_tag,"@video-display"));
@@ -98,7 +98,7 @@ static void audit_provider(Shell *s){
         int pages=body_page_max;
         for(int i=1;i<=pages;i++){s->app_page=i;body(s);audit_targets(s,"provider form page",s->targets,s->target_count,s->w,s->body_h);}
         s->extensions->choice=0;s->app_page=0;body(s);audit_targets(s,"provider selector",s->targets,s->target_count,s->w,s->body_h);
-        s->extensions->choice=-1;s->extensions->edit_field=4;assert(ku_edit_init(&s->form_edit,p->fields[4].input,sizeof p->fields[4].input));body(s);
+        s->extensions->choice=-1;s->extensions->edit_field=4;assert(ku_edit_init(&s->form_edit,p->fields[4].input,KS_VALUE));body(s);
         audit_targets(s,"provider text",s->targets,s->target_count,s->w,s->body_h);s->extensions->edit_field=-1;
     }
     s->view=EXT_SETTINGS_VIEW;s->extensions->current=page;back_to(s,SETTINGS);assert(s->extensions->current==group);
@@ -115,7 +115,7 @@ static void audit_provider(Shell *s){
     render(s,"Настройки — выбор значения",EXT_SETTINGS_VIEW,0);
     s->extensions->choice=-1;
     s->extensions->edit_field=4;
-    assert(ku_edit_init(&s->form_edit,p->fields[4].input,sizeof p->fields[4].input));
+    assert(ku_edit_init(&s->form_edit,p->fields[4].input,KS_VALUE));
     render(s,"Настройки — текстовое поле",EXT_SETTINGS_VIEW,0);
     s->extensions->edit_field=-1;
     s->theme=1;apply_theme(s);
@@ -139,7 +139,7 @@ static void audit_compact(Shell *s){
     setenv("KAARNE_IDLE_LIGHT_CONTROL","1",1);setenv("KAARNE_IDLE_POWEROFF_CONTROL","1",1);
     s->idle_counter=1;
     setenv("KAARNE_SYSTEM_SETTINGS_CONTROL","1",1);setenv("KAARNE_BATTERY_POLICY_CONTROL","1",1);setenv("KAARNE_SYSTEM_LOCALE_CONTROL","1",1);
-    const int views[]={SETTINGS,DESKTOP,PAGES,CATEGORIES,HIDDEN,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,WIDGETS,WIDGET_SETTINGS,STATUS,PROPERTIES,FOLDER,FOLDER_CHOOSE,FOLDER_PICK,SHORTCUT,RENAME,POWER,POWER_SETTINGS,POWERSAVE,IDLE_DIM_SETTINGS,IDLE_BLANK_SETTINGS,IDLE_SLEEP_SETTINGS,IDLE_OFF_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,USB_SETTINGS,ABOUT_SETTINGS,LOCK_VIEW,WINDOWS,APPS};
+    const int views[]={SETTINGS,DESKTOP,PAGES,CATEGORIES,HIDDEN,APPEARANCE,PANELS,NAV_SETTINGS,TABS_SETTINGS,STATUS_LABEL_SETTINGS,INPUT,WIDGETS,WIDGET_SETTINGS,STATUS,PROPERTIES,FOLDER,FOLDER_CHOOSE,FOLDER_PICK,SHORTCUT,RENAME,POWER,POWER_SETTINGS,POWERSAVE,IDLE_DIM_SETTINGS,IDLE_BLANK_SETTINGS,IDLE_SLEEP_SETTINGS,IDLE_OFF_SETTINGS,DISPLAY_SETTINGS,NETWORK_SETTINGS,USB_SETTINGS,LOCK_VIEW,WINDOWS,APPS};
     for(int k=0;k<(int)(sizeof views/sizeof views[0]);k++){
         s->view=views[k];s->quick=0;s->app_page=0;s->damage=(KuRect){0};s->dirty=1;
         body(s);audit_targets(s,"compact",s->targets,s->target_count,s->w,s->body_h);
@@ -269,7 +269,7 @@ int main(int argc,char **argv){
     if(argc!=3)return 2;
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     Shell *s=calloc(1,sizeof *s);assert(s);
-    s->job.fd=s->settings_job.fd=s->light_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;
+    s->job.fd=s->settings_job.fd=s->light_job.fd=s->lifecycle_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;
     config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
     assert(setup(s));XSync(s->d,False);
     trace_open(argv[1],argv[2]);

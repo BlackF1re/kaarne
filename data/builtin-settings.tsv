@@ -58,6 +58,7 @@ field	operation	choice	Operation	Операция
 option	none	No change	Без изменений
 option	import	Import font	Импортировать шрифт
 option	reset	System default	Системный шрифт
+visible-if	path	operation	import
 end
 page	kaarne.about	3	about	root	dialog-information	About system	О системе		
 field	version	status	Kaarne UI	Kaarne UI
@@ -77,6 +78,33 @@ option	none	No change	Без изменений
 option	connect	Connect	Подключиться
 option	scan	Scan	Сканировать
 option	disconnect	Disconnect	Отключиться
+visible-if	network	operation	connect
+visible-if	password	operation	connect
+refresh-on	station
+end
+page	kaarne.profiles	0	profiles	network	network-wireless	Saved networks	Сохранённые сети	Apply this profile operation? Address changes apply on reconnect.	Выполнить операцию с профилем? Адреса изменятся после переподключения.
+field	profile	choices	Saved network	Сохранённая сеть
+field	operation	choice	Operation	Операция
+option	none	No change	Без изменений
+option	auto-on	Enable automatic connection	Включить автоподключение
+option	auto-off	Disable automatic connection	Отключить автоподключение
+option	forget	Forget network	Забыть сеть
+option	configure	Configure IPv4 / MAC	Настроить IPv4 / MAC
+field	method	choice	IPv4 method	Метод IPv4
+option	auto	DHCP	DHCP
+option	manual	Static	Статический
+field	address	text	IPv4 address / prefix	Адрес IPv4 / префикс
+field	gateway	text	IPv4 gateway	Шлюз IPv4
+field	dns	text	DNS IPv4 (comma-separated; empty = automatic)	DNS IPv4 (через запятую; пусто = авто)
+field	mac	text	MAC (default, random, stable or address)	MAC (default, random, stable или адрес)
+visible-if	method	operation	configure
+visible-if	address	operation	configure
+enabled-if	address	method	manual
+visible-if	gateway	operation	configure
+enabled-if	gateway	method	manual
+visible-if	dns	operation	configure
+visible-if	mac	operation	configure
+refresh-on	profile
 end
 page	kaarne.poweroff	1	poweroff	personalization	video-display	Power-off image	Изображение выключения	Replace the saved power-off image?	Заменить сохранённое изображение выключения?
 field	path	file	Image file	Файл изображения	png,jpg,jpeg,bmp,gif,webp,tif,tiff
@@ -85,13 +113,18 @@ option	0	0	0
 option	90	90	90
 option	180	180	180
 option	270	270	270
-field	zoom	number	Zoom (%)	Масштаб (%)	100	400	25
-field	x	number	Horizontal crop position (%)	Положение по горизонтали (%)	0	100	5
-field	y	number	Vertical crop position (%)	Положение по вертикали (%)	0	100	5
+field	zoom	slider	Zoom (%)	Масштаб (%)	100	400	25
+field	x	slider	Horizontal crop position (%)	Положение по горизонтали (%)	0	100	5
+field	y	slider	Vertical crop position (%)	Положение по вертикали (%)	0	100	5
 field	operation	choice	Operation	Операция
 option	none	No change	Без изменений
 option	save	Save image	Сохранить изображение
 option	clear	Use white screen	Белый экран
+visible-if	path	operation	save
+visible-if	rotation	operation	save
+visible-if	zoom	operation	save
+visible-if	x	operation	save
+visible-if	y	operation	save
 end
 page	kaarne.buttons	2	buttons	root	preferences-desktop-keyboard-shortcuts	Key bindings	Назначение кнопок		
 field	hold	number	Hold interval (ms)	Удержание (мс)	300	2000	1

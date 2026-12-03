@@ -166,7 +166,12 @@ static void connected(GObject *source,GAsyncResult *res,gpointer data){
     if(err){g_dbus_error_strip_remote_error(err);fprintf(stderr,"Connect: %s\n",err->message);g_error_free(err);}
     g_main_loop_quit(loop);
 }
-static int connect_network(const char *path){
+static int connect_network(const char *station,const char *path){
+    g_autoptr(GVariant) ret=call(owner,path,"org.freedesktop.DBus.Properties","Get",g_variant_new("(ss)",IWD ".Network","Device"),5000);
+    if(!ret||!g_variant_is_of_type(ret,G_VARIANT_TYPE("(v)")))return 1;
+    g_autoptr(GVariant) box=g_variant_get_child_value(ret,0);
+    g_autoptr(GVariant) device=g_variant_get_variant(box);
+    if(!g_variant_is_of_type(device,G_VARIANT_TYPE_OBJECT_PATH)||strcmp(g_variant_get_string(device,NULL),station))return 1;
     network=path;
     if(fgets(secret,sizeof secret,stdin)){
         size_t n=strcspn(secret,"\r\n");
@@ -196,11 +201,13 @@ static int connect_network(const char *path){
     return status;
 }
 int main(int argc,char **argv){
-    if(argc<2||argc>3)return 2;
+    if(argc<2||argc>4)return 2;
+    if(argc==4&&strcmp(argv[1],"connect"))return 2;
+    if(argc==4&&(!g_variant_is_object_path(argv[3])||!g_str_has_prefix(argv[3],"/net/connman/iwd/")))return 2;
     gboolean ssid=argc==3&&!strcmp(argv[1],"ssid");
     if(ssid){
         if(!*argv[2]||strlen(argv[2])>15||!g_utf8_validate(argv[2],-1,NULL))return 2;
-    }else if(argc==3&&(!g_variant_is_object_path(argv[2])||!g_str_has_prefix(argv[2],"/net/connman/iwd/")))return 2;
+    }else if(argc>=3&&(!g_variant_is_object_path(argv[2])||!g_str_has_prefix(argv[2],"/net/connman/iwd/")))return 2;
     GError *err=NULL;bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,&err);
     if(!bus){if(err){fprintf(stderr,"%s\n",err->message);g_error_free(err);}return 1;}
     if(ssid){
@@ -221,10 +228,22 @@ int main(int argc,char **argv){
     g_variant_get(r,"(&s)",&owner);
     int rc=2;
     if(argc==2&&!strcmp(argv[1],"list"))rc=list();
-    else if(argc==3&&!strcmp(argv[1],"connect"))rc=connect_network(argv[2]);
+    else if(argc==4&&!strcmp(argv[1],"connect"))rc=connect_network(argv[2],argv[3]);
     else if(argc==3&&(!strcmp(argv[1],"scan")||!strcmp(argv[1],"disconnect"))){
         GVariant *reply=call(owner,argv[2],IWD ".Station",!strcmp(argv[1],"scan")?"Scan":"Disconnect",NULL,10000);
         rc=reply?0:1;if(reply)g_variant_unref(reply);
+        if(!rc&&!strcmp(argv[1],"scan")){
+            gint64 until=g_get_monotonic_time()+20*G_USEC_PER_SEC;rc=1;
+            do{
+                g_autoptr(GVariant) ret=call(owner,argv[2],"org.freedesktop.DBus.Properties","Get",g_variant_new("(ss)",IWD ".Station","Scanning"),3000);
+                if(!ret||!g_variant_is_of_type(ret,G_VARIANT_TYPE("(v)")))break;
+                g_autoptr(GVariant) box=g_variant_get_child_value(ret,0);
+                g_autoptr(GVariant) scanning=g_variant_get_variant(box);
+                if(!g_variant_is_of_type(scanning,G_VARIANT_TYPE_BOOLEAN))break;
+                if(!g_variant_get_boolean(scanning)){rc=0;break;}
+                g_usleep(400000);
+            }while(g_get_monotonic_time()<until);
+        }
     }
     g_variant_unref(r);g_object_unref(bus);return rc;
 }

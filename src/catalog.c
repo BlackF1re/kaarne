@@ -72,8 +72,9 @@ static int parse_catalog(Shell *s,char *data){
 }
 static uint64_t now_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+(uint64_t)t.tv_nsec/1000000;}
 static Job *job_slot(Shell *s,int kind){
-    if(kind==KS_READ_JOB||kind==KS_WRITE_JOB)return &s->settings_job;
+    if(kind==KS_READ_JOB||kind==KS_WRITE_JOB||kind==KS_FILE_JOB)return &s->settings_job;
     if(kind==KA_LIGHT_LEVEL_JOB||kind==KA_LIGHT_TOGGLE_JOB)return &s->light_job;
+    if(kind==KA_LIFECYCLE_JOB)return &s->lifecycle_job;
     return &s->job;
 }
 static void cancel_slot(Shell *,Job *);
@@ -150,9 +151,12 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
     if(!file||!*file)return 0;
     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
     int kind=4;
-    if(!strcmp(op,"light-level")||!strcmp(op,"frontlight"))kind=KA_LIGHT_LEVEL_JOB;
+    if(!strcmp(op,"reboot")||!strcmp(op,"poweroff")||!strcmp(op,"suspend")||!strcmp(op,"suspend-idle")||!strcmp(op,"poweroff-idle")||
+       (!strcmp(op,"button-action")&&value&&(!strcmp(value,"sys-reboot")||!strcmp(value,"sys-poweroff"))))kind=KA_LIFECYCLE_JOB;
+    else if(!strcmp(op,"light-level")||!strcmp(op,"frontlight"))kind=KA_LIGHT_LEVEL_JOB;
     else if(!strcmp(op,"light-on")||!strcmp(op,"light-off"))kind=KA_LIGHT_TOGGLE_JOB;
     else if(!strcmp(op,"wifi-on")||!strcmp(op,"wifi-off"))kind=KA_WIFI_JOB;
+    if(kind!=KA_LIFECYCLE_JOB&&s->settings_job.kind==KS_WRITE_JOB)return 0;
     return start(s,kind,args);
 }
 int extension_command(Shell *s,int kind,int page,int field){
@@ -163,6 +167,7 @@ int extension_command(Shell *s,int kind,int page,int field){
     char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
     char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
     if(kind==KS_WRITE_JOB){
+        if(s->light_job.fd>=0||s->lifecycle_job.fd>=0||s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9||s->job.kind==KA_WIFI_JOB)return 0;
         if(field>=0){
             if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
             args[n++]=p->fields[field].id;
@@ -172,26 +177,53 @@ int extension_command(Shell *s,int kind,int page,int field){
             if(f->type==KS_SECRET)secret=f->input;
             args[n++]=f->id;args[n++]=(char *)v;
         }
-    }else if(kind!=KS_READ_JOB)return 0;
+    }else if(kind==KS_READ_JOB){
+        if(p->refresh_field&&s->extensions->read_value[0]){
+            args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
+        }
+    }else return 0;
     args[n]=NULL;
     if(!start_input(s,kind,args,secret))return 0;
     ks_clear_input(p);s->extensions->job_page=page;
     if(kind==KS_WRITE_JOB)s->settings_job.deadline=now_ms()+120000;
     return 1;
 }
-static void extension_result(Shell *s,int kind,bool ok,const char *data,size_t len){
+int extension_file_command(Shell *s,int page,int field,const char *dir){
+    KsCatalog *c=s->extensions;
+    if(!c||page<0||page>=c->count||field<0||field>=c->pages[page]->count||!dir||strlen(dir)>=KS_VALUE)return 0;
+    KsField *f=&c->pages[page]->fields[field];
+    if(f->type!=KS_FILE)return 0;
+    char *args[]={"/usr/libexec/kaarne/settings-backend","--list-files",(char *)dir,f->suffixes,NULL};
+    if(!start(s,KS_FILE_JOB,args))return 0;
+    c->job_page=page;snprintf(c->file_directory,sizeof c->file_directory,"%s",dir);return 1;
+}
+static void extension_result(Shell *s,int kind,int result,const char *data,size_t len){
+    bool ok=result==1;
     KsCatalog *c=s->extensions;if(!c||c->job_page<0||c->job_page>=c->count)return;
     KsPage *p=c->pages[c->job_page];c->job_page=-1;
-    if(kind==KS_READ_JOB){p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;}
-    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("Settings action failed; re-reading actual values"));}
+    if(kind==KS_FILE_JOB){
+        int i=c->choice;
+        if(c->current>=0&&c->pages[c->current]==p&&i>=0&&i<p->count){
+            if(ok&&ks_file_state(&p->fields[i],data,len)){snprintf(c->directory,sizeof c->directory,"%s",c->file_directory);s->app_page=0;}
+            else snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));
+        }
+     }else if(kind==KS_READ_JOB){
+        p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;
+        if(p->loaded&&p->refresh_field){
+            KsField *f=&p->fields[p->refresh_field-1];char buf[32];
+            const char *v=ks_value(f,buf,sizeof buf);
+            if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
+        }
+    }
+    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
-    if(!file||!*file)return 0;
+    if(!file||!*file||s->settings_job.kind==KS_WRITE_JOB)return 0;
     char *args[]={(char *)file,restore?"light-undim":"light-dim",(char *)value,NULL};
     return start(s,restore?9:8,args);
 }
 int tether_command(Shell *s,const char *file,const char *op){
-    if(!file||!*file)return 0;
+    if(!file||!*file||(s->settings_job.kind==KS_WRITE_JOB&&strcmp(op,"status")))return 0;
     char *args[]={(char *)file,(char *)op,NULL};return start(s,7,args);
 }
 int connectivity_command(Shell *s,const char *file,int custom){
@@ -210,14 +242,14 @@ static int slot_wait_ms(Job *j){
     uint64_t now=now_ms();return now>=j->deadline?0:(int)(j->deadline-now);
 }
 int job_wait_ms(Shell *s){
-    Job *jobs[]={&s->job,&s->settings_job,&s->light_job};int result=-1;
+    Job *jobs[]={&s->job,&s->settings_job,&s->light_job,&s->lifecycle_job};int result=-1;
     for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++){
         int delay=slot_wait_ms(jobs[i]);if(delay>=0&&(result<0||delay<result))result=delay;
     }
     return result;
 }
 void job_timeout(Shell *s){
-    Job *jobs[]={&s->job,&s->settings_job,&s->light_job};
+    Job *jobs[]={&s->job,&s->settings_job,&s->light_job,&s->lifecycle_job};
     for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++){
         Job *j=jobs[i];if(slot_wait_ms(j)!=0)continue;
         int kind=j->kind;cancel_slot(s,j);
@@ -274,19 +306,20 @@ void icon_cache_clear(Shell *s){
     }
 }
 static void cancel_slot(Shell *s,Job *j){
-    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)extension_result(s,j->kind,false,NULL,0);
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB)extension_result(s,j->kind,j->kind==KS_WRITE_JOB?-1:0,NULL,0);
     if(j->fd>=0)close(j->fd);
     if(j->pid>0)kill(-j->pid,SIGKILL);
     for(int i=0;i<j->count;i++)free(j->ids[i]);
     free(j->data);*j=(Job){.fd=-1};
 }
 void job_cancel(Shell *s){cancel_slot(s,&s->job);}
-void settings_job_cancel(Shell *s){cancel_slot(s,&s->settings_job);}
+void settings_job_cancel(Shell *s){if(s->settings_job.kind==KS_FILE_JOB&&s->extensions)s->extensions->job_page=-1;cancel_slot(s,&s->settings_job);}
 void light_job_cancel(Shell *s){cancel_slot(s,&s->light_job);}
+void lifecycle_job_cancel(Shell *s){cancel_slot(s,&s->lifecycle_job);}
 void job_reap(Shell *s){
     int status;pid_t pid;
     while((pid=waitpid(-1,&status,WNOHANG))>0){
-        Job *jobs[]={&s->job,&s->settings_job,&s->light_job};
+        Job *jobs[]={&s->job,&s->settings_job,&s->light_job,&s->lifecycle_job};
         for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++)if(pid==jobs[i]->pid){jobs[i]->reaped=1;jobs[i]->status=status;}
         if(pid==s->launch_pid){
             s->launch_pid=0;
@@ -302,7 +335,7 @@ static void read_slot(Shell *s,Job *j){
     char b[8192];ssize_t n=0;
     if(j->fd<0)return;
     while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
-        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)?524288u:JOB_LIMIT)){cancel_slot(s,j);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
+        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB)?524288u:JOB_LIMIT)){cancel_slot(s,j);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
         if(j->len+(size_t)n+1>j->cap){
             size_t cap=j->cap?j->cap*2:16384;
             if(cap<j->len+(size_t)n+1)cap=j->len+(size_t)n+1;
@@ -315,7 +348,7 @@ static void read_slot(Shell *s,Job *j){
     if(!j->reaped)return;
     int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
     j->pid=0;
-    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB){extension_result(s,j->kind,ok,j->data,j->len);}
+    if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB){extension_result(s,j->kind,ok?1:(!WIFEXITED(j->status)||WEXITSTATUS(j->status)==3)?-1:0,j->data,j->len);}
     else if(ok&&j->kind==1){
         ku_cancel(&s->input);
         if(j->data){char *compact=realloc(j->data,j->len+1);if(compact)j->data=compact;}
@@ -365,7 +398,7 @@ static void read_slot(Shell *s,Job *j){
         if(j->kind==8&&!ok)s->idle_restore_pending=true;
         if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     }
-    else if((j->kind==4||j->kind==KA_WIFI_JOB||j->kind==KA_LIGHT_LEVEL_JOB||j->kind==KA_LIGHT_TOGGLE_JOB)&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
+    else if((j->kind==4||j->kind==KA_WIFI_JOB||j->kind==KA_LIGHT_LEVEL_JOB||j->kind==KA_LIGHT_TOGGLE_JOB||j->kind==KA_LIFECYCLE_JOB)&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     else if(!ok&&j->kind==1)snprintf(s->message,sizeof s->message,"%s",_("Application catalog unavailable"));
     else if(!ok&&j->kind==2){unsigned char empty[1+ICON_SIZE*ICON_SIZE]={0};for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],empty);}
     cancel_slot(s,j);s->dirty=1;s->damage=(KuRect){0};
@@ -373,6 +406,7 @@ static void read_slot(Shell *s,Job *j){
 void job_read(Shell *s){read_slot(s,&s->job);}
 void settings_job_read(Shell *s){read_slot(s,&s->settings_job);}
 void light_job_read(Shell *s){read_slot(s,&s->light_job);}
+void lifecycle_job_read(Shell *s){read_slot(s,&s->lifecycle_job);}
 static void watch_tree(int fd,const char *path,int depth,int *budget){
     if(depth>12||*budget<=0)return;
     if(inotify_add_watch(fd,path,IN_CREATE|IN_DELETE|IN_MOVED_FROM|IN_MOVED_TO|IN_CLOSE_WRITE|IN_DELETE_SELF|IN_MOVE_SELF)>=0)(*budget)--;

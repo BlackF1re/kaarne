@@ -18,7 +18,7 @@ LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
 .PHONY: all clean check check-built test-binaries install pot
-all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/kaarne-keyboard $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/settings-backend $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
+all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/kaarne-keyboard $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/settings-backend $(BUILD)/kaarne-file-picker $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
 
 $(BUILD):
 	mkdir -p $@
@@ -54,8 +54,11 @@ $(BUILD)/desktop: src/desktop.c | $(BUILD)
 $(BUILD)/wifi: src/wifi.c | $(BUILD)
 	$(CC) $(CFLAGS) $(DESKTOP_FLAGS) $(LDFLAGS) $< $(DESKTOP_LIBS) -o $@
 
-$(BUILD)/settings-backend: src/settings-backend.c src/buttons.h | $(BUILD)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(DESKTOP_FLAGS) -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" $(LDFLAGS) $< $(UI_LIBS) $(DESKTOP_LIBS) -o $@
+$(BUILD)/settings-backend: src/settings-backend.c src/settings-network.c src/settings-network.h src/buttons.h $(BUILD)/settings-provider.o | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DESKTOP_FLAGS) -DKAARNE_WIFI_HELPER=\"$(LIBEXECDIR)/wifi\" $(LDFLAGS) $< src/settings-network.c $(BUILD)/settings-provider.o $(UI_LIBS) $(DESKTOP_LIBS) -o $@
+
+$(BUILD)/kaarne-file-picker: src/file-picker.c $(BUILD)/settings-provider.o $(BUILD)/libkaarne-ui.a
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
 
 $(BUILD)/auth_kaarne: src/lock.c $(BUILD)/visual.o $(BUILD)/libkaarne-ui.a
 	$(CC) $(CPPFLAGS) $(CFLAGS) -DLOCALEDIR=\"$(LOCALEDIR)\" $(LDFLAGS) $^ $(UI_LIBS) -lcrypt -o $@
@@ -106,7 +109,7 @@ check-built:
 	xvfb-run -a -s "-screen 0 760x1024x16" $(BUILD)/test-render
 	xvfb-run -a -s "-screen 0 760x1024x24" $(BUILD)/test-render
 	python3 tests/catalog.py $(BUILD)/desktop
-	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/settings-view.h src/catalog.c src/controls.c src/lock.c
+	xgettext --language=C --keyword=_ --keyword=N_ --from-code=UTF-8 -o $(BUILD)/messages.pot src/shell.c src/settings-view.h src/catalog.c src/controls.c src/lock.c src/file-picker.c
 	msgcmp --no-fuzzy-matching po/ru.po $(BUILD)/messages.pot
 
 install: all
@@ -115,6 +118,7 @@ install: all
 	install -Dm755 $(BUILD)/desktop $(DESTDIR)$(LIBEXECDIR)/desktop
 	install -Dm755 $(BUILD)/wifi $(DESTDIR)$(LIBEXECDIR)/wifi
 	install -Dm755 $(BUILD)/settings-backend $(DESTDIR)$(LIBEXECDIR)/settings-backend
+	install -Dm755 $(BUILD)/kaarne-file-picker $(DESTDIR)$(PREFIX)/bin/kaarne-file-picker
 	install -Dm644 data/builtin-settings.tsv $(DESTDIR)$(PREFIX)/share/kaarne/builtin-settings.tsv
 	ln -sf ../libexec/kaarne/settings-backend $(DESTDIR)$(PREFIX)/bin/kaarne-poweroff-frame
 	install -Dm755 $(BUILD)/auth_kaarne $(DESTDIR)$(LIBEXECDIR)/auth_kaarne
@@ -137,7 +141,7 @@ install: all
 	for lang in $(LANGS); do install -Dm644 $(BUILD)/locale/$$lang/LC_MESSAGES/kaarne.mo $(DESTDIR)$(LOCALEDIR)/$$lang/LC_MESSAGES/kaarne.mo; done
 
 pot:
-	xgettext --language=C --keyword=_ --keyword=N_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/settings-view.h src/catalog.c src/controls.c src/lock.c
+	xgettext --language=C --keyword=_ --keyword=N_ --keyword=dgettext:2 --from-code=UTF-8 --package-name=kaarne -o po/kaarne.pot src/shell.c src/settings-view.h src/catalog.c src/controls.c src/lock.c src/file-picker.c
 
 clean:
 	rm -rf $(BUILD)

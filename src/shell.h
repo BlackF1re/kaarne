@@ -25,7 +25,7 @@ typedef struct {char *id;int state,folder;} Slot;
 typedef struct {char *id;unsigned char *data;int found;unsigned age;} Icon;
 typedef enum { HOME, APPS, WINDOWS, SETTINGS, DESKTOP, PAGES, EDIT, APPEARANCE,
     PANELS, INPUT, WIDGETS, WIDGET_SETTINGS, CATEGORIES, HIDDEN, PROPERTIES, FOLDER,
-    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS, TABS_SETTINGS, STATUS_LABEL_SETTINGS, NAV_SETTINGS, USB_SETTINGS, ABOUT_SETTINGS, LOCK_VIEW, POWERSAVE, EXT_SETTINGS_VIEW } View;
+    QUICK, POWER, STATUS, SHORTCUT, RENAME, FOLDER_PICK, FOLDER_CHOOSE, POWER_SETTINGS, DISPLAY_SETTINGS, NETWORK_SETTINGS, IDLE_DIM_SETTINGS, IDLE_BLANK_SETTINGS, IDLE_SLEEP_SETTINGS, IDLE_OFF_SETTINGS, TABS_SETTINGS, STATUS_LABEL_SETTINGS, NAV_SETTINGS, USB_SETTINGS, LOCK_VIEW, POWERSAVE, EXT_SETTINGS_VIEW } View;
 typedef struct {KuRect rect;int action,arg;uint32_t id;bool enabled;} Target;
 typedef struct {int fd;pid_t pid;int kind;char *data;size_t len,cap;char *ids[ICON_CACHE];int count, eof, reaped, status; uint64_t deadline; } Job;
 typedef struct {
@@ -54,7 +54,7 @@ typedef struct {
     Window windows[256];Target targets[TARGET_LIMIT];int target_count;
     KuInput input;KuEdit edit;char query[256];char message[256];char config[4096];char icon_theme[128];
     KsCatalog *extensions;
-    Job job,settings_job,light_job;
+    Job job,settings_job,light_job,lifecycle_job;
     pid_t launch_pid;
     bool settings_return;
 } Shell;
@@ -68,7 +68,9 @@ void settings_job_cancel(Shell *);
 void light_job_cancel(Shell *);
 void settings_job_read(Shell *);
 void light_job_read(Shell *);
-enum { KA_LIGHT_LEVEL_JOB=14, KA_LIGHT_TOGGLE_JOB=15, KA_WIFI_JOB=16 };
+void lifecycle_job_read(Shell *);
+void lifecycle_job_cancel(Shell *);
+enum { KA_LIGHT_LEVEL_JOB=14, KA_LIGHT_TOGGLE_JOB=15, KA_WIFI_JOB=16, KA_LIFECYCLE_JOB=18 };
 int app_find(Shell *,const char *);
 void catalog_free(Shell *);
 int watch_apps(void);
@@ -79,6 +81,7 @@ void slots_reconcile(Shell *);
 int launch_app(Shell *,int);
 int run_command(Shell *,const char *,const char *,const char *);
 int extension_command(Shell *,int,int,int);
+int extension_file_command(Shell *,int,int,const char *);
 int tether_command(Shell *,const char *,const char *);
 int connectivity_command(Shell *,const char *,int);
 int ssid_command(Shell *);

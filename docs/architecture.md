@@ -27,8 +27,10 @@ Measure PSS, helper peak PSS, X11 resources, CPU and physical update latency ind
 
 ## Ownership
 
-The desktop owns generic UI and user-session policy; the OS owns authorization, kernel interfaces, hardware adaptation and system-wide safeguards. Use standard Linux APIs first and optional narrowly scoped adapters where no portable interface exists. The renderer is not a desktop component. Settings are rendered in the resident C shell from builtin and optional platform manifests; read/write jobs run in short-lived headless backends. No device-specific graphical settings applications or Python runtime are required by Kaarne.
+The desktop owns generic UI and user-session policy; the OS owns authorization, kernel interfaces, hardware adaptation and system-wide safeguards. Use standard Linux APIs first and optional narrowly scoped adapters where no portable interface exists. The renderer is not a desktop component. Settings are rendered in the resident C shell from builtin and independently discovered provider manifests; read/write jobs run in short-lived headless backends. No device-specific graphical settings applications or Python runtime are required by Kaarne.
 
 Battery monitoring uses a nonblocking Linux power_supply uevent socket in the existing poll loop and a periodic verification fallback. The selected system battery is sampled from a single sysfs device; peripheral batteries and absent devices are excluded. Modal backdrops are temporary X11 pixmaps with a bounded grayscale conversion buffer; unsupported visuals, allocation/capture failure, or screens over four million pixels use an opaque gray fallback. The filter is a generic implementation of the GPL-2.0-or-later pb626-linux sleep transform, with no board or runtime dependency.
 
 The lock/sleep and dialog backdrops now use the same visual.h filter and striped X11 capture code. There is no second copy of the algorithm. A modal capture uses one byte per logical screen pixel and one 32-row XImage at a time, plus the X-server pixmap during the dialog.
+
+Power lifecycle requests have a dedicated process slot, independent of catalog, settings reads and brightness. Unattended sleep/shutdown defer during settings writes; explicit power requests remain available, with actual hardware arbitration and inhibitors owned by the OS.

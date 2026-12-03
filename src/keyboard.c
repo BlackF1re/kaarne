@@ -10,6 +10,7 @@
 #include <glib-unix.h>
 #include <xkbcommon/xkbcommon.h>
 #include <locale.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,7 +53,9 @@ typedef struct {
     gint64 last_shift;
     guint hold_timer;
     AtspiAccessible *field;
-    guint hide_timer;
+    guint hide_timer, spare_timer;
+    KeySym spare_symbols[256]; /* Leases of previously empty keycodes. */
+    bool disconnected;
     GMainLoop *loop;
 } Keyboard;
 
@@ -643,27 +646,65 @@ static bool same_symbol(KeySym a, KeySym b) {
     return cp && cp == xkb_keysym_to_utf32((xkb_keysym_t)a);
 }
 
+/* Keep a lease until the input burst has settled: immediate remapping can
+ * corrupt events still queued in other X11 clients. Never restore a key
+ * whose binding was changed by another client or by a new XKB layout. */
+static void release_spares(Keyboard *k) {
+    int min,max,width;
+    XGrabServer(k->display);
+    XDisplayKeycodes(k->display,&min,&max);
+    KeySym *map=XGetKeyboardMapping(k->display,min,max-min+1,&width);
+    XModifierKeymap *mods=XGetModifierMapping(k->display);
+    if(map&&mods)for(int i=min;i<=max;i++)if(k->spare_symbols[i]){
+        bool ours=true,found=false;
+        for(int j=0;j<width;j++){
+            KeySym sym=map[(i-min)*width+j];
+            if(sym==k->spare_symbols[i])found=true;
+            else if(sym!=NoSymbol)ours=false;
+        }
+        for(int j=0;j<8*mods->max_keypermod;j++)if(mods->modifiermap[j]==i)ours=false;
+        if(ours&&found){KeySym empty=NoSymbol;XChangeKeyboardMapping(k->display,i,1,&empty,1);}
+        k->spare_symbols[i]=NoSymbol;
+    }
+    if(map)XFree(map);
+    if(mods)XFreeModifiermap(mods);
+    XUngrabServer(k->display);XSync(k->display,False);
+    if(!k->pending_source)k->pending_source=g_idle_add(pending,k);
+}
+static gboolean spare_expire(gpointer data){
+    Keyboard *k=data;k->spare_timer=0;release_spares(k);return G_SOURCE_REMOVE;
+}
+static void spare_touch(Keyboard *k){
+    if(k->spare_timer)g_source_remove(k->spare_timer);
+    k->spare_timer=g_timeout_add(2000,spare_expire,k);
+}
 static KeyCode spare_key(Keyboard *k, KeySym sym) {
     int min, max, width;
+    XGrabServer(k->display);
     XDisplayKeycodes(k->display, &min, &max);
     KeySym *map = XGetKeyboardMapping(k->display, min, max-min+1, &width);
-    if (!map) return 0;
+    XModifierKeymap *modifiers=XGetModifierMapping(k->display);
+    if (!map||!modifiers) {
+        if(map)XFree(map);
+        if(modifiers)XFreeModifiermap(modifiers);
+        XUngrabServer(k->display);XFlush(k->display);return 0;
+    }
     KeyCode spare = 0;
     for (int i = max; i >= min; i--) {
         bool used = false;
+        for(int j=0;j<8*modifiers->max_keypermod;j++)used|=modifiers->modifiermap[j]==i;
         for (int j = 0; j < width; j++) used |= map[(i-min)*width+j] != NoSymbol;
         if (!used) {
             spare = (KeyCode)i;
             break;
         }
     }
-    XFree(map);
+    XFree(map);XFreeModifiermap(modifiers);
     if (spare) {
-        /* Send the map change before the key events. Keep the binding so queued
-           key events can still be decoded by clients that have not woken yet. */
         XChangeKeyboardMapping(k->display, spare, 1, &sym, 1);
-        XSync(k->display, False);
+        k->spare_symbols[spare]=sym;
     }
+    XUngrabServer(k->display);XSync(k->display,False);
     return spare;
 }
 
@@ -688,6 +729,7 @@ static void type_symbol(Keyboard *k, KeySym sym) {
     }
     if (!code) code = spare_key(k, sym);
     if (!code) return;
+    if(k->spare_symbols[code])spare_touch(k);
     if (add & ShiftMask) XTestFakeKeyEvent(k->display, k->shift_code, True, CurrentTime);
     if (add & k->level3_mask) XTestFakeKeyEvent(k->display, k->level3_code, True, CurrentTime);
     XTestFakeKeyEvent(k->display, code, True, CurrentTime);
@@ -905,13 +947,15 @@ static gboolean connection(gint fd, GIOCondition condition, gpointer data) {
     Keyboard *k = data;
     (void)fd;
     if (condition & (G_IO_HUP | G_IO_ERR)) {
-        g_main_loop_quit(k->loop);
+        k->disconnected=true;g_main_loop_quit(k->loop);
         return G_SOURCE_REMOVE;
     }
     if (k->pending_source) g_source_remove(k->pending_source);
     pending(k);
     return G_SOURCE_CONTINUE;
 }
+
+static gboolean stop_keyboard(gpointer data){Keyboard *k=data;g_main_loop_quit(k->loop);return G_SOURCE_REMOVE;}
 
 static int window_error(Display *display, XErrorEvent *event) {
     (void)display;
@@ -1013,6 +1057,9 @@ int main(int argc, char **argv) {
     k.loop = g_main_loop_new(NULL, FALSE);
     g_unix_fd_add(ConnectionNumber(k.display), G_IO_IN | G_IO_HUP | G_IO_ERR, connection, &k);
     k.pending_source = g_idle_add(pending, &k);
+    g_unix_signal_add(SIGTERM,stop_keyboard,&k);
+    g_unix_signal_add(SIGINT,stop_keyboard,&k);
     g_main_loop_run(k.loop);
+    if(!k.disconnected){release_spares(&k);XCloseDisplay(k.display);}
     return EXIT_SUCCESS;
 }
