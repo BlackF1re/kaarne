@@ -11,18 +11,19 @@ int main(void){
     FILE *f=fdopen(fd,"w");assert(f);
     fputs("version\t2\npage\tvendor.example\t0\tusb\troot\tdrive-removable-media\tDevice\tУстройство\tConfirm?\tПодтвердить?\n"
           "field\tmode\tchoice\tMode\tРежим\noption\ta\tA\tА\noption\tb\tB\tБ\n"
-          "field\tlimit\tnumber\tLimit\tПорог\t5\t30\t1\nfield\tactive\tswitch\tActive\tАктивно\n"
+          "field\tlimit\tslider\tLimit\tПорог\t5\t30\t1\nfield\tactive\tswitch\tActive\tАктивно\n"
           "field\tstate\tstatus\tState\tСостояние\nfield\trestart\taction\tRestart\tПерезапуск\nvisible-if\tlimit\tactive\t1\nenabled-if\trestart\tmode\ta\nend\n",f);
     assert(!fclose(f));
     KsCatalog *c=ks_load(path,true);assert(c&&c->count==1&&ks_slot(c,"usb")==0);
     KsPage *p=c->pages[0];assert(!strcmp(p->label,"Устройство")&&!strcmp(p->icon,"drive-removable-media")&&!strcmp(p->parent,"root"));
-    const char *state="value\tmode\ta\nvalue\tlimit\t15\nvalue\tactive\t1\nvalue\tstate\tReady\ndisabled\tmode\tb\n";
+    const char *state="value\tmode\ta\nrange\tlimit\t10\t30\t5\nvalue\tlimit\t15\nvalue\tactive\t1\nvalue\tstate\tReady\ndisabled\tmode\tb\n";
     assert(!p->fields[0].input&&!p->fields[0].status);
     assert(ks_state(p,state,strlen(state)));assert(!ks_changed(p));
     assert(!p->fields[0].input&&!p->fields[0].status);
-    assert(p->fields[1].input&&!p->fields[1].status);
+    assert(!p->fields[1].input&&!p->fields[1].status);
+    assert(p->fields[1].min==10&&p->fields[1].step==5&&!ks_valid(&p->fields[1],16));
     assert(p->fields[3].status&&!p->fields[3].input);
-    ks_unload(p);assert(!p->fields[1].input&&!p->fields[3].status);
+    ks_unload(p);assert(!p->fields[1].input&&!p->fields[3].status);assert(p->fields[1].min==5&&p->fields[1].step==1);
     assert(ks_state(p,state,strlen(state)));
     assert(!ks_valid(&p->fields[0],1));assert(!ks_valid(&p->fields[1],31));
     assert(ks_visible(p,1)&&ks_interactive(p,4));

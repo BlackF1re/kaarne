@@ -156,6 +156,7 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
     else if(!strcmp(op,"light-level")||!strcmp(op,"frontlight"))kind=KA_LIGHT_LEVEL_JOB;
     else if(!strcmp(op,"light-on")||!strcmp(op,"light-off"))kind=KA_LIGHT_TOGGLE_JOB;
     else if(!strcmp(op,"wifi-on")||!strcmp(op,"wifi-off"))kind=KA_WIFI_JOB;
+    if(kind!=KA_LIFECYCLE_JOB&&s->settings_job.kind==KS_WRITE_JOB)return 0;
     return start(s,kind,args);
 }
 int extension_command(Shell *s,int kind,int page,int field){
@@ -166,6 +167,7 @@ int extension_command(Shell *s,int kind,int page,int field){
     char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
     char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
     if(kind==KS_WRITE_JOB){
+        if(s->light_job.fd>=0||s->lifecycle_job.fd>=0||s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9||s->job.kind==KA_WIFI_JOB)return 0;
         if(field>=0){
             if(field>=p->count||p->fields[field].type!=KS_ACTION)return 0;
             args[n++]=p->fields[field].id;
@@ -204,12 +206,12 @@ static void extension_result(Shell *s,int kind,bool ok,const char *data,size_t l
     else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("Settings action failed; re-reading actual values"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
-    if(!file||!*file)return 0;
+    if(!file||!*file||s->settings_job.kind==KS_WRITE_JOB)return 0;
     char *args[]={(char *)file,restore?"light-undim":"light-dim",(char *)value,NULL};
     return start(s,restore?9:8,args);
 }
 int tether_command(Shell *s,const char *file,const char *op){
-    if(!file||!*file)return 0;
+    if(!file||!*file||(s->settings_job.kind==KS_WRITE_JOB&&strcmp(op,"status")))return 0;
     char *args[]={(char *)file,(char *)op,NULL};return start(s,7,args);
 }
 int connectivity_command(Shell *s,const char *file,int custom){

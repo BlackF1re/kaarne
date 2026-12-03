@@ -133,6 +133,7 @@ def test(daemon, wm_binary):
             click((x + width//2, y + 10 + 54 + 26))
             click(q)
             expect("q|й", "radio selection did not switch to Russian")
+            keymap_before = run("xmodmap", "-pke")
             hold(q)
             expect("q|й%", "single alternate was not typed on release")
             hold(position(1, 4.5/11))
@@ -140,6 +141,8 @@ def test(daemon, wm_binary):
             expect("q|й%ё", "secondary popup did not type ё")
             hold(position(2, 2.5/11))
             expect("q|й%ё₽", "alternate was not delivered to the GTK entry")
+            wait_for(lambda: run("xmodmap", "-pke") == keymap_before,
+                     "temporary Unicode keycodes were not released")
 
             shift = position(3, .04)
             run("xdotool", "mousemove", *map(str, shift), "click", "--repeat", "2",

@@ -5,12 +5,13 @@
 #include <stddef.h>
 enum { KS_PAGES=48, KS_FIELDS=98, KS_OPTIONS=1024, KS_VALUE=256 };
 enum { KS_READ_JOB=12, KS_WRITE_JOB=13, KS_FILE_JOB=17 };
-typedef enum { KS_CHOICE, KS_NUMBER, KS_SWITCH, KS_STATUS, KS_ACTION, KS_TEXT, KS_SECRET, KS_FILE } KsType;
+typedef enum { KS_CHOICE, KS_NUMBER, KS_SWITCH, KS_STATUS, KS_ACTION, KS_TEXT, KS_SECRET, KS_FILE, KS_SLIDER } KsType;
 typedef struct { char *id,*label; bool disabled,directory; } KsOption;
 typedef struct { int source; char *value; } KsCondition; /* source is field index + 1 */
 typedef struct {
     char *id,*label,*suffixes; KsType type;
     int min,max,step,option_count,actual,draft;
+    int declared_min,declared_max,declared_step;
     KsOption *options;
     bool dynamic;
     KsCondition visible_if,enabled_if;

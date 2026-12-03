@@ -84,11 +84,16 @@ static void extension_view(Shell *s){
         int i=bindings?3*keys+row-keys:field_rows[row];
         bool field_ready=ready&&ks_interactive(p,i);
         KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
-        if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_INK,f->label);
+        if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,f->type==KS_SLIDER?w/2:w,32},KU_SECONDARY,KU_INK,f->label);
         if(f->type==KS_CHOICE){
             const char *label=p->loaded?f->options[f->draft].label:_("Unknown");
             ku_dropdown(&s->ui,r,label,false,field_ready?flags(s):KU_UNAVAILABLE);
             target_enabled(s,r,EXT_CHOICE,i,field_ready);
+        }else if(f->type==KS_SLIDER){
+            char value[32];snprintf(value,sizeof value,"%d",f->draft);
+            text(s,(KuRect){24+w/2,y,w/2,32},KU_SECONDARY,KU_INK,p->loaded?value:_("Unknown"));
+            ku_slider(&s->ui,r,p->loaded?(f->draft-f->min)/f->step:0,(f->max-f->min)/f->step,field_ready?flags(s):KU_UNAVAILABLE);
+            target_enabled(s,r,EXT_SLIDER,i,field_ready&&f->max>f->min);
         }else if(f->type==KS_NUMBER){
             char value[32];if(p->loaded)snprintf(value,sizeof value,"%d",f->draft);else snprintf(value,sizeof value,"—");
             int bw=min(64,w/3);

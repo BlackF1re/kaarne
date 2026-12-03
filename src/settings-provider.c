@@ -138,6 +138,7 @@ void ks_unload(KsPage *p){
     ks_clear_input(p);p->loaded=false;p->refresh=false;p->failed=false;
     for(int i=0;i<p->count;i++){
         KsField *f=&p->fields[i];field_state_clear(f);
+        if(f->type==KS_NUMBER||f->type==KS_SLIDER){f->min=f->declared_min;f->max=f->declared_max;f->step=f->declared_step;}
         if(f->dynamic||f->type==KS_FILE)options_clear(f);
     }
 }
@@ -259,10 +260,11 @@ KsCatalog *ks_load(const char *path,bool russian){
             p->fields=next;f=&p->fields[p->count++];*f=(KsField){0};
             f->id=strdup(v[1]);f->label=strdup(v[russian?4:3]);
             if(!f->id||!f->label)goto bad;
-            if(!strcmp(v[2],"number")){
-                f->type=KS_NUMBER;
+            if(!strcmp(v[2],"number")||!strcmp(v[2],"slider")){
+                f->type=!strcmp(v[2],"slider")?KS_SLIDER:KS_NUMBER;
                 if(n!=8||!integer(v[5],-1000000,1000000,&f->min)||!integer(v[6],-1000000,1000000,&f->max)||
                    !integer(v[7],1,1000000,&f->step)||f->max<f->min||(f->max-f->min)%f->step)goto bad;
+                f->declared_min=f->min;f->declared_max=f->max;f->declared_step=f->step;
             }else if(!strcmp(v[2],"file")){
                 if(n!=6||!*v[5]||strlen(v[5])>63||strspn(v[5],"abcdefghijklmnopqrstuvwxyz0123456789,")!=strlen(v[5]))goto bad;
                 f->type=KS_FILE;f->suffixes=strdup(v[5]);if(!f->suffixes)goto bad;
@@ -358,7 +360,7 @@ KsCatalog *ks_discover(KsCatalog *base,const char *dir,bool russian){
 }
 bool ks_valid(const KsField *f,int v){
     switch(f->type){
-    case KS_NUMBER:return v>=f->min&&v<=f->max&&(v-f->min)%f->step==0;
+    case KS_SLIDER:case KS_NUMBER:return v>=f->min&&v<=f->max&&(v-f->min)%f->step==0;
     case KS_CHOICE:return v>=0&&v<f->option_count&&(!f->options[v].disabled||v==f->actual);
     case KS_SWITCH:return v==0||v==1;
     default:return false;
@@ -402,7 +404,7 @@ bool ks_state(KsPage *p,const char *data,size_t len){
     if(!p)return false;
     ks_unload(p);
     if(len>524288||(len&&!data)||(len&&memchr(data,0,len)))return false;
-    bool seen[KS_FIELDS]={0};int values[KS_FIELDS]={0};
+    bool seen[KS_FIELDS]={0},ranged[KS_FIELDS]={0};int values[KS_FIELDS]={0};
     char status[KS_FIELDS][KS_VALUE]={{0}};
     for(int i=0;i<p->count;i++){
         KsField *f=&p->fields[i];if(f->dynamic||f->type==KS_FILE)options_clear(f);
@@ -412,10 +414,10 @@ bool ks_state(KsPage *p,const char *data,size_t len){
         const char *end=memchr(data+offset,'\n',len-offset);
         if(!end)return false;
         size_t n=(size_t)(end-(data+offset));
-        char line[1024],*v[5];
+        char line[1024],*v[6];
         if(!n||n>=sizeof line)return false;
         memcpy(line,data+offset,n);line[n]=0;offset+=n+1;
-        int count=split(line,v,5);
+        int count=split(line,v,6);
         if(count<3)return false;
         int i=field_index(p,v[1]);if(i<0)return false;
         KsField *f=&p->fields[i];
@@ -424,6 +426,15 @@ bool ks_state(KsPage *p,const char *data,size_t len){
                !plain(v[2],KS_VALUE)||!*v[3]||!plain(v[3],KS_VALUE)||
                option_index(f,v[2])>=0||!options_add(f,v[2],v[3]))return false;
             continue;
+        }
+        if(!strcmp(v[0],"range")){
+            int lo,hi,step;
+            if(count!=5||seen[i]||ranged[i]||(f->type!=KS_NUMBER&&f->type!=KS_SLIDER)||
+               !integer(v[2],f->declared_min,f->declared_max,&lo)||
+               !integer(v[3],lo,f->declared_max,&hi)||
+               !integer(v[4],1,1000000,&step)||step%f->declared_step||
+               (lo-f->declared_min)%f->declared_step||(hi-lo)%step)return false;
+            f->min=lo;f->max=hi;f->step=step;ranged[i]=true;continue;
         }
         if(count!=3)return false;
         if(!strcmp(v[0],"disabled")){
@@ -434,7 +445,7 @@ bool ks_state(KsPage *p,const char *data,size_t len){
         seen[i]=true;
         if(f->type==KS_CHOICE){
             values[i]=option_index(f,v[2]);if(values[i]<0)return false;
-        }else if(f->type==KS_NUMBER){
+        }else if(f->type==KS_NUMBER||f->type==KS_SLIDER){
             if(!integer(v[2],f->min,f->max,&values[i])||(values[i]-f->min)%f->step)return false;
         }else if(f->type==KS_SWITCH){
             if(!integer(v[2],0,1,&values[i]))return false;
@@ -458,5 +469,5 @@ bool ks_state(KsPage *p,const char *data,size_t len){
             if(textual)memcpy(f->input,f->status,KS_VALUE);
         }
     }
-    p->loaded=true;return true;
+    p->loaded=true;ks_apply_conditions(p);return true;
 }
