@@ -1696,7 +1696,7 @@ static void modal_draw(Shell *s){
     for(int i=0;i<shown;i++)text(s,(KuRect){x+24,y+80+i*lh,w-48,lh},KU_SECONDARY,KU_INK,i==shown-1&&shown<count?"…":lines[i]);
     if(s->confirm){
         button(s,(KuRect){x+24,y+152+extra,(w-56)/2,64},_("Cancel"),KU_SECONDARY_BUTTON,DISMISS,0);
-        button(s,(KuRect){x+32+(w-56)/2,y+152+extra,(w-56)/2,64},s->confirm==7?_("Restart") : _("Confirm"),KU_PRIMARY,CONFIRM,0);
+        button(s,(KuRect){x+32+(w-56)/2,y+152+extra,(w-56)/2,64},s->confirm==7?_("Restart now") : _("Confirm"),KU_PRIMARY,CONFIRM,0);
     }else button(s,(KuRect){x+24,y+152+extra,w-48,64},_("Close"),KU_PRIMARY,DISMISS,0);
     s->dirty=0;s->damage=(KuRect){0};
 }
@@ -2447,7 +2447,10 @@ static void extension_submit(Shell *s,int field){
     if(!p||!p->loaded||extension_busy(s)||p->refresh||s->lifecycle_job.fd>=0)return;
     if(field<0&&!ks_changed(p))return;
     if(field>=0&&(field>=p->count||p->fields[field].type!=KS_ACTION||!ks_interactive(p,field)||ks_changed(p)))return;
-    if(!extension_command(s,KS_WRITE_JOB,s->extensions->current,field))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
+    if(!extension_command(s,KS_WRITE_JOB,s->extensions->current,field)){
+        if(p->autosave)p->refresh=true;
+        snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
+    }
 }
 static void extension_save(Shell *s){
     KsPage *p=extension_page(s);
@@ -2703,7 +2706,11 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
             if(!save_shortcut(s,shortcut_id))snprintf(s->message,sizeof s->message,"%s",_("Application service is busy"));
             else {edit_keyboard(s,0);s->form_ready=0;}
         }break;
-    case KEY_DONE:if(s->view==EXT_SETTINGS_VIEW&&s->extensions){cancel_extension_edit(s);s->extensions->edit_field=-1;}edit_keyboard(s,0);break;
+    case KEY_DONE:if(s->view==EXT_SETTINGS_VIEW&&s->extensions){
+        KsPage *p=extension_page(s);
+        if(p&&p->autosave&&s->extensions->edit_field!=-1){action(s,EXT_TEXT_DONE,0,(KuRect){0},0);break;}
+        s->extensions->edit_field=-1;
+    }edit_keyboard(s,0);break;
     case DELETE_PAGE:
         if(page_count(s)>1){pending_power=arg;s->confirm=3;}
         else snprintf(s->message,sizeof s->message,"%s",_("At least one page is required"));

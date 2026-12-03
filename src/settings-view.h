@@ -72,6 +72,7 @@ static void extension_view(Shell *s){
             p->failed?_("Operation failed"):_("Unavailable");
         text(s,(KuRect){24,y,w,36},KU_SECONDARY,KU_MUTED,msg);y+=40;
     }
+    else if(p->autosave)y+=40; /* Stable layout during write/readback. */
     bool bindings=p->builtin&&!strcmp(p->id,"kaarne.buttons")&&p->count>=5&&(p->count-2)%3==0;
     int keys=bindings?(p->count-2)/3:0,rows=0,field_rows[KS_FIELDS];
     if(bindings)rows=keys+2;
@@ -80,7 +81,7 @@ static void extension_view(Shell *s){
     int available=max(112,s->body_h-y-152),pages=1,used=0;
     for(int row=0;row<rows;row++){
         int h=112;
-        if(p->autosave&&!bindings&&p->loaded){
+        if(p->autosave&&!bindings){
             KsField *f=&p->fields[field_rows[row]];
             int cols=extension_columns(s,f,w,available);
             columns[row]=cols;
@@ -113,7 +114,7 @@ static void extension_view(Shell *s){
             for(int j=0;j<f->option_count;j++){
                 KuRect item={24+(j%cols)*(bw+8),y+36+(j/cols)*68,bw,64};
                 bool enabled=field_ready&&ks_valid(f,j)&&!f->options[j].disabled;
-                ku_segment(&s->ui,item,f->options[j].label,(enabled?flags(s):KU_UNAVAILABLE)|(f->draft==j?KU_SELECTED:0));
+                ku_segment(&s->ui,item,f->options[j].label,(enabled?flags(s):KU_UNAVAILABLE)|(p->loaded&&f->draft==j?KU_SELECTED:0));
                 target_enabled(s,item,EXT_DIRECT_OPTION,i*KS_OPTIONS+j,enabled);
             }
         }else if(f->type==KS_CHOICE){
