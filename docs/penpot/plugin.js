@@ -98,7 +98,7 @@ function sourceMasters(modelKey){
 function importStatus(modelKey){
  const masters=sourceMasters(modelKey),pages=[],screens=[];
  for(const p of P.currentFile.pages||[]){
-  if(read(p,"model")!==modelKey)continue;
+  if(read(p,"model")!==modelKey||read(p,"batchState")!=="complete")continue;
   const ids=JSON.parse(read(p,"screenIds")||"[]");screens.push(...ids);pages.push({id:p.id,name:p.name,batch:read(p,"batch"),screens:ids});
  }
  return {components:[...masters.keys()],screens,pages};
@@ -108,12 +108,18 @@ async function importBatch(model,ids,options){
  const status=importStatus(options.modelKey),done=new Set(options.mode==="library"?status.components:status.screens);
  if(ids.every(id=>done.has(id)))return {skipped:true,completed:ids.length};
  if(options.mode!=="library"&&ids.some(id=>done.has(id)))fail("Partial screen batch already exists; inspect before retrying");
- if((P.currentFile.pages||[]).some(p=>p.name===options.name))fail("Page already exists: "+options.name+"; inspect incomplete import instead of overwriting");
  if(!P.createPage||!P.openPage)fail("Current Penpot version does not support automatic page creation");
- const p=P.createPage();p.name=options.name;await P.openPage(p);
- if(page().id!==p.id)fail("Penpot did not activate new page; inspect before retrying");
+ let p=(P.currentFile.pages||[]).find(p=>p.name===options.name);
+ if(p){
+  if(read(p,"model")!==options.modelKey||read(p,"batch")!==options.name||read(p,"batchState")!=="pending")fail("Page already exists: "+options.name+"; inspect before retrying");
+ }else{
+  p=P.createPage();p.name=options.name;tag(p,"model",options.modelKey);tag(p,"batch",options.name);tag(p,"batchState","pending");
+ }
+ if(page().id!==p.id)await P.openPage(p);
+ if(page().id!==p.id)fail("Penpot did not activate new page; reopen plugin on that page");
+ if(roots().length)fail("Incomplete nonempty page: inspect/undo before retrying; no overwrite");
  const result=await importModel(model,ids.filter(id=>!done.has(id)),options);
- tag(p,"model",options.modelKey);tag(p,"batch",options.name);tag(p,"screenIds",JSON.stringify(options.mode==="library"?[]:ids));
+ tag(p,"model",options.modelKey);tag(p,"batch",options.name);tag(p,"screenIds",JSON.stringify(options.mode==="library"?[]:ids));tag(p,"batchState","complete");
  return {...result,pageId:p.id,pageName:p.name};
 }
 async function importModel(model,ids,options={}){
