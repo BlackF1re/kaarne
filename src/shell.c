@@ -2439,14 +2439,14 @@ static void extension_submit(Shell *s,int field){
     KsPage *p=extension_page(s);
     if(!p||!p->loaded||extension_busy(s)||p->refresh)return;
     if(field<0&&!ks_changed(p))return;
-    if(field>=0&&(field>=p->count||p->fields[field].type!=KS_ACTION||ks_changed(p)))return;
+    if(field>=0&&(field>=p->count||p->fields[field].type!=KS_ACTION||!ks_interactive(p,field)||ks_changed(p)))return;
     if(!extension_command(s,KS_WRITE_JOB,s->extensions->current,field))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 }
 static void action(Shell *s,int a,int arg,KuRect r,int x){
     switch(a){
     case EXT_OPEN:open_extension(s,arg);break;
     case EXT_TEXT:{
-        KsPage *p=extension_page(s);if(!p||!p->loaded||p->refresh||extension_busy(s)||arg<0||arg>=p->count)break;
+        KsPage *p=extension_page(s);if(!p||!p->loaded||p->refresh||extension_busy(s)||arg<0||arg>=p->count||!ks_interactive(p,arg))break;
         KsField *f=&p->fields[arg];if(f->type!=KS_TEXT&&f->type!=KS_FILE&&f->type!=KS_SECRET&&f->type!=KS_NUMBER)break;
         if(s->extensions->edit_field==arg)break;
         if(f->type==KS_NUMBER)snprintf(f->input,KS_VALUE,"%d",f->draft);
@@ -2463,7 +2463,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
     }break;
     case EXT_FILE:{
         KsPage *p=extension_page(s);KsCatalog *c=s->extensions;
-        if(!p||!p->loaded||extension_busy(s)||arg<0||arg>=p->count||p->fields[arg].type!=KS_FILE)break;
+        if(!p||!p->loaded||extension_busy(s)||arg<0||arg>=p->count||!ks_interactive(p,arg)||p->fields[arg].type!=KS_FILE)break;
         const char *home=getenv("HOME");if(!home||home[0]!='/'||strlen(home)>=sizeof c->directory)home="/";
         snprintf(c->directory,sizeof c->directory,"%s",home);size_t len=strlen(c->directory);
         while(len>1&&c->directory[len-1]=='/')c->directory[--len]=0;
@@ -2482,7 +2482,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         s->extensions->gestures[s->extensions->gesture_key]=(unsigned char)arg;s->extensions->gesture_key=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};
     }break;
     case EXT_REFRESH:{KsPage *p=extension_page(s);if(p&&!extension_busy(s))p->refresh=true;break;}
-    case EXT_CHOICE:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>=0&&arg<p->count&&p->fields[arg].type==KS_CHOICE){if(s->extensions->choice==arg){edit_keyboard(s,0);s->extensions->edit_field=-1;back_to(s,HOME);break;}s->extensions->choice=arg;s->extensions->filter[0]=0;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};}break;}
+    case EXT_CHOICE:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>=0&&arg<p->count&&ks_interactive(p,arg)&&p->fields[arg].type==KS_CHOICE){if(s->extensions->choice==arg){edit_keyboard(s,0);s->extensions->edit_field=-1;back_to(s,HOME);break;}s->extensions->choice=arg;s->extensions->filter[0]=0;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};}break;}
     case EXT_OPTION:{KsPage *p=extension_page(s);int i=s->extensions?s->extensions->choice:-1;
         if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&p->fields[i].type==KS_FILE){
             KsField *f=&p->fields[i];KsCatalog *c=s->extensions;
@@ -2495,8 +2495,8 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             }else{snprintf(f->input,KS_VALUE,"%s",selected);ks_file_close(f);c->choice=-1;s->app_page=c->return_page;}
             break;
         }
-if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],arg)){p->fields[i].draft=arg;edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};}break;}
-    case EXT_NUMBER:case EXT_SWITCH:{KsPage *p=extension_page(s);int i=a==EXT_NUMBER?arg/2:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&i>=0&&i<p->count){KsField *f=&p->fields[i];int v=a==EXT_NUMBER?f->draft+(arg%2?f->step:-f->step):!f->draft;if(ks_valid(f,v))f->draft=v;}break;}
+if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_valid(&p->fields[i],arg)){p->fields[i].draft=arg;ks_apply_conditions(p);edit_keyboard(s,0);s->extensions->edit_field=-1;s->extensions->choice=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};}break;}
+    case EXT_NUMBER:case EXT_SWITCH:{KsPage *p=extension_page(s);int i=a==EXT_NUMBER?arg/2:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)){KsField *f=&p->fields[i];int v=a==EXT_NUMBER?f->draft+(arg%2?f->step:-f->step):!f->draft;if(ks_valid(f,v)){f->draft=v;ks_apply_conditions(p);}}break;}
     case EXT_APPLY:case EXT_INVOKE:{KsPage *p=extension_page(s);int field=a==EXT_APPLY?-1:arg;if(p&&p->loaded&&!p->refresh&&!extension_busy(s)){if(*p->confirm){s->extensions->confirm_field=field;s->confirm=6;}else extension_submit(s,field);}break;}
     case GO:if(arg==HOME&&s->view==HOME&&s->visible)s->page=s->start_page;if(arg==APPS)open_catalog(s);else go(s,arg);break;
     case BACK:if(dropdown)close_dropdown(s);else back_to(s,HOME);break;

@@ -65,7 +65,9 @@ static void extension_view(Shell *s){
         text(s,(KuRect){24,y,w,36},KU_SECONDARY,KU_MUTED,msg);y+=40;
     }
     bool bindings=p->builtin&&!strcmp(p->id,"kaarne.buttons")&&p->count>=5&&(p->count-2)%3==0;
-    int keys=bindings?(p->count-2)/3:0,rows=bindings?keys+2:p->count;
+    int keys=bindings?(p->count-2)/3:0,rows=0,field_rows[KS_FIELDS];
+    if(bindings)rows=keys+2;
+    else for(int i=0;i<p->count;i++)if(ks_visible(p,i))field_rows[rows++]=i;
     int per=max(1,(s->body_h-y-152)/112),pages=max(1,(rows+per-1)/per);
     s->app_page=clamp(s->app_page,0,pages-1);
     for(int row=s->app_page*per;row<rows&&row<(s->app_page+1)*per;row++,y+=112){
@@ -79,38 +81,39 @@ static void extension_view(Shell *s){
             ku_dropdown(&s->ui,a,p->loaded?f->options[f->draft].label:_("Unknown"),false,ready?flags(s):KU_UNAVAILABLE);target_enabled(s,a,EXT_CHOICE,k+j,ready);
             continue;
         }
-        int i=bindings?3*keys+row-keys:row;
+        int i=bindings?3*keys+row-keys:field_rows[row];
+        bool field_ready=ready&&ks_interactive(p,i);
         KsField *f=&p->fields[i];KuRect r={24,y+36,w,64};
         if(f->type!=KS_SWITCH&&f->type!=KS_ACTION)text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_INK,f->label);
         if(f->type==KS_CHOICE){
             const char *label=p->loaded?f->options[f->draft].label:_("Unknown");
-            ku_dropdown(&s->ui,r,label,false,ready?flags(s):KU_UNAVAILABLE);
-            target_enabled(s,r,EXT_CHOICE,i,ready);
+            ku_dropdown(&s->ui,r,label,false,field_ready?flags(s):KU_UNAVAILABLE);
+            target_enabled(s,r,EXT_CHOICE,i,field_ready);
         }else if(f->type==KS_NUMBER){
             char value[32];if(p->loaded)snprintf(value,sizeof value,"%d",f->draft);else snprintf(value,sizeof value,"—");
             int bw=min(64,w/3);
             KuRect minus={24,y+36,bw,64},plus={24+w-bw,y+36,bw,64};
-            bool down=ready&&ks_valid(f,f->draft-f->step),up=ready&&ks_valid(f,f->draft+f->step);
+            bool down=field_ready&&ks_valid(f,f->draft-f->step),up=field_ready&&ks_valid(f,f->draft+f->step);
             ku_icon_button(&s->ui,minus,KU_MINUS,down?flags(s):KU_UNAVAILABLE);
             target_enabled(s,minus,EXT_NUMBER,i*2,down);
-            KuRect center={24+bw,y+36,w-2*bw,64};ku_field(&s->ui,center,value,ready?flags(s):KU_UNAVAILABLE);
-            target_enabled(s,center,EXT_TEXT,i,ready);
+            KuRect center={24+bw,y+36,w-2*bw,64};ku_field(&s->ui,center,value,field_ready?flags(s):KU_UNAVAILABLE);
+            target_enabled(s,center,EXT_TEXT,i,field_ready);
             ku_icon_button(&s->ui,plus,KU_PLUS,up?flags(s):KU_UNAVAILABLE);
             target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
         }else if(f->type==KS_SWITCH){
-            check_enabled(s,(KuRect){24,y+16,w,64},f->label,f->draft,EXT_SWITCH,i,ready);
+            check_enabled(s,(KuRect){24,y+16,w,64},f->label,f->draft,EXT_SWITCH,i,field_ready);
         }else if(f->type==KS_FILE){
             KuRect entry={r.x,r.y,r.w-72,r.h},browse={r.x+r.w-64,r.y,64,64};
-            ku_field(&s->ui,entry,ready?f->input:_("Unknown"),ready?flags(s):KU_UNAVAILABLE);target_enabled(s,entry,EXT_TEXT,i,ready);
-            ku_icon_button(&s->ui,browse,KU_FOLDER,ready?flags(s):KU_UNAVAILABLE);target_enabled(s,browse,EXT_FILE,i,ready);
+            ku_field(&s->ui,entry,field_ready?f->input:_("Unknown"),field_ready?flags(s):KU_UNAVAILABLE);target_enabled(s,entry,EXT_TEXT,i,field_ready);
+            ku_icon_button(&s->ui,browse,KU_FOLDER,field_ready?flags(s):KU_UNAVAILABLE);target_enabled(s,browse,EXT_FILE,i,field_ready);
         }else if(f->type==KS_TEXT||f->type==KS_SECRET){
             const char *label=f->type==KS_SECRET?(f->input&&f->input[0]?"********":""):f->input;
-            ku_field(&s->ui,r,ready?label:_("Unknown"),ready?flags(s):KU_UNAVAILABLE);
-            target_enabled(s,r,EXT_TEXT,i,ready);
+            ku_field(&s->ui,r,field_ready?label:_("Unknown"),field_ready?flags(s):KU_UNAVAILABLE);
+            target_enabled(s,r,EXT_TEXT,i,field_ready);
         }else if(f->type==KS_STATUS){
             text(s,r,KU_BODY,KU_INK,p->loaded?f->status:_("Unknown"));
         }else if(f->type==KS_ACTION){
-            extension_button(s,(KuRect){24,y+16,w,64},f->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,ready&&!ks_changed(p));
+            extension_button(s,(KuRect){24,y+16,w,64},f->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,field_ready&&!ks_changed(p));
         }
     }
     int by=s->body_h-144,bw=(w-8)/2;

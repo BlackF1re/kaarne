@@ -77,6 +77,8 @@ option	none	No change	Без изменений
 option	connect	Connect	Подключиться
 option	scan	Scan	Сканировать
 option	disconnect	Disconnect	Отключиться
+visible-if	network	operation	connect
+visible-if	password	operation	connect
 end
 page	kaarne.poweroff	1	poweroff	personalization	video-display	Power-off image	Изображение выключения	Replace the saved power-off image?	Заменить сохранённое изображение выключения?
 field	path	file	Image file	Файл изображения	png,jpg,jpeg,bmp,gif,webp,tif,tiff

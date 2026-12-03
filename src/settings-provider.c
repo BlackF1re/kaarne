@@ -136,7 +136,7 @@ void ks_free(KsCatalog *c){
         for(int j=0;j<p->count;j++){
             KsField *f=&p->fields[j];
             options_clear(f);field_state_clear(f);
-            free(f->id);free(f->label);free(f->suffixes);
+            free(f->id);free(f->label);free(f->suffixes);free(f->visible_if.value);free(f->enabled_if.value);
         }
         free(p->fields);free(p->id);free(p->label);free(p->slot);free(p->parent);free(p->icon);free(p->confirm);free(p->provider);free(p);
     }
@@ -261,6 +261,17 @@ KsCatalog *ks_load(const char *path,bool russian){
             if(!f||f->type!=KS_CHOICE||f->dynamic||f->option_count==KS_OPTIONS||!ident(v[1])||
                option_index(f,v[1])>=0||!plain(v[2],KS_VALUE)||!*v[2]||!plain(v[3],KS_VALUE)||!*v[3])goto bad;
             if(!options_add(f,v[1],v[russian?3:2]))goto bad;
+        }else if(n==4&&(!strcmp(v[0],"visible-if")||!strcmp(v[0],"enabled-if"))){
+            if(!p||p->section||!plain(v[3],KS_VALUE)||!*v[3])goto bad;
+            int target=field_index(p,v[1]),source=field_index(p,v[2]);
+            if(target<0||source<0||target==source)goto bad;
+            KsField *src=&p->fields[source];
+            if(src->type==KS_SWITCH){if(strcmp(v[3],"0")&&strcmp(v[3],"1"))goto bad;}
+            else if(src->type!=KS_CHOICE||(!src->dynamic&&option_index(src,v[3])<0))goto bad;
+            KsCondition *condition=!strcmp(v[0],"visible-if")?&p->fields[target].visible_if:&p->fields[target].enabled_if;
+            if(condition->source)goto bad;
+            condition->source=source+1;condition->value=strdup(v[3]);if(!condition->value)goto bad;
+            f=NULL;
         }else if(n==1&&!strcmp(v[0],"end")){
             if(!valid_page(p))goto bad;
             p=NULL;f=NULL;
@@ -332,6 +343,22 @@ bool ks_valid(const KsField *f,int v){
     case KS_SWITCH:return v==0||v==1;
     default:return false;
     }
+}
+static bool condition_matches(const KsPage *p,const KsCondition *c){
+    if(!c->source||!p->loaded)return true;
+    const KsField *f=&p->fields[c->source-1];
+    char buf[32];const char *value=ks_value(f,buf,sizeof buf);
+    return value&&!strcmp(value,c->value);
+}
+bool ks_visible(const KsPage *p,int i){
+    return p&&i>=0&&i<p->count&&condition_matches(p,&p->fields[i].visible_if);
+}
+bool ks_interactive(const KsPage *p,int i){
+    return ks_visible(p,i)&&condition_matches(p,&p->fields[i].enabled_if);
+}
+void ks_apply_conditions(KsPage *p){
+    if(!p||!p->loaded)return;
+    for(int i=0;i<p->count;i++)if(p->fields[i].type==KS_SECRET&&!ks_interactive(p,i)&&p->fields[i].input)wipe(p->fields[i].input,KS_VALUE);
 }
 bool ks_changed(const KsPage *p){
     if(!p||!p->loaded)return false;
