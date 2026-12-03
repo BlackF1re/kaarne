@@ -20,7 +20,7 @@ typedef struct {
 typedef struct {
     char *id,*label,*slot,*parent,*icon,*confirm,*provider;
     char icon_tag[66];
-    int group,count;
+    int group,count,refresh_field; /* Field index + 1, or zero. */
     bool loaded,refresh,failed,builtin,section;
     KsField *fields;
 } KsPage;
@@ -29,7 +29,7 @@ typedef struct {
     int confirm_field,edit_field,gesture_key;
     int parent_pages[KS_PAGES];
     unsigned char gestures[32];
-    char filter[KS_VALUE],directory[KS_VALUE],file_directory[KS_VALUE];
+    char filter[KS_VALUE],directory[KS_VALUE],file_directory[KS_VALUE],read_value[KS_VALUE];
 } KsCatalog;
 KsCatalog *ks_load(const char *path,bool russian);
 void ks_free(KsCatalog *);

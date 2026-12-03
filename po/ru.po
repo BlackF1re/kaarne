@@ -1220,3 +1220,6 @@ msgstr "Результат операции неизвестен; повторн
 
 msgid "Open document"
 msgstr "Открыть документ"
+
+msgid "Apply or refresh changes before switching selection"
+msgstr "Примени или сбрось изменения перед сменой выбора"

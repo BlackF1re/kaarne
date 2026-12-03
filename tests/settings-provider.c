@@ -12,7 +12,7 @@ int main(void){
     fputs("version\t2\npage\tvendor.example\t0\tusb\troot\tdrive-removable-media\tDevice\tУстройство\tConfirm?\tПодтвердить?\n"
           "field\tmode\tchoice\tMode\tРежим\noption\ta\tA\tА\noption\tb\tB\tБ\n"
           "field\tlimit\tslider\tLimit\tПорог\t5\t30\t1\nfield\tactive\tswitch\tActive\tАктивно\n"
-          "field\tstate\tstatus\tState\tСостояние\nfield\trestart\taction\tRestart\tПерезапуск\nvisible-if\tlimit\tactive\t1\nenabled-if\trestart\tmode\ta\nend\n",f);
+          "field\tstate\tstatus\tState\tСостояние\nfield\trestart\taction\tRestart\tПерезапуск\nvisible-if\tlimit\tactive\t1\nenabled-if\trestart\tmode\ta\nrefresh-on\tmode\nend\n",f);
     assert(!fclose(f));
     KsCatalog *c=ks_load(path,true);assert(c&&c->count==1&&ks_slot(c,"usb")==0);
     KsPage *p=c->pages[0];assert(!strcmp(p->label,"Устройство")&&!strcmp(p->icon,"drive-removable-media")&&!strcmp(p->parent,"root"));
@@ -26,7 +26,7 @@ int main(void){
     ks_unload(p);assert(!p->fields[1].input&&!p->fields[3].status);assert(p->fields[1].min==5&&p->fields[1].step==1);
     assert(ks_state(p,state,strlen(state)));
     assert(!ks_valid(&p->fields[0],1));assert(!ks_valid(&p->fields[1],31));
-    assert(ks_visible(p,1)&&ks_interactive(p,4));
+    assert(p->refresh_field==1);assert(ks_visible(p,1)&&ks_interactive(p,4));
     p->fields[2].draft=0;assert(!ks_visible(p,1)&&!ks_interactive(p,1));p->fields[2].draft=1;
     p->fields[0].draft=1;assert(!ks_interactive(p,4));p->fields[0].draft=0;
     p->fields[1].draft=20;assert(ks_changed(p));

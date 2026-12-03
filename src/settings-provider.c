@@ -294,6 +294,11 @@ KsCatalog *ks_load(const char *path,bool russian){
             if(condition->source)goto bad;
             condition->source=source+1;condition->value=strdup(v[3]);if(!condition->value)goto bad;
             f=NULL;
+        }else if(n==2&&!strcmp(v[0],"refresh-on")){
+            if(!p||p->section||p->refresh_field)goto bad;
+            int i=field_index(p,v[1]);
+            if(i<0||p->fields[i].type!=KS_CHOICE)goto bad;
+            p->refresh_field=i+1;f=NULL;
         }else if(n==1&&!strcmp(v[0],"end")){
             if(!valid_page(p))goto bad;
             p=NULL;f=NULL;

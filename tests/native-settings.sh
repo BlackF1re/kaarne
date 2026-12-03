@@ -31,5 +31,15 @@ grep -Fq 'font.ttf' "$tmp/files"
 "$backend" settings-read kaarne.profiles | grep -q '^value[[:space:]]profile'
 if "$backend" settings-write kaarne.profiles profile none operation configure method manual address invalid gateway 1.2.3.4 dns '' mac default; then exit 1; fi
 test -x /usr/bin/kaarne-file-picker
+"$backend" settings-read kaarne.profiles profile none | grep -q "^value[[:space:]]profile[[:space:]]none"
 if kaarne-file-picker relative pdf; then exit 1; fi
+mkdir "$tmp/books"
+touch "$tmp/books/book.pdf"
+kaarne-file-picker "$tmp/books" pdf >"$tmp/picked" & picker=$!
+win=$(timeout 10 xdotool search --sync --onlyvisible --name '^Kaarne file picker
+echo 'Native C settings backend and poweroff frame: OK'
+ | head -1)
+xdotool windowfocus "$win" key Down Down Return
+wait "$picker"
+test "$(cat "$tmp/picked")" = "$tmp/books/book.pdf"
 echo 'Native C settings backend and poweroff frame: OK'

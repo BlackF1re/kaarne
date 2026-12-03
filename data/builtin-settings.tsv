@@ -80,6 +80,7 @@ option	scan	Scan	Сканировать
 option	disconnect	Disconnect	Отключиться
 visible-if	network	operation	connect
 visible-if	password	operation	connect
+refresh-on	station
 end
 page	kaarne.profiles	0	profiles	network	network-wireless	Saved networks	Сохранённые сети	Apply this profile operation? Address changes apply on reconnect.	Выполнить операцию с профилем? Адреса изменятся после переподключения.
 field	profile	choices	Saved network	Сохранённая сеть
@@ -103,6 +104,7 @@ visible-if	gateway	operation	configure
 enabled-if	gateway	method	manual
 visible-if	dns	operation	configure
 visible-if	mac	operation	configure
+refresh-on	profile
 end
 page	kaarne.poweroff	1	poweroff	personalization	video-display	Power-off image	Изображение выключения	Replace the saved power-off image?	Заменить сохранённое изображение выключения?
 field	path	file	Image file	Файл изображения	png,jpg,jpeg,bmp,gif,webp,tif,tiff

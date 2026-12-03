@@ -477,11 +477,14 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.font")){g_autofree char *p=pref("ui-font");char *end=strchr(p,'\n');if(end)*end=0;value("current",*p?p:"System default");value("path","");value("operation","none");ok=true;}
         else if(!strcmp(page,"kaarne.about"))ok=about();
         else if(!strcmp(page,"kaarne.actions")){option("action","none","No action");system_options("action",true);value("action","none");ok=true;}
-        else if(!strcmp(page,"kaarne.wifi"))ok=wifi_read();
-        else if(!strcmp(page,"kaarne.profiles"))ok=profiles_read();
+        else if(!strcmp(page,"kaarne.wifi"))ok=wifi_read(NULL);
+        else if(!strcmp(page,"kaarne.profiles"))ok=profiles_read(NULL);
         else if(!strcmp(page,"kaarne.buttons"))ok=buttons_read(false);
         else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_read(true);
         else if(!strcmp(page,"kaarne.poweroff")){value("path","");value("rotation","0");number("zoom",100);number("x",50);number("y",50);value("operation","none");ok=true;}
+    }else if(read&&n==2){
+        if(!strcmp(page,"kaarne.wifi")&&EXACT("station"))ok=wifi_read(v[1]);
+        else if(!strcmp(page,"kaarne.profiles")&&EXACT("profile"))ok=profiles_read(v[1]);
     }else if(write){
         if(!strcmp(page,"kaarne.keyboard"))ok=keyboard_write(n,v);
         else if(!strcmp(page,"kaarne.clock"))ok=clock_write(n,v);

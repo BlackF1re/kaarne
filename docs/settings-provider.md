@@ -34,9 +34,11 @@ Field columns: `field ID TYPE EN RU`; for `number` or `slider` append minimum, m
 
 After all field/option records, optionally declare `visible-if FIELD SOURCE VALUE` or `enabled-if FIELD SOURCE VALUE` (real tabs). The source must be a switch (`0`/`1`) or choice in the same page. Conditions compare draft values; hidden rows do not reserve space. Hidden/disabled fields keep their draft values and are still sent on Apply; secret drafts are erased when unavailable. Backend validation remains authoritative.
 
+A page may declare one `refresh-on FIELD` for a choice field. Selecting a different value causes a fresh read with that field ID and selected value appended to argv. The provider returns the entire page, including the chosen context as its actual value (or a safe fallback if it disappeared). Unapplied edits block context switching; no write happens merely by selecting a context.
+
 ## Calls
 
-- `settings-read vendor.led` → stdout `value<TAB>mode<TAB>on`. Return one value per non-action/non-secret field. Dynamic choices precede value: `option<TAB>FIELD<TAB>ID<TAB>LABEL`; optional `disabled<TAB>FIELD<TAB>ID`. Numeric controls may receive `range<TAB>FIELD<TAB>MIN<TAB>MAX<TAB>STEP` before their value, narrowing the declared range and increasing its step by an integer multiple.
+- `settings-read vendor.led` → stdout `value<TAB>mode<TAB>on`. If `refresh-on` is declared, a context read is `settings-read PAGE FIELD VALUE`. Return one value per non-action/non-secret field. Dynamic choices precede value: `option<TAB>FIELD<TAB>ID<TAB>LABEL`; optional `disabled<TAB>FIELD<TAB>ID`. Numeric controls may receive `range<TAB>FIELD<TAB>MIN<TAB>MAX<TAB>STEP` before their value, narrowing the declared range and increasing its step by an integer multiple.
 - `settings-write vendor.led mode off` → apply all writable fields in declared order. Secret value is `-` in argv; actual secret is one line on stdin.
 - `settings-invoke PAGE FIELD` → invoke an action field.
 

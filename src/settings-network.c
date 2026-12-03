@@ -53,10 +53,11 @@ static bool nm_wifi_device(GDBusConnection *bus,const char *owner,const char *pa
     return p&&g_variant_lookup(p,"DeviceType","u",&type)&&type==2;
 }
 static GVariant *nm_ssid(GVariant *p){return p?g_variant_lookup_value(p,"Ssid",G_VARIANT_TYPE("ay")):NULL;}
-static bool nm_wifi_read(GDBusConnection *bus,const char *owner){
+static bool nm_wifi_read(GDBusConnection *bus,const char *owner,const char *requested){
     g_auto(GStrv) devices=nm_paths(bus,owner,NM_PATH,NM,"GetDevices");
     if(!devices)return false;
     char *selected=NULL;int total=0;
+    if(requested&&g_str_has_prefix(requested,"nm:")&&g_variant_is_object_path(requested+3)&&g_strv_contains((const gchar *const *)devices,requested+3)&&nm_wifi_device(bus,owner,requested+3))selected=g_strdup(requested);
     g_autoptr(GHashTable) seen=g_hash_table_new_full(g_str_hash,g_str_equal,g_free,NULL);
     for(int i=0;devices[i]&&i<64;i++){
         if(!nm_wifi_device(bus,owner,devices[i]))continue;
@@ -64,6 +65,7 @@ static bool nm_wifi_read(GDBusConnection *bus,const char *owner){
         const char *name=devices[i];if(p)g_variant_lookup(p,"Interface","&s",&name);
         g_autofree char *id=g_strconcat("nm:",devices[i],NULL);option("station",id,name);
         if(!selected)selected=g_strdup(id);
+        if(strcmp(selected,id))continue;
         g_autoptr(GVariant) w=nm_props(bus,owner,devices[i],NM_WIRELESS);
         const char *active="/";if(w)g_variant_lookup(w,"ActiveAccessPoint","&o",&active);
         g_auto(GStrv) aps=nm_paths(bus,owner,devices[i],NM_WIRELESS,"GetAccessPoints");
@@ -157,10 +159,10 @@ static bool nm_wifi_write(GDBusConnection *bus,const char *owner,const char *sta
     const char *profile,*active;g_variant_get(ret,"(&o&o)",&profile,&active);(void)profile;
     return nm_wait_active(bus,owner,active);
 }
-bool wifi_read(void){
+bool wifi_read(const char *requested){
     option("station","none","Select adapter");option("network","none","Select network");
     g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);g_autofree char *owner=nm_owner(bus);
-    if(owner)return nm_wifi_read(bus,owner);
+    if(owner)return nm_wifi_read(bus,owner,requested);
     g_autofree char *out=RUN(KAARNE_WIFI_HELPER,"list");if(!out)return false;
     g_auto(GStrv) rows=g_strsplit(out,"\n",-1);
     char *station=NULL;
@@ -168,8 +170,12 @@ bool wifi_read(void){
         g_auto(GStrv) f=g_strsplit(rows[i],"\t",-1);unsigned n=g_strv_length(f);
         if(n==4&&!strcmp(f[0],"station")){
             gsize len;g_autofree guchar *s=g_base64_decode(f[2],&len);g_autofree char *name=g_strndup((char *)s,len);
-            option("station",f[1],name);if(!station)station=g_strdup(f[1]);
-        }else if(n==7&&!strcmp(f[0],"network")){
+            option("station",f[1],name);if(!station||(requested&&!strcmp(requested,f[1]))){g_free(station);station=g_strdup(f[1]);}
+        }
+    }
+    for(int i=0;rows[i]&&i<1000;i++){
+        g_auto(GStrv) f=g_strsplit(rows[i],"\t",-1);unsigned n=g_strv_length(f);
+        if(n==7&&!strcmp(f[0],"network")&&station&&!strcmp(station,f[2])){
             gsize len;g_autofree guchar *s=g_base64_decode(f[3],&len);g_autofree char *name=g_strndup((char *)s,len);
             g_autofree char *label=g_strdup_printf("%s (%s%s%s)",name,f[4],!strcmp(f[5],"1")?", connected":"",!strcmp(f[6],"1")?", saved":"");
             option("network",f[1],label);
@@ -232,11 +238,11 @@ static bool set_property(GDBusConnection *bus,const char *owner,const char *path
     g_autoptr(GVariant) r=nm_call(bus,owner,path,"org.freedesktop.DBus.Properties","Set",g_variant_new("(ssv)",iface,key,value),G_VARIANT_TYPE("()"),10000);
     return r!=NULL;
 }
-bool profiles_read(void){
+bool profiles_read(const char *requested){
     option("profile","none","Select saved network");
     g_autoptr(GDBusConnection) bus=g_bus_get_sync(G_BUS_TYPE_SYSTEM,NULL,NULL);
     g_autofree char *owner=nm_owner(bus);
-    bool config=false;
+    bool config=false;g_autofree char *selected=NULL,*details=NULL;
     if(owner){
         g_autofree char *nmcli=g_find_program_in_path("nmcli");config=nmcli!=NULL;
         g_auto(GStrv) profiles=nm_paths(bus,owner,NM_PATH "/Settings",NM_SETTINGS,"ListConnections");
@@ -248,6 +254,11 @@ bool profiles_read(void){
             g_variant_lookup(conn,"autoconnect","b",&automatic);
             g_autofree char *label=g_strdup_printf("%s (%s)",name,automatic?"auto":"manual");
             g_autofree char *id=g_strconcat("nm:",profiles[i],NULL);option("profile",id,label);
+            if(requested&&!strcmp(id,requested)){
+                selected=g_strdup(id);const char *uuid=NULL;
+                if(config&&g_variant_lookup(conn,"uuid","&s",&uuid)&&g_uuid_string_is_valid(uuid))
+                    details=RUN("nmcli","-t","-e","no","-g","ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,802-11-wireless.cloned-mac-address","connection","show","uuid",uuid);
+            }
         }
     }else{
         owner=iwd_owner(bus);
@@ -265,12 +276,25 @@ bool profiles_read(void){
                 g_variant_lookup(p,"Type","&s",&type);g_variant_lookup(p,"AutoConnect","b",&automatic);
                 g_autofree char *label=g_strdup_printf("%s (%s, %s)",name,type,automatic?"auto":"manual");
                 g_autofree char *id=g_strconcat("iwd:",path,NULL);option("profile",id,label);count++;
+                if(requested&&!strcmp(id,requested)){
+                    selected=g_strdup(id);if(config&&platform_has("wifi-profile-read"))details=RUN(platform(),"wifi-profile-read",path);
+                }
             }
         }
     }
-    value("profile","none");value("operation","none");
-    if(!config)printf("disabled\toperation\tconfigure\n");
-    value("method","auto");value("address","");value("gateway","");value("dns","");value("mac","default");
+    value("profile",selected?selected:"none");value("operation","none");
+    g_auto(GStrv) parts=details?g_strsplit(details,"\n",-1):NULL;
+    /* Do not silently flatten profiles with multiple addresses or unsupported modes. */
+    bool editable=config&&selected&&parts&&g_strv_length(parts)>=5&&
+        (!strcmp(parts[0],"auto")||!strcmp(parts[0],"manual"))&&
+        (!*parts[1]||cidr(parts[1]))&&(!*parts[2]||ipv4(parts[2]))&&dns_list(parts[3]);
+    const char *hardware=editable&&*parts[4]?parts[4]:"default";
+    if(!strcmp(hardware,"permanent")||!strcmp(hardware,"--"))hardware="default";
+    if(!mac_value(hardware))editable=false;
+    if(!selected){printf("disabled\toperation\tauto-on\ndisabled\toperation\tauto-off\ndisabled\toperation\tforget\n");}
+    if(!editable)printf("disabled\toperation\tconfigure\n");
+    value("method",editable?parts[0]:"auto");value("address",editable?parts[1]:"");value("gateway",editable?parts[2]:"");
+    value("dns",editable?parts[3]:"");value("mac",editable?hardware:"default");
     return true;
 }
 bool profiles_write(int n,char **v){

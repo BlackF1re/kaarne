@@ -177,7 +177,11 @@ int extension_command(Shell *s,int kind,int page,int field){
             if(f->type==KS_SECRET)secret=f->input;
             args[n++]=f->id;args[n++]=(char *)v;
         }
-    }else if(kind!=KS_READ_JOB)return 0;
+    }else if(kind==KS_READ_JOB){
+        if(p->refresh_field&&s->extensions->read_value[0]){
+            args[n++]=p->fields[p->refresh_field-1].id;args[n++]=s->extensions->read_value;
+        }
+    }else return 0;
     args[n]=NULL;
     if(!start_input(s,kind,args,secret))return 0;
     ks_clear_input(p);s->extensions->job_page=page;
@@ -203,7 +207,14 @@ static void extension_result(Shell *s,int kind,int result,const char *data,size_
             if(ok&&ks_file_state(&p->fields[i],data,len)){snprintf(c->directory,sizeof c->directory,"%s",c->file_directory);s->app_page=0;}
             else snprintf(s->message,sizeof s->message,"%s",_("Unable to open directory"));
         }
-    }else if(kind==KS_READ_JOB){p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;}
+     }else if(kind==KS_READ_JOB){
+        p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;
+        if(p->loaded&&p->refresh_field){
+            KsField *f=&p->fields[p->refresh_field-1];char buf[32];
+            const char *v=ks_value(f,buf,sizeof buf);
+            if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
+        }
+    }
     else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
