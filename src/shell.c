@@ -53,6 +53,7 @@ static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_f
 static uint32_t quick_previous_target;
 static bool quick_outside_pressed;
 static void quick_close(Shell *,bool);
+static bool light_busy(Shell *);
 static Window tab_press;
 static unsigned long tab_press_time;
 static int tab_icon_apps[ICON_CACHE],tab_icon_count;
@@ -1114,7 +1115,7 @@ static void display_settings(Shell *s){
 }
 static void network_settings(Shell *s){
     int y=heading(s,_("Network"),1);
-    bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;
+    bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
     if(s->wifi_enabled>=0){
         if(!s->app_page)check_enabled(s,(KuRect){24,y,s->w-48,64},_("Wi-Fi"),s->wifi_enabled,WIFI,0,
             !busy&&(custom_platform||access("/usr/sbin/rfkill",X_OK)==0||access("/usr/bin/rfkill",X_OK)==0));
@@ -1133,7 +1134,7 @@ static void network_settings(Shell *s){
 }
 static void usb_settings(Shell *s){
     int y=heading(s,_("USB"),1);
-    bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;
+    bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
     if(getenv("KAARNE_TETHER_COMMAND")){
         const char *state=s->tether_state==1?_("Enabled"):s->tether_state==0?_("Disabled"):s->tether_state==2?_("Applying…"):_("Unknown");
         if(s->body_h-y<232&&s->w>=440){
@@ -1666,6 +1667,7 @@ static void power(Shell *s){
     for(int i=0;i<n;i++)row(s,(KuRect){24+(i%cols)*(w+8),y+(i/cols)*88,w,80},names[i],details[i],POWER_ACTION,args[i]);
 }
 static void body(Shell *s){
+    KuInput prior=s->input;if(s->quick)s->input=(KuInput){0};
     ku_target(&s->ui,s->win);
     KuRect full={0,0,s->w,s->body_h};
     KuRect damage=s->damage.w>0?ku_intersect(full,s->damage):full;
@@ -1685,7 +1687,7 @@ static void body(Shell *s){
     case FOLDER:folder_view(s);break;case FOLDER_CHOOSE:choose_folder(s);break;
     case SHORTCUT:case RENAME:form_view(s);break;default:settings(s);break;
     }
-    ku_unclip(&s->ui);s->dirty=0;s->damage=(KuRect){0};
+    ku_unclip(&s->ui);if(s->quick)s->input=prior;s->dirty=0;s->damage=(KuRect){0};
 }
 /* One immutable screenshot for the lifetime of a modal. Do not filter
  * the already filtered backdrop on focus changes or Expose events. */
@@ -1974,7 +1976,6 @@ static void tab_tick(Shell *s){
 static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
 static int margins[4];
 typedef struct {const char *label,*tag;KuIcon icon;int action,arg;bool on,enabled;} QuickItem;
-static bool light_busy(Shell *s);
 static int quick_items(Shell *s,QuickItem out[12]){
     int n=0;bool wifi_busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
     if(s->wifi_enabled>=0&&(custom_platform||has_program("rfkill")))
@@ -2040,16 +2041,22 @@ static QuickLayout quick_geometry(Shell *s){
     }
     return q;
 }
-static void quick_draw(Shell *s){
+static struct {int action,arg,icon,found;bool on,enabled,focused;char tag[96],label[256];} quick_cache[12];
+static void quick_render(Shell *s,bool force){
     if(!s->quick)return;
     QuickLayout layout=quick_geometry(s);
     int saved=s->target_count;Target old[TARGET_LIMIT];memcpy(old,s->targets,(size_t)saved*sizeof(Target));s->target_count=0;
-    int w=overlay_w,edge=quick_edge(s);ku_target(&s->ui,overlay);ku_clear(&s->ui,(KuRect){0,0,w,overlay_h});
+    int w=overlay_w,edge=quick_edge(s);ku_target(&s->ui,overlay);
+    static int pw,ph,pp=-1,pt=-1,pfont,pc,ps,pd,pe,pn,pl=-1,pf=-1;static bool slider_enabled;
+    QuickItem items[12];int n=quick_items(s,items),cols=layout.cols;
+    force|=pw!=w||ph!=overlay_h||pp!=quick_page||pt!=s->theme||pfont!=s->font_percent||pc!=cols||ps!=layout.step||pd!=layout.diam||pe!=edge||pn!=n;
+    pw=w;ph=overlay_h;pp=quick_page;pt=s->theme;pfont=s->font_percent;pc=cols;ps=layout.step;pd=layout.diam;pe=edge;pn=n;
+    if(force){ku_clear(&s->ui,(KuRect){0,0,w,overlay_h});
     ku_surface(&s->ui,(KuRect){0,0,w,overlay_h},24,KU_PAPER,KU_CONTROL,2);
     /* Square the attached edge and erase its seam. The opposite corners stay rounded. */
     if(edge==0||edge==1)ku_surface(&s->ui,(KuRect){2,edge==1?0:overlay_h-24,w-4,24},0,KU_PAPER,KU_PAPER,0);
     else ku_surface(&s->ui,(KuRect){edge==2?0:w-24,2,24,overlay_h-4},0,KU_PAPER,KU_PAPER,0);
-    QuickItem items[12];int n=quick_items(s,items),cols=layout.cols;
+    }
     int cell=(w-48)/cols,y=12,rows=layout.rows;
     int step=layout.step,diam=min(layout.diam,max(1,cell-8));
     for(int i=0;i<layout.capacity&&i+quick_page*layout.capacity<n;i++){
@@ -2057,6 +2064,11 @@ static void quick_draw(Shell *s){
         if(yy+step>overlay_h)break;
         QuickItem *q=&items[i+quick_page*layout.capacity];KuRect r={x+4,yy,cell-8,step};
         KuRect circle={x+(cell-diam)/2,yy,diam,diam};
+        Icon *cached=icon_get(s,q->tag);int found=cached?cached->found:-1;bool focused=flags(s)!=0;
+        if(force||quick_cache[i].action!=q->action||quick_cache[i].arg!=q->arg||quick_cache[i].icon!=(int)q->icon||quick_cache[i].found!=found||quick_cache[i].on!=q->on||quick_cache[i].enabled!=q->enabled||quick_cache[i].focused!=focused||strcmp(quick_cache[i].tag,q->tag)||strcmp(quick_cache[i].label,q->label)){
+        if(!force)ku_clear(&s->ui,(KuRect){x,yy-4,cell,step});
+        quick_cache[i].action=q->action;quick_cache[i].arg=q->arg;quick_cache[i].icon=q->icon;quick_cache[i].found=found;quick_cache[i].on=q->on;quick_cache[i].enabled=q->enabled;quick_cache[i].focused=focused;
+        snprintf(quick_cache[i].tag,sizeof quick_cache[i].tag,"%s",q->tag);snprintf(quick_cache[i].label,sizeof quick_cache[i].label,"%s",q->label);
         KuColor bg=q->on?(s->theme==2?KU_INK:KU_SURFACE):KU_PAPER;
         KuColor fg=q->on&&s->theme==2?KU_PAPER:KU_INK;
         if(!q->enabled){bg=KU_SURFACE;fg=KU_DISABLED;}
@@ -2065,27 +2077,35 @@ static void quick_draw(Shell *s){
         int icon_size=min(40,diam-8);
         themed_icon(s,(KuRect){circle.x+(diam-icon_size)/2,circle.y+(diam-icon_size)/2,icon_size,icon_size},q->tag,q->icon,bg,fg);
         ku_text(&s->ui,(KuRect){x+4,yy+diam+4,cell-8,24},KU_META,q->enabled?KU_INK:KU_MUTED,q->label,true);
+        }
         target_enabled(s,r,q->action,q->arg,q->enabled);
     }
     y+=rows*step;
     if(layout.light&&y+108<=overlay_h-(layout.pages>1?72:0)){
         bool enabled=s->light_can_set&&!light_busy(s);
         int value=slider_value(overlay,LIGHT,s->light_enabled>=0?s->light_level:s->light);
+        int focus=flags(s)!=0;KuRect track={24,y+44,w-48,64};
+        if(force||pl!=value||slider_enabled!=enabled||pf!=focus){
+        if(!force)ku_clear(&s->ui,(KuRect){24,y,w-48,108});
+        pl=value;slider_enabled=enabled;pf=focus;
         char label[16];snprintf(label,sizeof label,"%d%%",value);
         text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Brightness"));
         ku_text(&s->ui,(KuRect){w-120,y,96,40},KU_BODY,KU_INK,label,true);
-        KuRect track={24,y+44,w-48,64};ku_slider(&s->ui,track,value,100,enabled?flags(s):KU_UNAVAILABLE);
+        ku_slider(&s->ui,track,value,100,enabled?flags(s):KU_UNAVAILABLE);}
+
         target_enabled(s,track,LIGHT,0,enabled);
     }
     if(layout.pages>1&&overlay_h>=64){
         int py=overlay_h-68;KuRect r={24,py,w-48,64};
-        ku_pagination(&s->ui,r,quick_page,layout.pages,0);
+        if(force)ku_pagination(&s->ui,r,quick_page,layout.pages,0);
         if(quick_page>0)target(s,(KuRect){24,py,64,64},PREV,0);
         if(quick_page<quick_page_max)target(s,(KuRect){w-88,py,64,64},NEXT,0);
     }
     noverlay=min(s->target_count,32);memcpy(overlay_targets,s->targets,(size_t)noverlay*sizeof(Target));
     s->target_count=saved;memcpy(s->targets,old,(size_t)saved*sizeof(Target));
 }
+static void quick_draw(Shell *s){quick_render(s,true);}
+static void quick_update(Shell *s){quick_render(s,false);}
 static void apply_theme(Shell *s){ku_theme(&s->ui,s->theme);}
 /* Stacked edge reservations use the distance from the physical edge. */
 static void dock(Shell *s,Window win,int edge,int thickness,int enabled){
@@ -2375,7 +2395,9 @@ static void light_tick(Shell *s){
     if(session_suspending){light_requested=light_toggle_pending=-1;return;}
     if(s->light_job.fd>=0||s->job.kind==8||s->job.kind==9||s->job.kind==7)return;
     const char *helper=getenv("KAARNE_PLATFORM");
-    if(!helper||!*helper)return;
+    const char *op=light_toggle_pending>=0?(light_toggle_pending?"light-on":"light-off"):(s->light_enabled>=0?"light-level":"frontlight");
+    if(custom_platform&&!provider_supports(op))helper="/usr/libexec/kaarne/platform";
+    if(!helper||!*helper){light_requested=light_toggle_pending=-1;return;}
     if(light_toggle_pending>=0){
         int on=light_toggle_pending;light_toggle_pending=-1;light_requested=-1;
         if(!run_command(s,helper,on?"light-on":"light-off",NULL))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
@@ -2749,7 +2771,7 @@ static bool quick_hold(Shell *s,int a,int arg){
     return true;
 }
 static int quick_hold_wait(Shell *s){
-    if(!s->quick||pressed_window!=overlay||pressed_button!=Button1||slider.drag.active||!pressed_target.enabled||!s->input.capture)return -1;
+    if(!s->quick||pressed_window!=overlay||pressed_button!=Button1||slider.drag.active||!pressed_target.enabled)return -1;
     unsigned long elapsed=monotonic_ms()-pressed_at;
     return elapsed>=500?0:(int)(500-elapsed);
 }
@@ -3214,7 +3236,7 @@ int main(int argc,char **argv){
                 }
             }
         }
-        if(!session_suspending&&!slider.drag.active&&s->job.fd<0){
+        if(!session_suspending&&!slider.drag.active&&s->job.fd<0&&s->light_job.fd<0){
             const char *helper=getenv("KAARNE_PLATFORM");
             if(s->idle_restore_pending){
                 s->idle_restore_pending=false;
@@ -3262,8 +3284,8 @@ int main(int argc,char **argv){
         if(modal&&!wants_modal)modal_close(s);
         if(modal){if(s->dirty)modal_draw(s);}
         else{
-            if(s->dirty&&s->visible){body(s);if(s->quick)quick_draw(s);}
-            else if(s->dirty&&s->quick){quick_draw(s);s->dirty=0;}
+            if(s->dirty&&s->visible){body(s);if(s->quick)quick_update(s);}
+            else if(s->dirty&&s->quick){quick_update(s);s->dirty=0;}
             if(!session_suspending&&!s->blank.window&&wants_modal&&(s->visible||s->quick))modal_open(s);
         }
         if(!s->blank.window&&!modal&&(s->visible||s->quick||tab_count)&&s->job.fd<0&&!s->need_catalog&&ui_wanted_count){
@@ -3313,7 +3335,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==KA_WIFI_JOB||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==KA_WIFI_JOB||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
         }
         if((p[5].revents&(POLLIN|POLLHUP|POLLERR))||(s->settings_job.eof&&s->settings_job.reaped)){
             settings_job_read(s);
