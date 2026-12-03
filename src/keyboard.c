@@ -463,9 +463,19 @@ static void build_keys(Keyboard *k) {
     key(k, last, rows, 86, 14, total, ENTER, XK_Return, "↵");
 }
 
+/* Xft may retain a Picture referencing the old Pixmap. Retarget before
+ * releasing it, and invalidate geometry so the next show redraws fully. */
+static void release_buffer(Keyboard *k) {
+    if (!k->buffer) return;
+    ku_target(&k->canvas, k->window);
+    XFreePixmap(k->display, k->buffer);
+    k->buffer = None;
+    k->buffer_width = k->buffer_height = 0;
+}
+
 static void draw(Keyboard *k) {
     if (!k->visible) return;
-    if (k->buffer_width != k->bounds.w || k->buffer_height != k->bounds.h) {
+    if (!k->buffer || k->buffer_width != k->bounds.w || k->buffer_height != k->bounds.h) {
         Pixmap next = XCreatePixmap(k->display, k->window, k->bounds.w, k->bounds.h,
                                     DefaultDepth(k->display, DefaultScreen(k->display)));
         ku_target(&k->canvas, next);
@@ -528,7 +538,10 @@ static void visibility(Keyboard *k, bool show) {
             place(k);
             XMapRaised(k->display, k->window);
             draw(k);
-        } else XUnmapWindow(k->display, k->window);
+        } else {
+            XUnmapWindow(k->display, k->window);
+            release_buffer(k);
+        }
     }
     XFlush(k->display);
     if (!k->pending_source) k->pending_source = g_idle_add(pending, k);

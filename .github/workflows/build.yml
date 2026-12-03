@@ -87,7 +87,7 @@ jobs:
               localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
               ;;
             controls)
-              apt-get install -y --no-install-recommends make gettext python3-gi gir1.2-gtk-3.0 dbus-daemon openbox procps locales imagemagick
+              apt-get install -y --no-install-recommends make gettext python3-gi gir1.2-gtk-3.0 dbus-daemon openbox procps locales imagemagick libxres1
               localedef -i ru_RU -f UTF-8 ru_RU.UTF-8
               chmod +x build/test-* build/auth_kaarne build/desktop build/wifi
               ;;
