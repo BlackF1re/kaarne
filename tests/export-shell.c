@@ -289,6 +289,88 @@ static void audit_transients(Shell *s){
     XDestroyWindow(s->d,probe);
     fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
 }
+
+static const char *fixture_value(KsPage *p,KsField *f,char b[64]){
+ const char *id=f->id;
+ if(f->type==KS_CHOICE){
+  if(!strcmp(p->id,"pb626.eink")&&!strcmp(id,"gamma"))return "1.0";
+  if(!strcmp(p->id,"pb626.touch")&&!strcmp(id,"power"))return "1";
+  return f->option_count?f->options[0].id:"demo";
+ }
+ if(f->type==KS_NUMBER||f->type==KS_SLIDER){
+  int v=f->min;if(!strcmp(id,"height"))v=32;else if(!strcmp(id,"gap"))v=6;else if(!strcmp(id,"hold"))v=450;else if(!strcmp(id,"double"))v=320;else if(!strcmp(id,"repeat"))v=100;else if(!strcmp(id,"warning"))v=15;else if(!strcmp(id,"critical"))v=5;
+  if(v<f->min||v>f->max||(v-f->min)%f->step)v=f->min;snprintf(b,64,"%d",v);return b;
+ }
+ if(f->type==KS_SWITCH)return "1";
+ if(f->type==KS_STATUS){if(!strcmp(id,"battery"))return "82";if(!strcmp(id,"usb"))return "Charge";if(!strcmp(id,"memory"))return "131072";if(!strcmp(id,"contacts"))return "2";return "—";}
+ if(f->type==KS_FILE)return "/home/user/example.png";
+ if(!strcmp(id,"hostname"))return "pocketbook";if(!strcmp(id,"layouts"))return "us,ru";return "";
+}
+static void provider_fixture(KsPage *p){
+ char data[65536]={0};size_t off=0;
+ for(int i=0;i<p->count;i++){
+  KsField *f=&p->fields[i];if(f->type==KS_ACTION||f->type==KS_SECRET)continue;
+  if(f->dynamic){
+   const char *keys[]={"demo","other"},*labels[]={"Пример 1","Пример 2"};
+   if(!strcmp(f->id,"adapter")||!strcmp(f->id,"station")){keys[0]="wlan0";keys[1]="wlan1";labels[0]="wlan0";labels[1]="wlan1";}
+   else if(!strcmp(f->id,"power")){keys[0]="1";keys[1]="0";labels[0]="On / Вкл.";labels[1]="Off / Выкл.";}
+   else if(!strcmp(f->id,"governor")){keys[0]="ondemand";keys[1]="performance";labels[0]=keys[0];labels[1]=keys[1];}
+   else if(!strcmp(f->id,"zone")){keys[0]="UTC";keys[1]="Asia/Tomsk";labels[0]=keys[0];labels[1]=keys[1];}
+   else if(!strcmp(f->id,"theme")){keys[0]="KaarneUI";keys[1]="Adwaita";labels[0]=keys[0];labels[1]=keys[1];}
+   else if(!strcmp(f->id,"network")||!strcmp(f->id,"profile")){keys[0]="Home";keys[1]="Library";labels[0]=keys[0];labels[1]=keys[1];}
+   else if(f->id[0]=='k'&&strchr(f->id,'_')){keys[0]="none";keys[1]="home";labels[0]="Нет действия";labels[1]="Главная";}
+   for(int j=0;j<2;j++)off+=snprintf(data+off,sizeof data-off,"option\t%s\t%s\t%s\n",f->id,keys[j],labels[j]);
+   off+=snprintf(data+off,sizeof data-off,"value\t%s\t%s\n",f->id,keys[0]);
+  }else {char b[64];off+=snprintf(data+off,sizeof data-off,"value\t%s\t%s\n",f->id,fixture_value(p,f,b));}
+  assert(off<sizeof data-512);
+ }
+ assert(ks_state(p,data,off));
+}
+static void provider_render_all(Shell *s,const char *base,int view){
+ for(int page=0;page<32;page++){char n[256];requested_page=page;snprintf(n,sizeof n,"%s / %d",base,page+1);render(s,n,view,0);if(s->app_page<page)break;
+  bool next=false;for(int i=0;i<s->target_count;i++)if(s->targets[i].action==NEXT&&s->targets[i].enabled)next=true;
+  if(!next)break;
+ }requested_page=0;
+}
+static void audit_real_providers(Shell *s){
+ const char *manifest=getenv("FIGMA_PB626_SCHEMA");if(!manifest)return;
+ KsCatalog *old=s->extensions,*c=ks_builtin("/usr/share/kaarne/builtin-settings.tsv",true),*board=ks_load(manifest,true);assert(c&&board);
+ (void)ks_buttons(c,getenv("FIGMA_PB626_BUTTONS"),true);
+ assert(c->count+board->count<=KS_PAGES);memmove(c->pages+board->count,c->pages,c->count*sizeof c->pages[0]);memcpy(c->pages,board->pages,board->count*sizeof c->pages[0]);c->count+=board->count;board->count=0;ks_free(board);s->extensions=c;
+ setenv("KAARNE_SETTINGS_ACTIONS","1",1);setenv("KAARNE_POWER_KEY_CONTROL","1",1);
+ physical_enabled=1;s->idle_counter=1;s->wifi=s->wifi_enabled=1;s->light=s->light_level=45;s->light_enabled=1;s->light_can_set=s->light_can_toggle=true;
+ s->theme=0;apply_theme(s);s->status_position=1;s->panel_visible=1;geometry(s);s->confirm=0;s->message[0]=0;
+ const int views[]={SETTINGS,DISPLAY_SETTINGS,POWER_SETTINGS,NETWORK_SETTINGS,APPEARANCE,INPUT};
+ const char *names[]={"Настройки","Дисплей","Питание и аккумулятор","Сеть","Оформление","Ввод и язык"};
+ for(int i=0;i<6;i++){char n[128];snprintf(n,sizeof n,"PB626 · %s",names[i]);provider_render_all(s,n,views[i]);}
+ for(int i=0;i<c->count;i++){
+  KsPage *p=c->pages[i];c->current=i;c->choice=c->edit_field=c->gesture_key=-1;c->return_page=0;c->filter[0]=0;requested_page=0;char n[256],base[128];snprintf(base,sizeof base,"Provider %s · %s",p->id,p->label);
+  if(p->section){provider_render_all(s,base,EXT_SETTINGS_VIEW);continue;}
+  provider_fixture(p);
+  // Reveal all condition-controlled fields by changing only their prerequisite draft.
+  for(int v=0;v<2;v++){
+   if(v){for(int j=0;j<p->count;j++){KsCondition cond=p->fields[j].visible_if;if(cond.source>0){KsField *f=&p->fields[cond.source-1];for(int k=0;k<f->option_count;k++)if(!strcmp(f->options[k].id,cond.value))f->draft=k;}}}
+   snprintf(n,sizeof n,"%s%s",base,v?" / дополнительные поля":"");provider_render_all(s,n,EXT_SETTINGS_VIEW);
+   for(int j=0;j<p->count;j++){KsField *f=&p->fields[j];if(!ks_visible(p,j))continue;
+    // Find the actual pagination position of this field.
+    int act=f->type==KS_CHOICE?EXT_CHOICE:f->type==KS_FILE?EXT_FILE:(f->type==KS_TEXT||f->type==KS_SECRET||f->type==KS_NUMBER)?EXT_TEXT:0;
+    if(!act)continue;
+    int parent_page=-1;
+    for(int pg=0;pg<32;pg++){s->view=EXT_SETTINGS_VIEW;s->app_page=pg;body(s);if(s->app_page<pg)break;for(int q=0;q<s->target_count;q++)if(s->targets[q].action==act&&s->targets[q].arg==j)parent_page=pg;if(parent_page>=0)break;}
+    if(parent_page<0)continue;
+    c->return_page=parent_page;requested_page=0;
+    if(f->type==KS_CHOICE){c->choice=j;snprintf(n,sizeof n,"%s / выбор %s%s",base,f->id,v?" / доп":"");render(s,n,EXT_SETTINGS_VIEW,0);c->choice=-1;}
+    else if(f->type==KS_FILE){c->choice=j;snprintf(c->directory,sizeof c->directory,"%s","/tmp/kaarne-wireframe-files");(void)ks_file_list(f,c->directory);snprintf(n,sizeof n,"%s / файлы %s%s",base,f->id,v?" / доп":"");render(s,n,EXT_SETTINGS_VIEW,0);ks_file_close(f);c->choice=-1;}
+    else {if(f->type==KS_NUMBER)snprintf(f->input,KS_VALUE,"%d",f->draft);c->edit_field=j;assert(ku_edit_init(&s->form_edit,f->input,KS_VALUE));snprintf(n,sizeof n,"%s / ввод %s%s",base,f->id,v?" / доп":"");render(s,n,EXT_SETTINGS_VIEW,0);c->edit_field=-1;}
+   }
+  }
+  if(*p->confirm){s->confirm=6;snprintf(n,sizeof n,"%s / подтверждение",base);render(s,n,EXT_SETTINGS_VIEW,0);s->confirm=0;}
+  if(p->restart_field){s->confirm=7;snprintf(n,sizeof n,"%s / перезапуск",base);render(s,n,EXT_SETTINGS_VIEW,0);s->confirm=0;}
+  ks_unload(p);p->failed=true;snprintf(n,sizeof n,"%s / ошибка",base);render(s,n,EXT_SETTINGS_VIEW,0);p->failed=false;
+ }
+ s->extensions=old;ks_free(c);s->idle_counter=0;physical_enabled=0;requested_page=0;s->confirm=0;s->message[0]=0;
+}
+
 int main(int argc,char **argv){
     if(argc!=3)return 2;
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
@@ -370,6 +452,6 @@ int main(int argc,char **argv){
     s->tabs_visible=1;geometry(s);render(s,"Рабочий стол — вкладки",HOME,0);s->tabs_visible=0;geometry(s);
     for(int edge=0;edge<4;edge++){char n[128];s->status_position=edge;geometry(s);snprintf(n,sizeof n,"Быстрые настройки — сторона %d",edge);render(s,n,HOME,1);}s->status_position=1;geometry(s);
     s->idle_counter=0;
-    audit_compact(s);audit_provider(s);audit_navigation(s);audit_transients(s);
+    audit_compact(s);audit_provider(s);audit_navigation(s);audit_transients(s);audit_real_providers(s);
     XCloseDisplay(s->d);return 0;
 }

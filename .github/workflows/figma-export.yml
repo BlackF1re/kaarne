@@ -30,10 +30,11 @@ jobs:
           gcc $flags '-DLOCALEDIR="/usr/share/locale"' $(pkg-config --cflags $pkg) tests/export-lock.c $common src/visual.c $(pkg-config --libs $pkg) -lcrypt -o build/export-lock2
           gcc $flags $(pkg-config --cflags $pkg xi xkbcommon atspi-2 glib-2.0 gobject-2.0) tests/export-keyboard.c $common $(pkg-config --libs $pkg xi xkbcommon atspi-2 glib-2.0 gobject-2.0) -o build/export-keyboard
           gcc $flags $(pkg-config --cflags $pkg) tests/export-picker.c src/settings-provider.c $common $(pkg-config --libs $pkg) -o build/export-picker
-          mkdir -p build/semantic /tmp/kaarne-wireframe-files/{Books,Empty}
+          mkdir -p build/semantic /tmp/kaarne-wireframe-files/Books /tmp/kaarne-wireframe-files/Empty
           touch /tmp/kaarne-wireframe-files/Books/Example.epub
           for i in $(seq -w 1 18); do touch /tmp/kaarne-wireframe-files/Document-$i.pdf; done
           export LC_ALL=ru_RU.UTF-8 XDG_CONFIG_HOME=$(mktemp -d)
+          export FIGMA_PB626_SCHEMA=$(pwd)/tests/figma-pb626-settings.tsv FIGMA_PB626_BUTTONS=$(pwd)/tests/figma-pb626-buttons.tsv
           for size in 758x1024 1024x758; do
             xvfb-run -a -s "-screen 0 ${size}x16 -extension Composite -nolisten tcp" bash -ec '
               setxkbmap -layout us,ru,de
@@ -49,7 +50,7 @@ jobs:
           LC_ALL=ru_RU.UTF-8 xvfb-run -a -s '-screen 0 758x1024x16 -nolisten tcp' build/export-figma-controls build/semantic controls
       - name: Pack source metadata
         run: |
-          cp data/builtin-settings.tsv build/semantic/
+          cp data/builtin-settings.tsv tests/figma-pb626-settings.tsv tests/figma-pb626-buttons.tsv build/semantic/
           cp -r data/icons/KaarneUI build/semantic/
           cp include/kaarne/ui.h build/semantic/
           cp src/controls.c src/canvas.c src/keyboard.c src/file-picker.c src/shell.h src/shell.c src/lock.c src/settings-view.h build/semantic/

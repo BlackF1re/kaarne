@@ -2,7 +2,7 @@
 #include "export-trace.h"
 #include <X11/Xutil.h>
 static int traced_lines(Display *d,Drawable w,GC gc,XPoint *p,int n,int mode){trace_gc_path(d,w,gc,p,n);return XDrawLines(d,w,gc,p,n,mode);}
-static int traced_polygon(Display *d,Drawable w,GC gc,XPoint *p,int n,int shape,int mode){trace_gc_path(d,w,gc,p,n);return XFillPolygon(d,w,gc,p,n,shape,mode);}
+static int traced_polygon(Display *d,Drawable w,GC gc,XPoint *p,int n,int shape,int mode){XGCValues v={0};XGetGCValues(d,gc,GCForeground,&v);XColor color={.pixel=v.foreground};XQueryColor(d,DefaultColormap(d,DefaultScreen(d)),&color);KuCanvas c={.display=d,.drawable=w};c.colors[KU_INK].color.red=color.red;trace_polygon(&c,p,n,KU_INK);return XFillPolygon(d,w,gc,p,n,shape,mode);}
 #define XDrawLines traced_lines
 #define XFillPolygon traced_polygon
 #define main kaarne_keyboard_main
