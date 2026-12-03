@@ -33,13 +33,17 @@ void option(const char *field,const char *id,const char *label){
     if(!plain(id)||!*id)return;
     g_autofree char *s=clean(label);printf("option\t%s\t%s\t%s\n",field,id,*s?s:id);
 }
+static bool uncertain;
 char *runv(const char *const *args,const char *input){
     GError *err=NULL;
     GSubprocessFlags flags=G_SUBPROCESS_FLAGS_STDOUT_PIPE|G_SUBPROCESS_FLAGS_STDERR_SILENCE;
     if(input)flags|=G_SUBPROCESS_FLAGS_STDIN_PIPE;
     GSubprocess *p=g_subprocess_newv(args,flags,&err);
     if(!p){g_clear_error(&err);return NULL;}
-    char *out=NULL;bool ok=g_subprocess_communicate_utf8(p,input,NULL,&out,NULL,&err)&&g_subprocess_get_successful(p);
+    char *out=NULL;bool done=g_subprocess_communicate_utf8(p,input,NULL,&out,NULL,&err);
+    bool ok=done&&g_subprocess_get_successful(p);
+    const char *adapter=getenv("KAARNE_PLATFORM");
+    if(adapter&&!strcmp(args[0],adapter)&&(!done||!g_subprocess_get_if_exited(p)||g_subprocess_get_exit_status(p)==3))uncertain=true;
     g_clear_error(&err);g_object_unref(p);
     if(!ok){g_free(out);return NULL;}
     return out;
@@ -156,7 +160,7 @@ static bool keyboard_write(int n,char **v){
             bool restored=apply_xkb(old_layout,old_variant);
             for(int i=0;i<2;i++)if(!(saved[i]?save(names[i],saved[i]):clear_pref(names[i])))restored=false;
             if(!DO("kaarne-keyboard","--reload"))restored=false;
-            if(!restored)fprintf(stderr,"kaarne: keyboard rollback incomplete; re-read actual state\n");
+            if(!restored){uncertain=true;fprintf(stderr,"kaarne: keyboard rollback incomplete; re-read actual state\n");}
         }
     }
     g_free(saved[0]);g_free(saved[1]);return ok;
@@ -179,14 +183,16 @@ static bool clock_write(int n,char **v){
     if(!zones||!out||!listed(zones,v[1]))return false;
     g_autofree char *zone=property(out,"Timezone",'='),*ntp=property(out,"NTP",'=');
     bool zone_changed=strcmp(zone,v[1])!=0,ntp_changed=(!strcmp(ntp,"yes")!=!strcmp(v[3],"1"));
-    if(zone_changed&&!system_set("timezone",v[1]))return false;
-    if(ntp_changed&&!system_set("ntp",!strcmp(v[3],"1")?"true":"false")){
-        if(zone_changed)(void)system_set("timezone",zone);
-        return false;
-    }
+    bool ok=(!zone_changed||system_set("timezone",v[1]))&&(!ntp_changed||system_set("ntp",!strcmp(v[3],"1")?"true":"false"));
     g_autofree char *after=RUN("timedatectl","show","-p","Timezone","-p","NTP");
     g_autofree char *actual_zone=property(after,"Timezone",'='),*actual_ntp=property(after,"NTP",'=');
-    return after&&!strcmp(actual_zone,v[1])&&(!strcmp(actual_ntp,"yes")==!strcmp(v[3],"1"));
+    if(ok&&after&&!strcmp(actual_zone,v[1])&&(!strcmp(actual_ntp,"yes")==!strcmp(v[3],"1")))return true;
+    if(zone_changed&&!system_set("timezone",zone))uncertain=true;
+    if(ntp_changed&&!system_set("ntp",!strcmp(ntp,"yes")?"true":"false"))uncertain=true;
+    g_autofree char *check=RUN("timedatectl","show","-p","Timezone","-p","NTP");
+    g_autofree char *check_zone=property(check,"Timezone",'='),*check_ntp=property(check,"NTP",'=');
+    if(!check||strcmp(check_zone,zone)||strcmp(check_ntp,ntp))uncertain=true;
+    return false;
 }
 static bool identity_read(void){
     struct utsname u;if(uname(&u))return false;value("hostname",u.nodename);
@@ -214,14 +220,23 @@ static bool cpu(bool write,const char *requested){
     else if(success){
         if(platform_has("governor"))success=system_set("governor",requested);
         else{
+            g_auto(GStrv) paths=g_new0(char *,g.gl_pathc+1),old=g_new0(char *,g.gl_pathc+1);
             for(size_t i=0;i<g.gl_pathc;i++){
-                g_autofree char *d=g_path_get_dirname(g.gl_pathv[i]);g_autofree char *p=g_build_filename(d,"scaling_governor",NULL);
-                if(access(p,W_OK))success=false;
+                g_autofree char *d=g_path_get_dirname(g.gl_pathv[i]);paths[i]=g_build_filename(d,"scaling_governor",NULL);
+                old[i]=file(paths[i]);if(!*old[i]||access(paths[i],W_OK))success=false;
             }
+            size_t touched=0;
             for(size_t i=0;success&&i<g.gl_pathc;i++){
-                g_autofree char *d=g_path_get_dirname(g.gl_pathv[i]);g_autofree char *p=g_build_filename(d,"scaling_governor",NULL);
-                FILE *f=fopen(p,"w");if(!f){success=false;break;}
-                bool ok=fprintf(f,"%s\n",requested)>0;if(fclose(f))ok=false;success=ok;
+                touched=i+1;
+                FILE *f=fopen(paths[i],"w");if(!f){success=false;break;}
+                bool ok=fprintf(f,"%s\n",requested)>0;if(fclose(f))ok=false;
+                g_autofree char *actual=file(paths[i]);success=ok&&!strcmp(actual,requested);
+            }
+            if(!success)for(size_t i=0;i<touched;i++){
+                FILE *f=fopen(paths[i],"w");
+                if(!f){uncertain=true;continue;}
+                bool ok=fprintf(f,"%s\n",old[i])>0;if(fclose(f))ok=false;
+                g_autofree char *actual=file(paths[i]);if(!ok||strcmp(actual,old[i]))uncertain=true;
             }
         }
     }
@@ -507,5 +522,5 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.powerkey"))ok=buttons_write(n,v,true);
         else if(!strcmp(page,"kaarne.poweroff"))ok=image_write(n,v);
     }
-    return ok?0:1;
+    return ok?0:uncertain?3:1;
 }
