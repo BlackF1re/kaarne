@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node --check docs/penpot/plugin.js && node --check docs/penpot/ui.js && node --check docs/penpot/import.js && node --check docs/penpot/import-ui.js && node docs/penpot/test.cjs && node docs/penpot/import-test.cjs
+      - run: node --check docs/penpot/plugin.js && node --check docs/penpot/ui.js && node --check docs/penpot/import.js && node --check docs/penpot/import-ui.js && node docs/penpot/test.cjs && node docs/penpot/import-test.cjs && node docs/penpot/sync-ui-test.cjs
       - run: python3 -c 'import json; from pathlib import Path; assert all(json.loads(p.read_text())["version"] == 2 for p in Path("docs/penpot").glob("*manifest.json"))'
       - uses: actions/upload-artifact@v4
         with:

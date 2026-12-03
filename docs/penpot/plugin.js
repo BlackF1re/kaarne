@@ -10,8 +10,14 @@ function get(s,k){try{return s[k]}catch(e){return undefined}}
 function put(s,k,v){s[k]=v}
 function page(){return P.currentPage||fail("Open a Penpot page first")}
 function id(s){return s&&s.id||null}
-function tag(s,key,val){s.setPluginData(NS+"-"+key,String(val))}
-function read(s,key){return s.getPluginData(NS+"-"+key)||""}
+function tag(s,key,val){
+ const value=String(val);
+ if(typeof s.setSharedPluginData==="function")s.setSharedPluginData(NS,key,value);
+ else s.setPluginData(NS+"-"+key,value);
+}
+function read(s,key){
+ return (typeof s.getSharedPluginData==="function"?s.getSharedPluginData(NS,key):"")||s.getPluginData(NS+"-"+key)||"";
+}
 function roots(){return Array.from(page().root.children||[])}
 function walk(shapes,fn){for(const s of shapes){fn(s);if(s.children)walk(s.children,fn)}}
 function component(s){try{const c=s.component();return c?{id:c.id,name:c.name,path:c.path,main:!!s.isComponentMainInstance?.(),source:read(c,"source"),reference:id(s.componentRefShape?.())}:null}catch(e){return null}}

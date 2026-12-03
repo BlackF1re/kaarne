@@ -1,6 +1,6 @@
 # Kaarne Design Bridge
 
-Two separate plugins served locally. Both use the supported Penpot manifest format version 2.
+Two separate plugins served locally. They share Kaarne metadata via the Penpot shared plugin data namespace (with a fallback to existing private plugin data). Both use the supported Penpot manifest format version 2.
 
 - Sync: http://localhost:8765/manifest.json — send the current page snapshot and receive a GitHub patch. Repository, branch and fine-grained PAT are entered in the UI. PAT stays in memory.
 - One-time source import: http://localhost:8765/import-manifest.json — source model, component library and screen batches.
