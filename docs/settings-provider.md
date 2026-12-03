@@ -67,3 +67,5 @@ esac
 ```
 
 This example stores a preference, not actual hardware state. For device operations use the actual hardware readback and a narrowly scoped authorized helper.
+
+The optional `kaarne-file-picker DIRECTORY EXTENSIONS` standalone chooser draws with libkaarne-ui, returns the selected path on stdout, and exits nonzero on cancellation. It is not a resident process.

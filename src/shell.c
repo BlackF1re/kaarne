@@ -992,7 +992,7 @@ static bool page_available(Shell *s,const KsPage *p){
     if(!strcmp(slot,"identity"))return has_program("hostnamectl");
     if(!strcmp(slot,"storage"))return capability("KAARNE_STORAGE_COMMAND")||has_program("lsblk");
     if(!strcmp(slot,"actions"))return enabled_capability("KAARNE_SETTINGS_ACTIONS");
-    if(!strcmp(slot,"wifi"))return s->wifi>=0||s->wifi_enabled>0;
+    if(!strcmp(slot,"wifi")||!strcmp(slot,"profiles"))return s->wifi>=0||s->wifi_enabled>0;
     if(!strcmp(slot,"dpi"))return has_program("xrdb");
     if(!strcmp(slot,"poweroff")){const char *v=getenv("KAARNE_POWEROFF_IMAGE");return !v||strcmp(v,"0");}
     return true;

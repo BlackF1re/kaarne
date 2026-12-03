@@ -108,7 +108,8 @@ static bool nm_wifi_write(GDBusConnection *bus,const char *owner,const char *sta
     if(!g_str_has_prefix(station,"nm:")||!g_variant_is_object_path(station+3)||!nm_wifi_device(bus,owner,station+3))return false;
     const char *device=station+3;
     if(!strcmp(operation,"scan")){
-        gint64 requested=g_get_monotonic_time()/1000;
+        g_autoptr(GVariant) before=nm_props(bus,owner,device,NM_WIRELESS);gint64 requested=-1;
+        if(!before||!g_variant_lookup(before,"LastScan","x",&requested))return false;
         GVariantBuilder opts;g_variant_builder_init(&opts,G_VARIANT_TYPE("a{sv}"));
         g_autoptr(GVariant) ret=nm_call(bus,owner,device,NM_WIRELESS,"RequestScan",g_variant_new("(@a{sv})",g_variant_builder_end(&opts)),G_VARIANT_TYPE("()"),10000);
         if(!ret)return false;
@@ -116,7 +117,7 @@ static bool nm_wifi_write(GDBusConnection *bus,const char *owner,const char *sta
         gint64 until=g_get_monotonic_time()+20*G_USEC_PER_SEC;
         do{
             g_autoptr(GVariant) p=nm_props(bus,owner,device,NM_WIRELESS);gint64 stamp=-1;
-            if(p&&g_variant_lookup(p,"LastScan","x",&stamp)&&stamp>=requested)return true;
+            if(p&&g_variant_lookup(p,"LastScan","x",&stamp)&&stamp>requested)return true;
             g_usleep(400000);
         }while(g_get_monotonic_time()<until);
         return false;
@@ -237,7 +238,7 @@ bool profiles_read(void){
     g_autofree char *owner=nm_owner(bus);
     bool config=false;
     if(owner){
-        config=g_find_program_in_path("nmcli")!=NULL;
+        g_autofree char *nmcli=g_find_program_in_path("nmcli");config=nmcli!=NULL;
         g_auto(GStrv) profiles=nm_paths(bus,owner,NM_PATH "/Settings",NM_SETTINGS,"ListConnections");
         for(int i=0;profiles&&profiles[i]&&i<900;i++){
             g_autoptr(GVariant) dict=profile_settings(bus,owner,profiles[i]);

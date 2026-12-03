@@ -6,7 +6,7 @@ version=0.2.1
 stage=build/package
 rm -rf "$stage"
 make DESTDIR="$PWD/$stage" install
-"$strip" --strip-unneeded "$stage/usr/bin/kaarne" "$stage/usr/bin/kaarne-keyboard" "$stage/usr/libexec/kaarne/desktop" "$stage/usr/libexec/kaarne/wifi" "$stage/usr/libexec/kaarne/settings-backend" "$stage/usr/libexec/kaarne/auth_kaarne" "$stage/usr/libexec/kaarne/saver_kaarne"
+"$strip" --strip-unneeded "$stage/usr/bin/kaarne" "$stage/usr/bin/kaarne-keyboard" "$stage/usr/bin/kaarne-file-picker" "$stage/usr/libexec/kaarne/desktop" "$stage/usr/libexec/kaarne/wifi" "$stage/usr/libexec/kaarne/settings-backend" "$stage/usr/libexec/kaarne/auth_kaarne" "$stage/usr/libexec/kaarne/saver_kaarne"
 install -Dm644 LICENSE "$stage/usr/share/doc/kaarne/copyright"
 mkdir -p "$stage/DEBIAN" dist
 cat > "$stage/DEBIAN/control" <<EOF

@@ -1214,3 +1214,9 @@ msgstr "Не удалось открыть каталог"
 
 msgid "Settings action failed; re-reading actual values"
 msgstr "Не удалось применить настройки; считываем фактические значения"
+
+msgid "Operation outcome uncertain; re-reading actual values"
+msgstr "Результат операции неизвестен; повторное чтение фактических значений"
+
+msgid "Open document"
+msgstr "Открыть документ"

@@ -488,7 +488,13 @@ int main(int argc,char **argv){
         else if(!strcmp(page,"kaarne.identity")&&EXACT("hostname")&&*v[1]&&strlen(v[1])<=63&&v[1][0]!='-'&&v[1][strlen(v[1])-1]!='-'&&strspn(v[1],"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-")==strlen(v[1]))ok=system_set("hostname",v[1]);
         else if(!strcmp(page,"kaarne.cpu")&&EXACT("governor"))ok=cpu(true,v[1]);
         else if(!strcmp(page,"kaarne.storage")&&EXACT("device","operation"))ok=storage_write(v[1],v[3]);
-        else if(!strcmp(page,"kaarne.dpi")&&EXACT("dpi")&&dpi_valid(v[1])){g_autofree char *p=g_strdup_printf("%s\n",v[1]);ok=dpi_apply(v[1])&&save("application-dpi",p);}
+        else if(!strcmp(page,"kaarne.dpi")&&EXACT("dpi")&&dpi_valid(v[1])){
+            g_autofree char *old=RUN("xrdb","-query"),*p=g_strdup_printf("%s\n",v[1]);
+            if(old){
+                ok=dpi_apply(v[1])&&save("application-dpi",p);
+                if(!ok&&!execv_ok((const char *const[]){"xrdb","-nocpp","-load",NULL},old))return 3;
+            }
+        }
         else if(!strcmp(page,"kaarne.icons")&&EXACT("theme"))ok=icon_write(v[1]);
         else if(!strcmp(page,"kaarne.font")&&EXACT("path","operation"))ok=font_write(v[1],v[3]);
         else if(!strcmp(page,"kaarne.actions")&&EXACT("action")&&platform()&&allowed_system(v[1],true))ok=DO(platform(),"button-action",v[1]);
