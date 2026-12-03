@@ -17,13 +17,11 @@ static void extension_view(Shell *s){
     if(p->section){provider_section(s,p);return;}
     int w=s->w-48;
     bool busy=extension_busy(s)||p->refresh,ready=p->loaded&&!busy;
-    if(c->gesture_key>=0){
-        const char *names[]={_("Single press"),_("Long press"),_("Double press")};
-        int y=heading(s,_("Key bindings"),1);
-        for(int j=0;j<3;j++,y+=72){KuRect r={24,y,w,64};ku_option(&s->ui,r,names[j],c->gestures[c->gesture_key]==j?KU_SELECTED:flags(s));target_enabled(s,r,EXT_GESTURE_PICK,j,true);}
-        return;
-    }
-    if(c->choice>=0&&c->choice<p->count){
+    bool gesture=c->gesture_key>=0;
+    bool choice=c->choice>=0&&c->choice<p->count&&p->fields[c->choice].type==KS_CHOICE;
+    int selection_page=s->app_page;
+    if(gesture||choice)s->app_page=c->return_page;
+    if(c->choice>=0&&c->choice<p->count&&!choice){
         KsField *f=&p->fields[c->choice];int y=heading(s,f->label,1);
         if(f->type==KS_FILE){text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,c->directory);y+=40;}
         if((f->dynamic||f->type==KS_FILE)&&f->option_count>8){
@@ -120,4 +118,53 @@ static void extension_view(Shell *s){
     bool writable=false;for(int i=0;i<p->count;i++)if(p->fields[i].type!=KS_STATUS&&p->fields[i].type!=KS_ACTION)writable=true;
     if(writable)extension_button(s,(KuRect){32+bw,by,w-bw-8,64},_("Apply"),KU_PRIMARY,EXT_APPLY,0,ready&&ks_changed(p));
     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
+    if(!gesture&&!choice)return;
+
+    /* An expanded selector is a transient control on the current form, not
+       another navigation page. Keep the form visible, and intercept taps. */
+    const char *gestures[]={_("Single press"),_("Long press"),_("Double press")};
+    KsField *field=choice?&p->fields[c->choice]:NULL;
+    int selected=gesture?c->gestures[c->gesture_key]:field->draft;
+    int count=gesture?3:field->option_count,indices[KS_OPTIONS],visible=0;
+    for(int i=0;i<count;i++){
+        const char *name=gesture?gestures[i]:field->options[i].label;
+        if(gesture||!*c->filter||contains_fold(name,c->filter)||contains_fold(field->options[i].id,c->filter))
+            indices[visible++]=i;
+    }
+    bool search=choice&&field->option_count>8;
+    int open_action=gesture?EXT_GESTURE:EXT_CHOICE,open_arg=gesture?c->gesture_key:c->choice;
+    KuRect anchor={24,88,w,64};
+    for(int i=0;i<s->target_count;i++)if(s->targets[i].action==open_action&&s->targets[i].arg==open_arg){anchor=s->targets[i].rect;break;}
+    int avail=max(0,s->body_h-88),extra=64+(search?72:0);
+    int capacity=max(0,(avail-extra)/64);
+    bool paged=visible>capacity&&capacity>1;
+    if(paged)capacity=max(1,(avail-extra-68)/64);
+    int np=capacity?max(1,(visible+capacity-1)/capacity):1;
+    s->app_page=clamp(selection_page,0,np-1);
+    int shown=capacity?min(capacity,max(0,visible-s->app_page*capacity)):0;
+    int ph=extra+shown*64+(np>1?68:0);
+    /* While the keyboard reserves most of a short work area, keep the
+       search control usable and show the results after Enter hides it. */
+    int py=clamp(anchor.y,88,max(88,s->body_h-ph));
+    s->target_count=1;body_page_max=0;
+    if(avail<64)return;
+    ku_surface(&s->ui,(KuRect){24,py,w,min(ph,avail)},12,KU_PAPER,KU_CONTROL,2);
+    const char *label=selected>=0&&selected<count?(gesture?gestures[selected]:field->options[selected].label):_("Unknown");
+    KuRect head={24,py,w,64};
+    ku_dropdown(&s->ui,head,label,true,flags(s));
+    target(s,head,open_action,open_arg);py+=64;
+    if(search&&py+64<=s->body_h){
+        KuRect filter={24,py,w,64};
+        if(c->edit_field==-2)ku_edit_field(&s->ui,filter,c->filter,s->form_edit.cursor,KU_FOCUSED);
+        else ku_field(&s->ui,filter,*c->filter?c->filter:_("Search"),flags(s));
+        target(s,filter,EXT_FILTER,0);py+=72;
+    }
+    for(int j=0;j<shown&&py+64<=s->body_h;j++,py+=64){
+        int i=indices[s->app_page*capacity+j];KuRect item={24,py,w,64};
+        bool enabled=gesture||(!field->options[i].disabled&&ks_valid(field,i));
+        ku_option(&s->ui,item,gesture?gestures[i]:field->options[i].label,
+            (enabled?flags(s):KU_UNAVAILABLE)|(i==selected?KU_SELECTED:0));
+        target_enabled(s,item,gesture?EXT_GESTURE_PICK:EXT_OPTION,i,enabled);
+    }
+    if(np>1&&py+64<=s->body_h)pagination(s,py,s->app_page,np);
 }

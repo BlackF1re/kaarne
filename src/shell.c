@@ -2429,13 +2429,14 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
         s->extensions->edit_field=-2;edit_keyboard(s,1);if(s->ic)XSetICFocus(s->ic);
     }break;
     case EXT_GESTURE:if(s->extensions&&arg>=0&&arg<32){
+        if(s->extensions->gesture_key==arg){back_to(s,HOME);break;}
         s->extensions->gesture_key=arg;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};
     }break;
     case EXT_GESTURE_PICK:if(s->extensions&&s->extensions->gesture_key>=0&&s->extensions->gesture_key<32&&arg>=0&&arg<3){
         s->extensions->gestures[s->extensions->gesture_key]=(unsigned char)arg;s->extensions->gesture_key=-1;s->app_page=s->extensions->return_page;s->input=(KuInput){0};
     }break;
     case EXT_REFRESH:{KsPage *p=extension_page(s);if(p&&!extension_busy(s))p->refresh=true;break;}
-    case EXT_CHOICE:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>=0&&arg<p->count&&p->fields[arg].type==KS_CHOICE){s->extensions->choice=arg;s->extensions->filter[0]=0;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};}break;}
+    case EXT_CHOICE:{KsPage *p=extension_page(s);if(p&&p->loaded&&!p->refresh&&!extension_busy(s)&&arg>=0&&arg<p->count&&p->fields[arg].type==KS_CHOICE){if(s->extensions->choice==arg){edit_keyboard(s,0);s->extensions->edit_field=-1;back_to(s,HOME);break;}s->extensions->choice=arg;s->extensions->filter[0]=0;s->extensions->return_page=s->app_page;s->app_page=0;s->input=(KuInput){0};}break;}
     case EXT_OPTION:{KsPage *p=extension_page(s);int i=s->extensions?s->extensions->choice:-1;
         if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&p->fields[i].type==KS_FILE){
             KsField *f=&p->fields[i];KsCatalog *c=s->extensions;
@@ -2715,7 +2716,23 @@ static bool quick_hold(Shell *s,int a,int arg){
     /* Long press enters a settings section through its canonical parent,
        not through a synthetic back link to an unrelated workspace. */
     if(view!=SETTINGS&&s->view!=view)go(s,SETTINGS);
-    go(s,view);return true;
+    go(s,view);
+    if(a==WIFI&&ks_slot(s->extensions,"wifi")>=0)open_slot(s,"wifi");
+    return true;
+}
+static int quick_hold_wait(Shell *s){
+    if(!s->quick||pressed_window!=overlay||pressed_button!=Button1||slider.drag.active||!pressed_target.enabled||!s->input.capture)return -1;
+    unsigned long elapsed=monotonic_ms()-pressed_at;
+    return elapsed>=500?0:(int)(500-elapsed);
+}
+static void quick_hold_tick(Shell *s){
+    if(quick_hold_wait(s)!=0)return;
+    Window root,child;int rx,ry,x,y;unsigned mask;
+    if(!XQueryPointer(s->d,overlay,&root,&child,&rx,&ry,&x,&y,&mask)||!(mask&Button1Mask)||!ku_contains(pressed_target.rect,x,y)){pressed_window=None;ku_cancel(&s->input);return;}
+    Target t=pressed_target;
+    /* Consume the release even if navigation destroys the overlay. */
+    if(quick_hold(s,t.action,t.arg)){pressed_window=None;ku_cancel(&s->input);}
+    else pressed_target.enabled=false;
 }
 static void click(Shell *s,XButtonEvent *e,int press){
     if(quick_backdrop&&e->window==quick_backdrop){
@@ -2740,6 +2757,15 @@ static void click(Shell *s,XButtonEvent *e,int press){
     }
     Target *t=s->targets;int n=s->target_count,which=1;
     if(e->button!=Button1&&e->button!=Button3)return;
+    if(press&&!modal&&!s->quick&&e->window==s->win&&e->button==Button1&&s->view==EXT_SETTINGS_VIEW&&s->extensions){
+        KsPage *p=extension_page(s);KsCatalog *c=s->extensions;
+        bool expanded=c->gesture_key>=0||(p&&c->choice>=0&&c->choice<p->count&&p->fields[c->choice].type==KS_CHOICE);
+        if(expanded){
+            bool inside=false;
+            for(int i=0;i<n;i++)if(ku_contains(t[i].rect,e->x,e->y))inside=true;
+            if(!inside){edit_keyboard(s,0);c->edit_field=-1;back_to(s,HOME);pressed_window=None;return;}
+        }
+    }
     if(press&&dropdown&&!modal&&!s->quick&&e->window==s->win&&e->button==Button1){
         bool inside=false;
         for(int i=0;i<n;i++)if((t[i].action==GRID||t[i].action==PANEL_EDGE)&&ku_contains(t[i].rect,e->x,e->y))inside=true;
@@ -3118,7 +3144,7 @@ int main(int argc,char **argv){
     unsigned long battery_last=monotonic_ms();
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
-        tab_tick(s);reload_settings_style(s);
+        tab_tick(s);quick_hold_tick(s);reload_settings_style(s);
         if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;back_to(s,DESKTOP);}
         if(s->config_notice&&s->visible&&!s->quick&&!s->confirm&&!*s->message){
             s->config_notice=0;
@@ -3235,6 +3261,7 @@ int main(int argc,char **argv){
         }
         int key_wait=physical_enabled?ka_buttons_wait(&physical_keys,monotonic_ms()):-1;if(key_wait>=0&&(timeout<0||key_wait<timeout))timeout=key_wait;
         int tab_delay=tab_wait(s);if(tab_delay>=0&&(timeout<0||tab_delay<timeout))timeout=tab_delay;
+        int hold_delay=quick_hold_wait(s);if(hold_delay>=0&&(timeout<0||hold_delay<timeout))timeout=hold_delay;
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
         if(!session_suspending&&!s->blank.window&&!modal&&!s->confirm&&!*s->message&&!getenv("KAARNE_SYSFS_ROOT")&&s->job.fd<0&&
            s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface&&(s->quick||(s->visible&&s->view==NETWORK_SETTINGS))){

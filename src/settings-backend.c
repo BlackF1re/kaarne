@@ -154,8 +154,15 @@ static bool clock_write(int n,char **v){
     g_autofree char *zones=RUN("timedatectl","list-timezones"),*out=RUN("timedatectl","show","-p","Timezone","-p","NTP");
     if(!zones||!out||!listed(zones,v[1]))return false;
     g_autofree char *zone=property(out,"Timezone",'='),*ntp=property(out,"NTP",'=');
-    return (!strcmp(zone,v[1])||system_set("timezone",v[1]))&&
-        ((!strcmp(ntp,"yes")==!strcmp(v[3],"1"))||system_set("ntp",!strcmp(v[3],"1")?"true":"false"));
+    bool zone_changed=strcmp(zone,v[1])!=0,ntp_changed=(!strcmp(ntp,"yes")!=!strcmp(v[3],"1"));
+    if(zone_changed&&!system_set("timezone",v[1]))return false;
+    if(ntp_changed&&!system_set("ntp",!strcmp(v[3],"1")?"true":"false")){
+        if(zone_changed)(void)system_set("timezone",zone);
+        return false;
+    }
+    g_autofree char *after=RUN("timedatectl","show","-p","Timezone","-p","NTP");
+    g_autofree char *actual_zone=property(after,"Timezone",'='),*actual_ntp=property(after,"NTP",'=');
+    return after&&!strcmp(actual_zone,v[1])&&(!strcmp(actual_ntp,"yes")==!strcmp(v[3],"1"));
 }
 static bool identity_read(void){
     struct utsname u;if(uname(&u))return false;value("hostname",u.nodename);

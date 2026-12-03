@@ -550,8 +550,9 @@ static void focus_changed(AtspiEvent *event, void *data) {
     }
     if (event->detail1 && !k->preview) {
         AtspiStateSet *states = atspi_accessible_get_state_set(event->source);
-        bool editable = states && (atspi_state_set_contains(states, ATSPI_STATE_EDITABLE) ||
-            atspi_accessible_get_role(event->source, NULL) == ATSPI_ROLE_TERMINAL);
+        AtspiRole role=atspi_accessible_get_role(event->source,NULL);
+        bool editable = role==ATSPI_ROLE_TERMINAL ||
+            (states && atspi_state_set_contains(states, ATSPI_STATE_EDITABLE));
         if (states) g_object_unref(states);
         if (editable) {
             int revert;
@@ -999,10 +1000,15 @@ int main(int argc, char **argv) {
     reload_map(&k);
     preferences(&k);
     atspi_set_timeout(200, 300);
-    if (atspi_init() == 0) {
+    int a11y=atspi_init();
+    if (a11y == 0 || a11y == 1) {
         AtspiEventListener *listener = atspi_event_listener_new(focus_changed, &k, NULL);
-        if (!atspi_event_listener_register(listener, "object:state-changed:focused", NULL))
+        if (!atspi_event_listener_register(listener, "object:state-changed:focused", NULL)){
+            fprintf(stderr,"Kaarne keyboard: unable to subscribe to accessibility focus events\n");
             g_clear_object(&listener);
+        }
+    } else {
+        fprintf(stderr,"Kaarne keyboard: accessibility bus unavailable (%d)\n",a11y);
     }
     k.loop = g_main_loop_new(NULL, FALSE);
     g_unix_fd_add(ConnectionNumber(k.display), G_IO_IN | G_IO_HUP | G_IO_ERR, connection, &k);
