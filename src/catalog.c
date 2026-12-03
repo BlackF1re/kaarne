@@ -71,8 +71,15 @@ static int parse_catalog(Shell *s,char *data){
     slots_reconcile(s);return 1;
 }
 static uint64_t now_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+(uint64_t)t.tv_nsec/1000000;}
+static Job *job_slot(Shell *s,int kind){
+    if(kind==KS_READ_JOB||kind==KS_WRITE_JOB)return &s->settings_job;
+    if(kind==KA_LIGHT_LEVEL_JOB||kind==KA_LIGHT_TOGGLE_JOB)return &s->light_job;
+    return &s->job;
+}
+static void cancel_slot(Shell *,Job *);
 static int start_input(Shell *s,int kind,char **args,const char *input){
-    if(s->job.fd>=0)return 0;
+    Job *j=job_slot(s,kind);
+    if(j->fd>=0)return 0;
     int p[2],in[2]={-1,-1};if(pipe2(p,O_CLOEXEC)<0)return 0;
     if(input){
         if(pipe2(in,O_CLOEXEC)<0){close(p[0]);close(p[1]);return 0;}
@@ -84,6 +91,7 @@ static int start_input(Shell *s,int kind,char **args,const char *input){
     }
     pid_t pid=fork();
     if(pid==0){
+        if(setpgid(0,0)<0)_exit(126);
         sigset_t empty;sigemptyset(&empty);sigprocmask(SIG_SETMASK,&empty,NULL);
         close(p[0]);if(dup2(p[1],STDOUT_FILENO)<0)_exit(126);close(p[1]);
         if(in[0]>=0){if(dup2(in[0],STDIN_FILENO)<0)_exit(126);close(in[0]);}
@@ -91,8 +99,9 @@ static int start_input(Shell *s,int kind,char **args,const char *input){
     }
     close(p[1]);if(in[0]>=0)close(in[0]);
     if(pid<0){close(p[0]);return 0;}
-    if(fcntl(p[0],F_SETFL,O_NONBLOCK)<0){close(p[0]);kill(pid,SIGTERM);return 0;}
-    s->job=(Job){.fd=p[0],.pid=pid,.kind=kind,.deadline=now_ms()+30000};
+    (void)setpgid(pid,pid);
+    if(fcntl(p[0],F_SETFL,O_NONBLOCK)<0){close(p[0]);kill(-pid,SIGTERM);return 0;}
+    *j=(Job){.fd=p[0],.pid=pid,.kind=kind,.deadline=now_ms()+30000};
     return 1;
 }
 static int start(Shell *s,int kind,char **args){return start_input(s,kind,args,NULL);}
@@ -140,7 +149,11 @@ int ui_icons_start(Shell *s,const char *const *names,int n){
 int run_command(Shell *s,const char *file,const char *op,const char *value){
     if(!file||!*file)return 0;
     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
-    return start(s,4,args);
+    int kind=4;
+    if(!strcmp(op,"light-level")||!strcmp(op,"frontlight"))kind=KA_LIGHT_LEVEL_JOB;
+    else if(!strcmp(op,"light-on")||!strcmp(op,"light-off"))kind=KA_LIGHT_TOGGLE_JOB;
+    else if(!strcmp(op,"wifi-on")||!strcmp(op,"wifi-off"))kind=KA_WIFI_JOB;
+    return start(s,kind,args);
 }
 int extension_command(Shell *s,int kind,int page,int field){
     if(!s->extensions||page<0||page>=s->extensions->count)return 0;
@@ -163,14 +176,14 @@ int extension_command(Shell *s,int kind,int page,int field){
     args[n]=NULL;
     if(!start_input(s,kind,args,secret))return 0;
     ks_clear_input(p);s->extensions->job_page=page;
-    if(kind==KS_WRITE_JOB)s->job.deadline=now_ms()+120000;
+    if(kind==KS_WRITE_JOB)s->settings_job.deadline=now_ms()+120000;
     return 1;
 }
 static void extension_result(Shell *s,int kind,bool ok,const char *data,size_t len){
     KsCatalog *c=s->extensions;if(!c||c->job_page<0||c->job_page>=c->count)return;
     KsPage *p=c->pages[c->job_page];c->job_page=-1;
     if(kind==KS_READ_JOB){p->loaded=ok&&ks_state(p,data,len);p->failed=!p->loaded;}
-    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));}
+    else{p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",_("Settings action failed; re-reading actual values"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
     if(!file||!*file)return 0;
@@ -192,12 +205,30 @@ int ssid_command(Shell *s){
     if(!start(s,11,args))return 0;
     s->job.deadline=now_ms()+4000;return 1;
 }
+static int slot_wait_ms(Job *j){
+    if(j->fd<0)return -1;
+    uint64_t now=now_ms();return now>=j->deadline?0:(int)(j->deadline-now);
+}
 int job_wait_ms(Shell *s){
-    if(s->job.fd<0)return -1;
-    uint64_t now=now_ms();return now>=s->job.deadline?0:(int)(s->job.deadline-now);
+    Job *jobs[]={&s->job,&s->settings_job,&s->light_job};int result=-1;
+    for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++){
+        int delay=slot_wait_ms(jobs[i]);if(delay>=0&&(result<0||delay<result))result=delay;
+    }
+    return result;
 }
 void job_timeout(Shell *s){
-    if(s->job.fd>=0&&job_wait_ms(s)==0){int kind=s->job.kind;job_cancel(s);if(kind==10){s->wifi_connectivity=0;return;}if(kind==11){s->wifi_ssid[0]=0;s->dirty=1;s->damage=(KuRect){0};return;}if(kind==5||kind==6)s->form_ready=1;if(kind==7)s->tether_state=-1;if(kind==8)s->idle_restore_pending=true;snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));s->dirty=1;s->damage=(KuRect){0};}
+    Job *jobs[]={&s->job,&s->settings_job,&s->light_job};
+    for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++){
+        Job *j=jobs[i];if(slot_wait_ms(j)!=0)continue;
+        int kind=j->kind;cancel_slot(s,j);
+        if(kind==10){s->wifi_connectivity=0;continue;}
+        if(kind==11){s->wifi_ssid[0]=0;s->dirty=1;s->damage=(KuRect){0};continue;}
+        if(kind==5||kind==6)s->form_ready=1;
+        if(kind==7)s->tether_state=-1;
+        if(kind==8)s->idle_restore_pending=true;
+        snprintf(s->message,sizeof s->message,"%s",_("Operation timed out"));
+        s->dirty=1;s->damage=(KuRect){0};
+    }
 }
 int request_details(Shell *s,int i){
     if(i<0||i>=s->app_count)return 0;
@@ -242,18 +273,21 @@ void icon_cache_clear(Shell *s){
         free(s->icons[i].id);free(s->icons[i].data);s->icons[i]=(Icon){0};
     }
 }
-void job_cancel(Shell *s){
-    Job *j=&s->job;
+static void cancel_slot(Shell *s,Job *j){
     if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)extension_result(s,j->kind,false,NULL,0);
     if(j->fd>=0)close(j->fd);
-    if(j->pid>0&&!j->reaped)kill(j->pid,SIGKILL);
+    if(j->pid>0)kill(-j->pid,SIGKILL);
     for(int i=0;i<j->count;i++)free(j->ids[i]);
     free(j->data);*j=(Job){.fd=-1};
 }
+void job_cancel(Shell *s){cancel_slot(s,&s->job);}
+void settings_job_cancel(Shell *s){cancel_slot(s,&s->settings_job);}
+void light_job_cancel(Shell *s){cancel_slot(s,&s->light_job);}
 void job_reap(Shell *s){
     int status;pid_t pid;
     while((pid=waitpid(-1,&status,WNOHANG))>0){
-        if(pid==s->job.pid){s->job.reaped=1;s->job.status=status;}
+        Job *jobs[]={&s->job,&s->settings_job,&s->light_job};
+        for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++)if(pid==jobs[i]->pid){jobs[i]->reaped=1;jobs[i]->status=status;}
         if(pid==s->launch_pid){
             s->launch_pid=0;
             if(!WIFEXITED(status)||WEXITSTATUS(status)!=0){
@@ -264,15 +298,15 @@ void job_reap(Shell *s){
 
     }
 }
-void job_read(Shell *s){
-    Job *j=&s->job;char b[8192];ssize_t n=0;
+static void read_slot(Shell *s,Job *j){
+    char b[8192];ssize_t n=0;
     if(j->fd<0)return;
     while(!j->eof&&(n=read(j->fd,b,sizeof b))>0){
-        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)?524288u:JOB_LIMIT)){job_cancel(s);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
+        if(j->len+(size_t)n>((j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB)?524288u:JOB_LIMIT)){cancel_slot(s,j);snprintf(s->message,sizeof s->message,"%s",_("Catalog limit exceeded"));s->dirty=1;return;}
         if(j->len+(size_t)n+1>j->cap){
             size_t cap=j->cap?j->cap*2:16384;
             if(cap<j->len+(size_t)n+1)cap=j->len+(size_t)n+1;
-            char *p=realloc(j->data,cap);if(!p){job_cancel(s);return;}j->data=p;j->cap=cap;
+            char *p=realloc(j->data,cap);if(!p){cancel_slot(s,j);return;}j->data=p;j->cap=cap;
         }
         memcpy(j->data+j->len,b,(size_t)n);j->len+=(size_t)n;j->data[j->len]=0;
     }
@@ -305,7 +339,7 @@ void job_read(Shell *s){
             memcpy(s->wifi_ssid,name,sizeof name);
             s->dirty=1;s->damage=(KuRect){0};
         }
-        job_cancel(s);return;
+        cancel_slot(s,j);return;
     }
     else if(j->kind==10){
         s->wifi_connectivity=0;
@@ -315,7 +349,7 @@ void job_read(Shell *s){
             if(!strcmp(j->data,"full"))s->wifi_connectivity=1;
             else if(!strcmp(j->data,"portal")||!strcmp(j->data,"limited")||!strcmp(j->data,"none"))s->wifi_connectivity=2;
         }
-        job_cancel(s);return;
+        cancel_slot(s,j);return;
     }
     else if(j->kind==7){
         s->tether_state=-1;
@@ -331,11 +365,14 @@ void job_read(Shell *s){
         if(j->kind==8&&!ok)s->idle_restore_pending=true;
         if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     }
-    else if(j->kind==4&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
+    else if((j->kind==4||j->kind==KA_WIFI_JOB||j->kind==KA_LIGHT_LEVEL_JOB||j->kind==KA_LIGHT_TOGGLE_JOB)&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     else if(!ok&&j->kind==1)snprintf(s->message,sizeof s->message,"%s",_("Application catalog unavailable"));
     else if(!ok&&j->kind==2){unsigned char empty[1+ICON_SIZE*ICON_SIZE]={0};for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],empty);}
-    job_cancel(s);s->dirty=1;s->damage=(KuRect){0};
+    cancel_slot(s,j);s->dirty=1;s->damage=(KuRect){0};
 }
+void job_read(Shell *s){read_slot(s,&s->job);}
+void settings_job_read(Shell *s){read_slot(s,&s->settings_job);}
+void light_job_read(Shell *s){read_slot(s,&s->light_job);}
 static void watch_tree(int fd,const char *path,int depth,int *budget){
     if(depth>12||*budget<=0)return;
     if(inotify_add_watch(fd,path,IN_CREATE|IN_DELETE|IN_MOVED_FROM|IN_MOVED_TO|IN_CLOSE_WRITE|IN_DELETE_SELF|IN_MOVE_SELF)>=0)(*budget)--;

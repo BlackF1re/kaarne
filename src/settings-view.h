@@ -5,7 +5,7 @@ static KsPage *extension_page(Shell *s){
     return c&&c->current>=0&&c->current<c->count?c->pages[c->current]:NULL;
 }
 static bool extension_busy(Shell *s){
-    return s->job.kind==KS_READ_JOB||s->job.kind==KS_WRITE_JOB;
+    return s->settings_job.kind==KS_READ_JOB||s->settings_job.kind==KS_WRITE_JOB;
 }
 static void extension_button(Shell *s,KuRect r,const char *label,KuButton style,int action,int arg,bool enabled){
     ku_button(&s->ui,r,label,style,enabled?flags(s):KU_UNAVAILABLE);
@@ -60,7 +60,7 @@ static void extension_view(Shell *s){
     }
     int y=heading(s,p->label,1);
     if(!p->loaded||busy||p->failed){
-        const char *msg=busy?(s->job.kind==KS_WRITE_JOB?_("Applying…"):_("Loading…")):
+        const char *msg=busy?(s->settings_job.kind==KS_WRITE_JOB?_("Applying…"):_("Loading…")):
             p->failed?_("Operation failed"):_("Unavailable");
         text(s,(KuRect){24,y,w,36},KU_SECONDARY,KU_MUTED,msg);y+=40;
     }

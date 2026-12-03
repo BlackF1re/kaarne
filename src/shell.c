@@ -885,7 +885,7 @@ static void lifecycle(Shell *s,const XClientMessageEvent *e){
     if(op==1){idle_blank_close(s);}
     else if(op==2||op==3){
         if(s->quick)quick_close(s,false);
-        slider_cancel(s);session_suspending=true;touch_pending=false;ka_buttons_cancel(&physical_keys);power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
+        slider_cancel(s);session_suspending=true;light_job_cancel(s);touch_pending=false;ka_buttons_cancel(&physical_keys);power_key_deadline=0;power_key_pending[0]=0;idle_blank_close(s);
         s->idle_sleep.pending=s->idle_dim.pending=s->idle_blank.pending=s->idle_off.pending=false;
         if(op==3)ok=show_sleep_cover(s);
     }else if(op==4){
@@ -1077,7 +1077,7 @@ static void settings(Shell *s){
 static int light_controls(Shell *s,int w,int y){
     if(s->light_level>=0){
         bool separate=s->light_enabled>=0;
-        bool enabled=s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=8&&s->job.kind!=9&&s->light_can_set;
+        bool enabled=!light_busy(s)&&s->light_can_set;
         int level=separate?s->light_level:s->light;
         int preview=slider_value(s->ui.drawable,LIGHT,level);
         char value[32];snprintf(value,sizeof value,"%d%%",preview);
@@ -1086,7 +1086,7 @@ static int light_controls(Shell *s,int w,int y){
         int left=24;
         if(separate){
             KuRect toggle={24,y,64,64};
-            bool can=s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=8&&s->job.kind!=9&&s->light_can_toggle;
+            bool can=!light_busy(s)&&s->light_can_toggle;
             KuColor bg=s->light_enabled?(s->theme==2?KU_INK:KU_SURFACE):KU_PAPER;
             KuColor fg=!can?KU_DISABLED:s->light_enabled&&s->theme==2?KU_PAPER:KU_INK;
             ku_surface(&s->ui,toggle,32,bg,KU_CONTROL,flags(s)?3:2);
@@ -1974,12 +1974,13 @@ static void tab_tick(Shell *s){
 static void panels(Shell *s){draw_panels(s,1,1);draw_tabs(s);}
 static int margins[4];
 typedef struct {const char *label,*tag;KuIcon icon;int action,arg;bool on,enabled;} QuickItem;
+static bool light_busy(Shell *s);
 static int quick_items(Shell *s,QuickItem out[12]){
-    int n=0;bool busy=s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;
+    int n=0;bool wifi_busy=s->job.kind==4||s->job.kind==7||s->job.kind==KA_WIFI_JOB;
     if(s->wifi_enabled>=0&&(custom_platform||has_program("rfkill")))
-        out[n++]=(QuickItem){s->wifi_enabled&&wifi_name(s)?wifi_name(s):_("Wi-Fi"),s->wifi_enabled?"@network-wireless":"@network-wireless-offline",s->wifi_enabled?KU_WIFI:KU_WIFI_OFF,WIFI,0,s->wifi_enabled!=0,!busy};
+        out[n++]=(QuickItem){s->wifi_enabled&&wifi_name(s)?wifi_name(s):_("Wi-Fi"),s->wifi_enabled?"@network-wireless":"@network-wireless-offline",s->wifi_enabled?KU_WIFI:KU_WIFI_OFF,WIFI,0,s->wifi_enabled!=0,!wifi_busy};
     if(s->light_enabled>=0&&s->light_can_toggle)
-        out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@display-brightness":"@weather-clear-night",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!busy};
+        out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@display-brightness":"@weather-clear-night",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!light_busy(s)};
     if(s->light_level>=0&&!s->light_can_toggle)out[n++]=(QuickItem){_("Brightness"),"@display-brightness",KU_SUN,GO,DISPLAY_SETTINGS,false,true};
     if(lock_command())out[n++]=(QuickItem){_("Lock"),"@system-lock-screen",KU_LOCK,POWER_ACTION,1,false,true};
     if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
@@ -2068,7 +2069,7 @@ static void quick_draw(Shell *s){
     }
     y+=rows*step;
     if(layout.light&&y+108<=overlay_h-(layout.pages>1?72:0)){
-        bool enabled=s->light_can_set&&s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=8&&s->job.kind!=9;
+        bool enabled=s->light_can_set&&!light_busy(s);
         int value=slider_value(overlay,LIGHT,s->light_enabled>=0?s->light_level:s->light);
         char label[16];snprintf(label,sizeof label,"%d%%",value);
         text(s,(KuRect){24,y,w-144,40},KU_BODY,KU_INK,_("Brightness"));
@@ -2233,7 +2234,7 @@ static void history_push(int view){
     }
     history[history_count++]=view;
 }
-static bool navigation_busy(Shell *s){return (s->view==SHORTCUT&&s->job.kind==6)||s->job.kind==KS_WRITE_JOB;}
+static bool navigation_busy(Shell *s){return s->view==SHORTCUT&&s->job.kind==6;}
 static void go(Shell *s,int view){
     if(view!=s->view&&navigation_busy(s))return;
     slider_cancel(s);
@@ -2268,7 +2269,7 @@ static void go(Shell *s,int view){
             else history_push(s->view);
         }
     }
-    if(!same&&s->view==EXT_SETTINGS_VIEW&&s->extensions){if(extension_busy(s)&&s->job.kind==KS_READ_JOB)job_cancel(s);ks_unload(extension_page(s));s->extensions->edit_field=-1;}
+    if(!same&&s->view==EXT_SETTINGS_VIEW&&s->extensions){if(extension_busy(s)&&s->settings_job.kind==KS_READ_JOB)settings_job_cancel(s);ks_unload(extension_page(s));s->extensions->edit_field=-1;}
     edit_keyboard(s,0);s->confirm=0;s->message[0]=0;s->previous=s->view;s->view=view;
     if(!same){s->app_page=view_pages[view];s->input=(KuInput){.focus=view_focus[view]};}
     dropdown=0;ku_cancel(&s->input);
@@ -2289,7 +2290,7 @@ static void back_to(Shell *s,int fallback){
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions){
         KsPage *p=extension_page(s);int parent=p?ks_find(s->extensions,p->parent):-1;
         if(parent>=0){
-            if(s->job.kind==KS_READ_JOB)job_cancel(s);
+            if(s->settings_job.kind==KS_READ_JOB)settings_job_cancel(s);
             ks_unload(p);s->extensions->current=parent;s->extensions->edit_field=s->extensions->choice=s->extensions->gesture_key=-1;
             s->app_page=s->extensions->parent_pages[parent];s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;
         }
@@ -2323,7 +2324,7 @@ static void spawn_command(Shell *s,const char *file,const char *arg){
 }
 static void open_extension(Shell *s,int page){
     if(!s->extensions||page<0||page>=s->extensions->count||navigation_busy(s))return;
-    if(extension_busy(s)&&s->job.kind==KS_READ_JOB)job_cancel(s);
+    if(extension_busy(s)&&s->settings_job.kind==KS_READ_JOB)settings_job_cancel(s);
     if(s->view==EXT_SETTINGS_VIEW&&s->extensions->current>=0)s->extensions->parent_pages[s->extensions->current]=s->app_page;
     ks_unload(extension_page(s));
     if(s->view!=EXT_SETTINGS_VIEW)go(s,EXT_SETTINGS_VIEW);
@@ -2362,8 +2363,37 @@ static void mark_hidden(Shell *s,int app,int state){
     if(i==s->slot_count){if(i>=SLOT_LIMIT||!slots_reserve(s,i+1))return;s->slots[i].id=strdup(id);if(!s->slots[i].id)return;s->slot_count++;}
     s->slots[i].state=state;s->slots[i].folder=0;slots_index(s);config_save(s);
 }
+static int light_requested=-1,light_toggle_pending=-1;
+static unsigned long light_next;
 static int light_current(Shell *s){return s->light_enabled>=0?s->light_level:s->light;}
-static bool light_busy(Shell *s){return s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9;}
+static bool light_busy(Shell *s){return s->light_job.kind==KA_LIGHT_TOGGLE_JOB||light_toggle_pending>=0||s->job.kind==7||s->job.kind==8||s->job.kind==9;}
+static void light_queue(Shell *s,int level){
+    if(!s->light_can_set||light_busy(s)||session_suspending)return;
+    light_requested=clamp(level,s->light_enabled>=0?1:0,100);
+}
+static void light_tick(Shell *s){
+    if(session_suspending){light_requested=light_toggle_pending=-1;return;}
+    if(s->light_job.fd>=0||s->job.kind==8||s->job.kind==9||s->job.kind==7)return;
+    const char *helper=getenv("KAARNE_PLATFORM");
+    if(!helper||!*helper)return;
+    if(light_toggle_pending>=0){
+        int on=light_toggle_pending;light_toggle_pending=-1;light_requested=-1;
+        if(!run_command(s,helper,on?"light-on":"light-off",NULL))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
+        s->dirty=1;s->damage=(KuRect){0};return;
+    }
+    if(light_requested<0||monotonic_ms()<light_next)return;
+    int level=light_requested;light_requested=-1;
+    if(level==light_current(s))return;
+    char value[16];snprintf(value,sizeof value,"%d",level);
+    if(!run_command(s,helper,s->light_enabled>=0?"light-level":"frontlight",value))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
+    light_next=monotonic_ms()+80;
+}
+static int light_wait(Shell *s){
+    if(session_suspending||s->light_job.fd>=0||s->job.kind==7||s->job.kind==8||s->job.kind==9)return -1;
+    if(light_toggle_pending>=0)return 0;
+    if(light_requested<0)return -1;
+    unsigned long now=monotonic_ms();return light_next<=now?0:(int)(light_next-now);
+}
 static int range_maximum(int action){
     return action==LIGHT?100:action==TAB_SIZE?80:action==NAV_SIZE?48:action==TAB_HOLD?4700:action==STATUS_SIZE?32:35;
 }
@@ -2383,7 +2413,7 @@ static void commit_slider(Shell *s,int action,int value){
         config_save(s);
     }else if(action==LIGHT&&!light_busy(s)&&s->light_can_set){
         value=clamp(value,s->light_enabled>=0?1:0,100);
-        if(value!=light_current(s)){char b[16];snprintf(b,sizeof b,"%d",value);platform(s,s->light_enabled>=0?"light-level":"frontlight",b);}
+        light_queue(s,value);
     }
     s->dirty=1;s->damage=(KuRect){0};
 }
@@ -2392,8 +2422,6 @@ static void extension_submit(Shell *s,int field){
     if(!p||!p->loaded||extension_busy(s)||p->refresh)return;
     if(field<0&&!ks_changed(p))return;
     if(field>=0&&(field>=p->count||p->fields[field].type!=KS_ACTION||ks_changed(p)))return;
-    if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
-    else if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
     if(!extension_command(s,KS_WRITE_JOB,s->extensions->current,field))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 }
 static void action(Shell *s,int a,int arg,KuRect r,int x){
@@ -2631,13 +2659,13 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_valid(&p->fields[i],ar
         if(page_count(s)>1){pending_power=arg;s->confirm=3;}
         else snprintf(s->message,sizeof s->message,"%s",_("At least one page is required"));
         break;
-    case WIFI:if(s->wifi_enabled>=0&&s->job.kind!=4&&s->job.kind!=7)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
+    case WIFI:if(s->wifi_enabled>=0&&s->job.kind!=4&&s->job.kind!=7&&s->job.kind!=KA_WIFI_JOB)platform(s,s->wifi_enabled?"wifi-off":"wifi-on",NULL);break;
     case TETHER_ACTION:if(s->tether_state==0||s->tether_state==1)query_tether(s,s->tether_state?"off":"on");break;
     case NETWORK_REFRESH:sample(s);if(s->view==USB_SETTINGS){tether_retry_until=monotonic_ms()+45000ul;query_tether(s,"status");}break;
     case LIGHT:{
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
-        if(s->job.kind==4||s->job.kind==7||s->job.kind==8||s->job.kind==9)break;
-        if(arg==101){if(s->light_can_toggle)platform(s,s->light_enabled?"light-off":"light-on",NULL);break;}
+        if(light_busy(s))break;
+        if(arg==101){if(s->light_can_toggle){light_requested=-1;light_toggle_pending=!s->light_enabled;}break;}
         if(!s->light_can_set)break;
         int level=s->light_enabled>=0?s->light_level:s->light;
         int value=arg?clamp(level+arg,0,100):ku_range_value(r,KU_HORIZONTAL,x,0,100);
@@ -2690,7 +2718,7 @@ static void slider_motion(Shell *s,XMotionEvent *e){
     int next=slider.value;
     if(ku_slider_input(&slider.drag,slider.target.rect,slider.maximum,slider.value,(KuEvent){KU_MOTION,e->x,e->y},&next)){
         if(slider.target.action==LIGHT&&s->light_enabled>=0)next=max(1,next);
-        if(next!=slider.value){slider.value=next;slider_paint(s);}
+        if(next!=slider.value){slider.value=next;slider_paint(s);if(slider.target.action==LIGHT)light_queue(s,next);}
     }
 }
 static bool quick_hold(Shell *s,int a,int arg){
@@ -2817,7 +2845,7 @@ static void click(Shell *s,XButtonEvent *e,int press){
                 slider.value=range_current(s,t[i].action);
                 int next=slider.value;
                 if(ku_slider_input(&slider.drag,t[i].rect,slider.maximum,slider.value,(KuEvent){KU_PRESS,e->x,e->y},&next)){
-                    slider.value=t[i].action==LIGHT&&s->light_enabled>=0?max(1,next):next;slider_paint(s);
+                    slider.value=t[i].action==LIGHT&&s->light_enabled>=0?max(1,next):next;slider_paint(s);if(t[i].action==LIGHT)light_queue(s,slider.value);
                 }
             }break;
         }
@@ -3132,7 +3160,7 @@ int main(int argc,char **argv){
     KsCatalog *external=custom_platform?ks_load(getenv("KAARNE_SETTINGS_MANIFEST"),russian):NULL;
     s->extensions=ks_merge(external,ks_load("/usr/share/kaarne/builtin-settings.tsv",russian));
     (void)ks_buttons(s->extensions,getenv("KAARNE_BUTTON_CATALOG"),russian);
-    s->tether_state=-1;s->job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
+    s->tether_state=-1;s->job.fd=s->settings_job.fd=s->light_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
     config_load(s);s->page=s->start_page;ku_edit_init(&s->edit,s->query,sizeof s->query);
     sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGTERM);sigaddset(&signals,SIGINT);sigaddset(&signals,SIGCHLD);
     sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
@@ -3144,7 +3172,7 @@ int main(int argc,char **argv){
     unsigned long battery_last=monotonic_ms();
     while(s->running){
         while(XPending(s->d)){XEvent e;XNextEvent(s->d,&e);event(s,&e);}
-        tab_tick(s);quick_hold_tick(s);reload_settings_style(s);
+        tab_tick(s);quick_hold_tick(s);light_tick(s);reload_settings_style(s);
         if(s->form_ready==2&&s->view==SHORTCUT){s->form_ready=1;back_to(s,DESKTOP);}
         if(s->config_notice&&s->visible&&!s->quick&&!s->confirm&&!*s->message){
             s->config_notice=0;
@@ -3212,7 +3240,7 @@ int main(int argc,char **argv){
                 }
             }
         }
-        if(s->view==EXT_SETTINGS_VIEW&&s->visible&&s->job.fd<0&&!session_suspending){
+        if(s->view==EXT_SETTINGS_VIEW&&s->visible&&s->settings_job.fd<0&&!session_suspending){
             KsPage *p=extension_page(s);if(p&&p->refresh){p->refresh=false;p->failed=false;if(!extension_command(s,KS_READ_JOB,s->extensions->current,-1)){p->loaded=false;p->failed=true;}s->dirty=1;s->damage=(KuRect){0};}
         }
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
@@ -3247,7 +3275,7 @@ int main(int argc,char **argv){
         if(config_changed){config_changed=0;config_save(s);}
         XFlush(s->d);
         if(XPending(s->d))continue;
-        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0}};
+        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0},{s->settings_job.eof?-1:s->settings_job.fd,POLLIN|POLLHUP,0},{s->light_job.eof?-1:s->light_job.fd,POLLIN|POLLHUP,0}};
         int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
         /* Keep the fallback deadline independent of unrelated input or jobs. */
         if(!panel_mode&&!fullscreen_active){
@@ -3262,6 +3290,7 @@ int main(int argc,char **argv){
         int key_wait=physical_enabled?ka_buttons_wait(&physical_keys,monotonic_ms()):-1;if(key_wait>=0&&(timeout<0||key_wait<timeout))timeout=key_wait;
         int tab_delay=tab_wait(s);if(tab_delay>=0&&(timeout<0||tab_delay<timeout))timeout=tab_delay;
         int hold_delay=quick_hold_wait(s);if(hold_delay>=0&&(timeout<0||hold_delay<timeout))timeout=hold_delay;
+        int light_delay=light_wait(s);if(light_delay>=0&&(timeout<0||light_delay<timeout))timeout=light_delay;
         int wait=job_wait_ms(s);if(wait>=0&&(timeout<0||wait<timeout))timeout=wait;
         if(!session_suspending&&!s->blank.window&&!modal&&!s->confirm&&!*s->message&&!getenv("KAARNE_SYSFS_ROOT")&&s->job.fd<0&&
            s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&*s->wifi_interface&&(s->quick||(s->visible&&s->view==NETWORK_SETTINGS))){
@@ -3272,7 +3301,7 @@ int main(int argc,char **argv){
             unsigned long now=monotonic_ms();int retry=tether_retry_at<=now?0:(int)(tether_retry_at-now);
             if(timeout<0||retry<timeout)timeout=retry;
         }
-        int rc=poll(p,5,timeout);
+        int rc=poll(p,sizeof p/sizeof p[0],timeout);
         if(rc<0){if(errno==EINTR)continue;break;}
         if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
         if(p[1].revents&POLLIN){char buf[16384];while(read(s->watch,buf,sizeof buf)>0){}close(s->watch);s->watch=watch_apps();s->need_catalog=1;icon_cache_clear(s);}
@@ -3284,7 +3313,15 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==KA_WIFI_JOB||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_draw(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+        }
+        if((p[5].revents&(POLLIN|POLLHUP|POLLERR))||(s->settings_job.eof&&s->settings_job.reaped)){
+            settings_job_read(s);
+            if(s->settings_job.fd<0){tzset();draw_panels(s,1,0);}
+        }
+        if((p[6].revents&(POLLIN|POLLHUP|POLLERR))||(s->light_job.eof&&s->light_job.reaped)){
+            light_job_read(s);
+            if(s->light_job.fd<0){sample_backlight(s);draw_panels(s,1,0);}
         }
         job_timeout(s);
         if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}
@@ -3299,7 +3336,7 @@ int main(int argc,char **argv){
     ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
     quick_close(s,false);ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
     modal_close(s);if(battery_fd>=0)close(battery_fd);
-    job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
+    job_cancel(s);settings_job_cancel(s);light_job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);
     if(signal_fd>=0)close(signal_fd);
     ks_free(s->extensions);catalog_free(s);for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);free(s->slots);
