@@ -2437,7 +2437,7 @@ static void commit_slider(Shell *s,int action,int value){
 }
 static void extension_submit(Shell *s,int field){
     KsPage *p=extension_page(s);
-    if(!p||!p->loaded||extension_busy(s)||p->refresh)return;
+    if(!p||!p->loaded||extension_busy(s)||p->refresh||s->lifecycle_job.fd>=0)return;
     if(field<0&&!ks_changed(p))return;
     if(field>=0&&(field>=p->count||p->fields[field].type!=KS_ACTION||!ks_interactive(p,field)||ks_changed(p)))return;
     if(!extension_command(s,KS_WRITE_JOB,s->extensions->current,field))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
@@ -3178,7 +3178,7 @@ int main(int argc,char **argv){
     const char *provider_dir=getenv("KAARNE_PROVIDER_DIR");
     s->extensions=ks_discover(ks_builtin("/usr/share/kaarne/builtin-settings.tsv",russian),provider_dir?provider_dir:"/usr/share/kaarne/providers.d",russian);
     (void)ks_buttons(s->extensions,getenv("KAARNE_BUTTON_CATALOG"),russian);
-    s->tether_state=-1;s->job.fd=s->settings_job.fd=s->light_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
+    s->tether_state=-1;s->job.fd=s->settings_job.fd=s->light_job.fd=s->lifecycle_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
     config_load(s);s->page=s->start_page;ku_edit_init(&s->edit,s->query,sizeof s->query);
     sigset_t signals;sigemptyset(&signals);sigaddset(&signals,SIGTERM);sigaddset(&signals,SIGINT);sigaddset(&signals,SIGCHLD);
     sigprocmask(SIG_BLOCK,&signals,NULL);signal_fd=signalfd(-1,&signals,SFD_NONBLOCK|SFD_CLOEXEC);
@@ -3232,17 +3232,20 @@ int main(int argc,char **argv){
                 }
             }
         }
-        if(!session_suspending&&!slider.drag.active&&s->job.fd<0&&s->light_job.fd<0){
-            const char *helper=getenv("KAARNE_PLATFORM");
-            if(s->idle_restore_pending){
-                s->idle_restore_pending=false;
-                if(!idle_light_command(s,helper,true,NULL))s->idle_dim_active=true;
-            }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_off)){
+        if(!session_suspending&&!slider.drag.active&&s->lifecycle_job.fd<0&&s->settings_job.kind!=KS_WRITE_JOB){
+            if(ka_idle_take(s->d,s->idle_counter,&s->idle_off)){
                 s->idle_dim.pending=s->idle_blank.pending=s->idle_sleep.pending=false;
                 idle_blank_close(s);platform(s,"poweroff-idle",NULL);
             }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_sleep)){
                 s->idle_dim.pending=s->idle_blank.pending=false;
                 idle_blank_close(s);request_sleep(s,true);
+            }
+        }
+        if(!session_suspending&&!slider.drag.active&&s->job.fd<0&&s->light_job.fd<0&&s->lifecycle_job.fd<0){
+            const char *helper=getenv("KAARNE_PLATFORM");
+            if(s->idle_restore_pending){
+                s->idle_restore_pending=false;
+                if(!idle_light_command(s,helper,true,NULL))s->idle_dim_active=true;
             }else if(ka_idle_take(s->d,s->idle_counter,&s->idle_blank)){
                 s->idle_dim.pending=false;
                 if(s->quick)quick_close(s,true);
@@ -3293,7 +3296,7 @@ int main(int argc,char **argv){
         if(config_changed){config_changed=0;config_save(s);}
         XFlush(s->d);
         if(XPending(s->d))continue;
-        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0},{s->settings_job.eof?-1:s->settings_job.fd,POLLIN|POLLHUP,0},{s->light_job.eof?-1:s->light_job.fd,POLLIN|POLLHUP,0}};
+        struct pollfd p[]={{ConnectionNumber(s->d),POLLIN,0},{s->watch,POLLIN,0},{s->job.eof?-1:s->job.fd,POLLIN|POLLHUP,0},{signal_fd,POLLIN,0},{battery_fd,POLLIN,0},{s->settings_job.eof?-1:s->settings_job.fd,POLLIN|POLLHUP,0},{s->light_job.eof?-1:s->light_job.fd,POLLIN|POLLHUP,0},{s->lifecycle_job.eof?-1:s->lifecycle_job.fd,POLLIN|POLLHUP,0}};
         int timeout=!panel_mode&&!fullscreen_active?(int)((60-time(NULL)%60)*1000):-1;
         /* Keep the fallback deadline independent of unrelated input or jobs. */
         if(!panel_mode&&!fullscreen_active){
@@ -3341,6 +3344,10 @@ int main(int argc,char **argv){
             light_job_read(s);
             if(s->light_job.fd<0){sample_backlight(s);draw_panels(s,1,0);}
         }
+        if((p[7].revents&(POLLIN|POLLHUP|POLLERR))||(s->lifecycle_job.eof&&s->lifecycle_job.reaped)){
+            lifecycle_job_read(s);
+            if(s->lifecycle_job.fd<0){sample(s);draw_panels(s,1,0);}
+        }
         job_timeout(s);
         if(p[4].revents&(POLLERR|POLLHUP|POLLNVAL)){close(battery_fd);battery_fd=-1;}
         bool power_event=battery_fd>=0&&(p[4].revents&POLLIN)&&battery_event(battery_fd);
@@ -3354,7 +3361,7 @@ int main(int argc,char **argv){
     ka_idle_destroy(s->d,&s->idle_blank);ka_idle_destroy(s->d,&s->idle_off);
     quick_close(s,false);ka_blank_close(s->d,&s->blank);close_sleep_cover(s);
     modal_close(s);if(battery_fd>=0)close(battery_fd);
-    job_cancel(s);settings_job_cancel(s);light_job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
+    job_cancel(s);settings_job_cancel(s);light_job_cancel(s);lifecycle_job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);
     if(signal_fd>=0)close(signal_fd);
     ks_free(s->extensions);catalog_free(s);for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);free(s->slots);

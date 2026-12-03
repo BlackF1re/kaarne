@@ -74,6 +74,7 @@ static uint64_t now_ms(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t)
 static Job *job_slot(Shell *s,int kind){
     if(kind==KS_READ_JOB||kind==KS_WRITE_JOB||kind==KS_FILE_JOB)return &s->settings_job;
     if(kind==KA_LIGHT_LEVEL_JOB||kind==KA_LIGHT_TOGGLE_JOB)return &s->light_job;
+    if(kind==KA_LIFECYCLE_JOB)return &s->lifecycle_job;
     return &s->job;
 }
 static void cancel_slot(Shell *,Job *);
@@ -150,7 +151,9 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
     if(!file||!*file)return 0;
     char *args[]={(char *)file,(char *)op,(char *)value,NULL};
     int kind=4;
-    if(!strcmp(op,"light-level")||!strcmp(op,"frontlight"))kind=KA_LIGHT_LEVEL_JOB;
+    if(!strcmp(op,"reboot")||!strcmp(op,"poweroff")||!strcmp(op,"suspend")||!strcmp(op,"suspend-idle")||!strcmp(op,"poweroff-idle")||
+       (!strcmp(op,"button-action")&&value&&(!strcmp(value,"sys-reboot")||!strcmp(value,"sys-poweroff"))))kind=KA_LIFECYCLE_JOB;
+    else if(!strcmp(op,"light-level")||!strcmp(op,"frontlight"))kind=KA_LIGHT_LEVEL_JOB;
     else if(!strcmp(op,"light-on")||!strcmp(op,"light-off"))kind=KA_LIGHT_TOGGLE_JOB;
     else if(!strcmp(op,"wifi-on")||!strcmp(op,"wifi-off"))kind=KA_WIFI_JOB;
     return start(s,kind,args);
@@ -225,14 +228,14 @@ static int slot_wait_ms(Job *j){
     uint64_t now=now_ms();return now>=j->deadline?0:(int)(j->deadline-now);
 }
 int job_wait_ms(Shell *s){
-    Job *jobs[]={&s->job,&s->settings_job,&s->light_job};int result=-1;
+    Job *jobs[]={&s->job,&s->settings_job,&s->light_job,&s->lifecycle_job};int result=-1;
     for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++){
         int delay=slot_wait_ms(jobs[i]);if(delay>=0&&(result<0||delay<result))result=delay;
     }
     return result;
 }
 void job_timeout(Shell *s){
-    Job *jobs[]={&s->job,&s->settings_job,&s->light_job};
+    Job *jobs[]={&s->job,&s->settings_job,&s->light_job,&s->lifecycle_job};
     for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++){
         Job *j=jobs[i];if(slot_wait_ms(j)!=0)continue;
         int kind=j->kind;cancel_slot(s,j);
@@ -298,10 +301,11 @@ static void cancel_slot(Shell *s,Job *j){
 void job_cancel(Shell *s){cancel_slot(s,&s->job);}
 void settings_job_cancel(Shell *s){if(s->settings_job.kind==KS_FILE_JOB&&s->extensions)s->extensions->job_page=-1;cancel_slot(s,&s->settings_job);}
 void light_job_cancel(Shell *s){cancel_slot(s,&s->light_job);}
+void lifecycle_job_cancel(Shell *s){cancel_slot(s,&s->lifecycle_job);}
 void job_reap(Shell *s){
     int status;pid_t pid;
     while((pid=waitpid(-1,&status,WNOHANG))>0){
-        Job *jobs[]={&s->job,&s->settings_job,&s->light_job};
+        Job *jobs[]={&s->job,&s->settings_job,&s->light_job,&s->lifecycle_job};
         for(unsigned i=0;i<sizeof jobs/sizeof jobs[0];i++)if(pid==jobs[i]->pid){jobs[i]->reaped=1;jobs[i]->status=status;}
         if(pid==s->launch_pid){
             s->launch_pid=0;
@@ -380,7 +384,7 @@ static void read_slot(Shell *s,Job *j){
         if(j->kind==8&&!ok)s->idle_restore_pending=true;
         if(!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     }
-    else if((j->kind==4||j->kind==KA_WIFI_JOB||j->kind==KA_LIGHT_LEVEL_JOB||j->kind==KA_LIGHT_TOGGLE_JOB)&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
+    else if((j->kind==4||j->kind==KA_WIFI_JOB||j->kind==KA_LIGHT_LEVEL_JOB||j->kind==KA_LIGHT_TOGGLE_JOB||j->kind==KA_LIFECYCLE_JOB)&&!ok)snprintf(s->message,sizeof s->message,"%s",_("System action failed"));
     else if(!ok&&j->kind==1)snprintf(s->message,sizeof s->message,"%s",_("Application catalog unavailable"));
     else if(!ok&&j->kind==2){unsigned char empty[1+ICON_SIZE*ICON_SIZE]={0};for(int i=0;i<j->count;i++)icon_store(s,j->ids[i],empty);}
     cancel_slot(s,j);s->dirty=1;s->damage=(KuRect){0};
@@ -388,6 +392,7 @@ static void read_slot(Shell *s,Job *j){
 void job_read(Shell *s){read_slot(s,&s->job);}
 void settings_job_read(Shell *s){read_slot(s,&s->settings_job);}
 void light_job_read(Shell *s){read_slot(s,&s->light_job);}
+void lifecycle_job_read(Shell *s){read_slot(s,&s->lifecycle_job);}
 static void watch_tree(int fd,const char *path,int depth,int *budget){
     if(depth>12||*budget<=0)return;
     if(inotify_add_watch(fd,path,IN_CREATE|IN_DELETE|IN_MOVED_FROM|IN_MOVED_TO|IN_CLOSE_WRITE|IN_DELETE_SELF|IN_MOVE_SELF)>=0)(*budget)--;

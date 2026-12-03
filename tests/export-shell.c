@@ -269,7 +269,7 @@ int main(int argc,char **argv){
     if(argc!=3)return 2;
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     Shell *s=calloc(1,sizeof *s);assert(s);
-    s->job.fd=s->settings_job.fd=s->light_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;
+    s->job.fd=s->settings_job.fd=s->light_job.fd=s->lifecycle_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;
     config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
     assert(setup(s));XSync(s->d,False);
     trace_open(argv[1],argv[2]);
