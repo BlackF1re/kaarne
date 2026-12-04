@@ -63,7 +63,7 @@ static void extension_view(Shell *s){
         if(f->type==KS_SECRET){size_t n=strlen(f->input);memset(masked,'*',n);masked[n]=0;shown=masked;}
         ku_edit_field(&s->ui,r,shown,s->form_edit.cursor,KU_FOCUSED);
         target(s,r,EXT_TEXT,c->edit_field);
-        if(y+136<=s->body_h)button(s,(KuRect){24,y+72,w,64},p->autosave?_("Done") : _("Apply"),KU_PRIMARY,EXT_TEXT_DONE,0);
+        if(y+136<=s->body_h)button(s,(KuRect){24,y+72,w,64},_("Done"),KU_PRIMARY,EXT_TEXT_DONE,0);
         return;
     }
     int y=heading(s,p->label,1);
@@ -81,9 +81,13 @@ static void extension_view(Shell *s){
     int available=max(112,s->body_h-y-152),pages=1,used=0;
     for(int row=0;row<rows;row++){
         int h=112;
-        if(p->autosave&&!bindings){
+        if(!bindings){
             KsField *f=&p->fields[field_rows[row]];
+            if(f->type==KS_STATUS||f->type==KS_SWITCH||f->type==KS_ACTION)h=80;
             int cols=extension_columns(s,f,w,available);
+            /* Staged forms expose short choices directly if they fit one row.
+               Longer lists retain the dropdown, so the form stays compact. */
+            if(!p->autosave&&(cols!=f->option_count||cols>4))cols=0;
             columns[row]=cols;
             if(cols)h=40+((f->option_count+cols-1)/cols)*68;
         }
@@ -138,7 +142,7 @@ static void extension_view(Shell *s){
             ku_icon_button(&s->ui,plus,KU_PLUS,up?flags(s):KU_UNAVAILABLE);
             target_enabled(s,plus,EXT_NUMBER,i*2+1,up);
         }else if(f->type==KS_SWITCH){
-            check_enabled(s,(KuRect){24,y+16,w,64},f->label,f->draft,EXT_SWITCH,i,field_ready);
+            check_enabled(s,(KuRect){24,y+8,w,64},f->label,f->draft,EXT_SWITCH,i,field_ready);
         }else if(f->type==KS_FILE){
             KuRect entry={r.x,r.y,r.w-72,r.h},browse={r.x+r.w-64,r.y,64,64};
             ku_field(&s->ui,entry,field_ready?f->input:_("Unknown"),field_ready?flags(s):KU_UNAVAILABLE);target_enabled(s,entry,EXT_TEXT,i,field_ready);
@@ -148,9 +152,9 @@ static void extension_view(Shell *s){
             ku_field(&s->ui,r,field_ready?label:_("Unknown"),field_ready?flags(s):KU_UNAVAILABLE);
             target_enabled(s,r,EXT_TEXT,i,field_ready);
         }else if(f->type==KS_STATUS){
-            text(s,r,KU_BODY,KU_INK,p->loaded?f->status:_("Unknown"));
+            text(s,(KuRect){24,y+32,w,40},KU_BODY,KU_INK,p->loaded?f->status:_("Unknown"));
         }else if(f->type==KS_ACTION){
-            extension_button(s,(KuRect){24,y+16,w,64},f->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,field_ready&&!ks_changed(p));
+            extension_button(s,(KuRect){24,y+8,w,64},f->label,KU_SECONDARY_BUTTON,EXT_INVOKE,i,field_ready&&!ks_changed(p));
         }
     }
     int by=s->body_h-144,bw=(w-8)/2;

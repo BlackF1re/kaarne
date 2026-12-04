@@ -1155,26 +1155,44 @@ static void usb_settings(Shell *s){
 static void power_settings(Shell *s){
     int y=heading(s,_("Power & Battery"),1);
     if(s->battery>=0){
-        int w=min(s->w-72,560),x=(s->w-w)/2;
-        KuRect body={x,y+4,w-12,64};
-        ku_surface(&s->ui,(KuRect){x+w-14,y+22,14,28},5,KU_ACTION,KU_ACTION,0);
-        ku_surface(&s->ui,body,16,KU_PAPER,KU_ACTION,3);
-        KuRect inside={body.x+7,body.y+7,body.w-14,body.h-14};
-        int filled=inside.w*clamp(s->battery,0,100)/100;
-        if(filled>0)ku_surface(&s->ui,(KuRect){inside.x,inside.y,filled,inside.h},min(8,filled/2),KU_ACTION,KU_ACTION,0);
-        y+=76;
-        char value[96],root[768];int battery_uv,input_uv;
+        int w=s->w-48,bar=min(240,w/3);
+        char value[96],root[768],battery_text[96]="",input_text[96]="";int battery_uv,input_uv;
         snprintf(root,sizeof root,"%s/class/power_supply",sysfs_root());
         battery_voltages(root,&battery_uv,&input_uv);
-        snprintf(value,sizeof value,_("Charge: %d%%"),s->battery);
-        text(s,(KuRect){24,y,s->w-48,36},KU_BODY,KU_INK,value);y+=40;
-        if(battery_uv>0){snprintf(value,sizeof value,_("Battery voltage: %.2f V"),battery_uv/1000000.0);text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,value);y+=36;}
-        if(input_uv>0){snprintf(value,sizeof value,_("Input voltage: %.2f V"),input_uv/1000000.0);text(s,(KuRect){24,y,s->w-48,32},KU_SECONDARY,KU_MUTED,value);y+=36;}
+        if(battery_uv>0)snprintf(battery_text,sizeof battery_text,_("Battery voltage: %.2f V"),battery_uv/1000000.0);
+        if(input_uv>0)snprintf(input_text,sizeof input_text,_("Input voltage: %.2f V"),input_uv/1000000.0);
+        if(!s->app_page){
+            KuRect body={24,y+10,bar-10,44};
+            ku_surface(&s->ui,(KuRect){24+bar-12,y+22,12,20},4,KU_ACTION,KU_ACTION,0);
+            ku_surface(&s->ui,body,10,KU_PAPER,KU_ACTION,2);
+            KuRect inside={body.x+5,body.y+5,body.w-10,body.h-10};
+            int filled=inside.w*clamp(s->battery,0,100)/100;
+            if(filled>0)ku_surface(&s->ui,(KuRect){inside.x,inside.y,filled,inside.h},min(6,filled/2),KU_ACTION,KU_ACTION,0);
+            snprintf(value,sizeof value,_("Charge: %d%%"),s->battery);
+            text(s,(KuRect){40+bar,y,w-bar-16,64},KU_TITLE,KU_INK,value);
+        }
+        y+=72;
+        if(*battery_text&&*input_text&&ku_text_width(&s->ui,KU_SECONDARY,battery_text)+ku_text_width(&s->ui,KU_SECONDARY,input_text)+24<=w){
+            int left=ku_text_width(&s->ui,KU_SECONDARY,battery_text)+24;
+            if(!s->app_page){
+                text(s,(KuRect){24,y,left,32},KU_SECONDARY,KU_MUTED,battery_text);
+                text(s,(KuRect){24+left,y,w-left,32},KU_SECONDARY,KU_MUTED,input_text);
+            }
+            y+=40;
+        }else{
+            if(*battery_text){if(!s->app_page)text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_MUTED,battery_text);y+=36;}
+            if(*input_text){if(!s->app_page)text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_MUTED,input_text);y+=36;}
+        }
     }
     int ids[KS_PAGES],n=provider_children(s,"power",ids),saving=s->idle_counter||can_sleep(),count=n+saving;
-    int per=max(1,(s->body_h-y-76)/72),pages=max(1,(count+per-1)/per);
+    int first=max(0,(s->body_h-y-76)/72),full=max(1,(s->body_h-88-76)/72);
+    int pages=1+(max(0,count-first)+full-1)/full;
+    if(count<=max(0,(s->body_h-y)/72)){first=count;pages=1;}
     s->app_page=clamp(s->app_page,0,pages-1);
-    for(int i=s->app_page*per;i<count&&i<(s->app_page+1)*per;i++,y+=72){
+    int start=s->app_page?first+(s->app_page-1)*full:0;
+    int per=s->app_page?full:first;
+    if(s->app_page)y=88;
+    for(int i=start;i<count&&i<start+per;i++,y+=72){
         KuRect r={24,y,s->w-48,64};
         if(saving&&i==0)settings_row(s,r,_("Power saving"),"@battery",KU_BATTERY,GO,POWERSAVE);
         else provider_row(s,r,ids[i-saving]);
@@ -1974,7 +1992,7 @@ static int quick_items(Shell *s,QuickItem out[12]){
     if(lock_command())out[n++]=(QuickItem){_("Lock"),"@system-lock-screen",KU_LOCK,POWER_ACTION,1,false,true};
     if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
     out[n++]=(QuickItem){_("Power"),"@system-shutdown",KU_POWER,GO,POWER,false,true};
-    if(!s->status_visible||panel_mode||fullscreen_active)out[n++]=(QuickItem){_("Settings"),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true};
+    out[n++]=(QuickItem){_("Settings"),"@preferences-system",KU_SETTINGS,GO,SETTINGS,false,true};
     if(!s->panel_visible||panel_mode||fullscreen_active){
         out[n++]=(QuickItem){_("Home"),"@go-home",KU_HOME,GO,HOME,false,true};
         out[n++]=(QuickItem){_("Applications"),"@view-app-grid",KU_GRID,GO,APPS,false,true};
