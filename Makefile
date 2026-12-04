@@ -14,10 +14,28 @@ LOCALEDIR ?= $(PREFIX)/share/locale
 BUILD := build
 UI := $(addprefix $(BUILD)/,canvas.o controls.o input.o)
 SHELL_OBJS := $(addprefix $(BUILD)/,shell.o catalog.o config.o battery.o visual.o settings-provider.o)
+# Optional trusted source supplied by a distribution, linked into the shell.
+PLATFORM_SRC ?=
+PLATFORM_CFLAGS ?=
+PLATFORM_LIBS ?=
+PLATFORM_OBJS :=
+ifneq ($(strip $(PLATFORM_SRC)),)
+PLATFORM_OBJS := $(BUILD)/platform-module.o
+$(BUILD)/shell.o: CPPFLAGS += -DKAARNE_STATIC_PLATFORM
+$(BUILD)/platform-module.o: $(PLATFORM_SRC) src/settings-provider.h $(BUILD)/platform-config | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) -Isrc $(PLATFORM_CFLAGS) -c $< -o $@
+endif
 LANGS := $(patsubst po/%.po,%,$(wildcard po/*.po))
 MO := $(addprefix $(BUILD)/locale/,$(addsuffix /LC_MESSAGES/kaarne.mo,$(LANGS)))
 
-.PHONY: all clean check check-built test-binaries install pot
+.DEFAULT_GOAL := all
+.PHONY: all clean check check-built test-binaries install pot FORCE_PLATFORM_CONFIG
+# Rebuild when the selected source or flags change, including switching back
+# to the generic build. Keep the ordinary build directory/package layout.
+$(BUILD)/platform-config: FORCE_PLATFORM_CONFIG | $(BUILD)
+	@printf '%s\n' "$(PLATFORM_SRC)" "$(PLATFORM_CFLAGS)" "$(PLATFORM_LIBS)" > $@.tmp
+	@cmp -s $@.tmp $@ && rm -f $@.tmp || mv -f $@.tmp $@
+$(BUILD)/shell.o: $(BUILD)/platform-config
 all: $(BUILD)/libkaarne-ui.a $(BUILD)/kaarne $(BUILD)/kaarne-keyboard $(BUILD)/desktop $(BUILD)/wifi $(BUILD)/settings-backend $(BUILD)/kaarne-file-picker $(BUILD)/auth_kaarne $(BUILD)/saver_kaarne $(MO)
 
 $(BUILD):
@@ -35,8 +53,8 @@ $(SHELL_OBJS): CPPFLAGS += -DKAARNE_HELPER=\"$(LIBEXECDIR)/desktop\" -DKAARNE_WI
 $(BUILD)/libkaarne-ui.a: $(UI)
 	$(AR) rcs $@ $^
 
-$(BUILD)/kaarne: $(SHELL_OBJS) $(BUILD)/libkaarne-ui.a
-	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) -o $@
+$(BUILD)/kaarne: $(SHELL_OBJS) $(PLATFORM_OBJS) $(BUILD)/libkaarne-ui.a
+	$(CC) $(CFLAGS) $(LDFLAGS) $^ $(UI_LIBS) $(PLATFORM_LIBS) -o $@
 
 # Isolated shell fixture, never used by all/install/package.
 $(BUILD)/test-idle-shell.o: src/shell.c src/shell.h src/battery.h src/idle.h src/blank.h src/visual.h src/buttons.h src/settings-view.h src/settings-provider.h include/kaarne/ui.h | $(BUILD)

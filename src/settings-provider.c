@@ -150,17 +150,18 @@ static int option_index(const KsField *f,const char *id){
     for(int i=0;i<f->option_count;i++)if(!strcmp(f->options[i].id,id))return i;
     return -1;
 }
+static void page_free(KsPage *p){
+    if(!p)return;
+    for(int j=0;j<p->count;j++){
+        KsField *f=&p->fields[j];
+        options_clear(f);field_state_clear(f);
+        free(f->id);free(f->label);free(f->suffixes);free(f->visible_if.value);free(f->enabled_if.value);
+    }
+    free(p->fields);free(p->id);free(p->label);free(p->slot);free(p->parent);free(p->icon);free(p->confirm);free(p->provider);free(p);
+}
 void ks_free(KsCatalog *c){
     if(!c)return;
-    for(int i=0;i<c->count;i++){
-        KsPage *p=c->pages[i];
-        for(int j=0;j<p->count;j++){
-            KsField *f=&p->fields[j];
-            options_clear(f);field_state_clear(f);
-            free(f->id);free(f->label);free(f->suffixes);free(f->visible_if.value);free(f->enabled_if.value);
-        }
-        free(p->fields);free(p->id);free(p->label);free(p->slot);free(p->parent);free(p->icon);free(p->confirm);free(p->provider);free(p);
-    }
+    for(int i=0;i<c->count;i++)page_free(c->pages[i]);
     free(c);
 }
 int ks_find(const KsCatalog *c,const char *id){
@@ -221,6 +222,81 @@ static bool valid_page(const KsPage *p){
     for(int i=0;i<p->count;i++){const KsField *f=&p->fields[i];if(f->type==KS_CHOICE&&!f->dynamic&&!f->option_count)return false;if(f->type==KS_SECRET)secrets++;}
     if(secrets>1||(p->restart_field&&!p->autosave))return false;
     return true;
+}
+/* A compiled-in page uses the same renderer and ownership rules as a
+ * builtin page, without an external schema or state-response protocol.
+ * During migration it may replace its matching legacy external page. */
+bool ks_register_native(KsCatalog *c,const KsPage *spec){
+    if(!c||!spec||!spec->id||!spec->slot||!spec->parent||!spec->icon||
+       !ident(spec->id)||!ident(spec->slot)||!ident(spec->parent)||!ident(spec->icon)||
+       ks_native_parent(spec->id)||!plain(spec->label,KS_VALUE)||!*spec->label||
+       !plain(spec->confirm,KS_VALUE)||spec->group<0||spec->group>3||
+       spec->section||spec->refresh_field||spec->restart_field||!spec->native_read||
+       !spec->fields||spec->count<1||spec->count>KS_FIELDS)return false;
+    int old=ks_find(c,spec->id);
+    if(old>=0){
+        const KsPage *previous=c->pages[old];
+        if(previous->builtin||previous->section||previous->native_read||
+           strcmp(previous->parent,spec->parent)||strcmp(previous->slot,spec->slot))return false;
+    }else if(c->count>=KS_PAGES)return false;
+    int slot=strcmp(spec->slot,"-")?ks_slot(c,spec->slot):-1;
+    if(slot>=0&&slot!=old)return false;
+    if(!ks_native_parent(spec->parent)){
+        int parent=ks_find(c,spec->parent);
+        if(parent<0||!c->pages[parent]->section)return false;
+    }
+    KsPage *p=calloc(1,sizeof *p);if(!p)return false;
+    p->group=spec->group;p->autosave=spec->autosave;
+    p->native_read=spec->native_read;p->native_command=spec->native_command;
+    p->id=strdup(spec->id);p->slot=strdup(spec->slot);p->parent=strdup(spec->parent);
+    p->icon=strdup(spec->icon);p->label=strdup(spec->label);p->confirm=strdup(spec->confirm);
+    p->fields=calloc((size_t)spec->count,sizeof *p->fields);
+    if(!p->id||!p->slot||!p->parent||!p->icon||!p->label||!p->confirm||!p->fields)goto bad;
+    snprintf(p->icon_tag,sizeof p->icon_tag,"@%s",p->icon);
+    for(int i=0;i<spec->count;i++){
+        const KsField *src=&spec->fields[i];
+        if(!src->id||!ident(src->id)||field_index(p,src->id)>=0||
+           !plain(src->label,KS_VALUE)||!*src->label||src->dynamic||
+           src->visible_if.source||src->enabled_if.source||
+           (src->type!=KS_STATUS&&src->type!=KS_SWITCH&&src->type!=KS_CHOICE&&src->type!=KS_ACTION)||
+           (src->type!=KS_STATUS&&!spec->native_command))goto bad;
+        KsField *f=&p->fields[p->count++];
+        f->id=strdup(src->id);f->label=strdup(src->label);f->type=src->type;
+        if(!f->id||!f->label)goto bad;
+        if(src->type==KS_CHOICE){
+            if(!src->options||src->option_count<1||src->option_count>KS_OPTIONS)goto bad;
+            for(int j=0;j<src->option_count;j++){
+                const KsOption *o=&src->options[j];
+                if(!plain(o->id,KS_VALUE)||!*o->id||!plain(o->label,KS_VALUE)||!*o->label||
+                   option_index(f,o->id)>=0||!options_add(f,o->id,o->label))goto bad;
+            }
+        }
+    }
+    if(old>=0){page_free(c->pages[old]);c->pages[old]=p;}
+    else c->pages[c->count++]=p;
+    return true;
+bad:
+    page_free(p);return false;
+}
+bool ks_native_status(KsField *f,const char *value){
+    if(!f||f->type!=KS_STATUS||!plain(value,KS_VALUE))return false;
+    char *copy=strdup(value);if(!copy)return false;
+    free(f->status);f->status=copy;return true;
+}
+bool ks_refresh_native(KsPage *p,void *display){
+    if(!p||!p->native_read)return false;
+    ks_unload(p);
+    for(int i=0;i<p->count;i++)
+        for(int j=0;j<p->fields[i].option_count;j++)p->fields[i].options[j].disabled=false;
+    if(!p->native_read(p,display))goto bad;
+    for(int i=0;i<p->count;i++){
+        KsField *f=&p->fields[i];
+        if(f->type==KS_STATUS){if(!f->status)goto bad;}
+        else if(f->type!=KS_ACTION){if(!ks_valid(f,f->actual))goto bad;f->draft=f->actual;}
+    }
+    p->loaded=true;return true;
+bad:
+    ks_unload(p);p->failed=true;return false;
 }
 KsCatalog *ks_load(const char *path,bool russian){
     if(!path||path[0]!='/')return NULL;

@@ -6,6 +6,33 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+static bool native_read(KsPage *p,void *display){
+    if(!display)return false;
+    p->fields[1].actual=1;
+    return ks_native_status(&p->fields[0],"Ready");
+}
+static bool native_command(const KsPage *p,int field,char **args,size_t cap){
+    if(field!=-1||cap<3||!ks_valid(&p->fields[1],p->fields[1].draft))return false;
+    args[0]="/bin/true";args[1]=p->fields[1].draft?"1":"0";args[2]=NULL;return true;
+}
+static void test_native(KsCatalog *c){
+    KsField fields[]={{.id="status",.label="State",.type=KS_STATUS},
+                      {.id="power",.label="Power",.type=KS_SWITCH}};
+    KsPage spec={.id="vendor.0",.label="Compiled",.slot="-",.parent="root",
+        .icon="battery",.confirm="",.group=0,.autosave=true,.fields=fields,.count=2,
+        .native_read=native_read,.native_command=native_command};
+    int old=ks_find(c,spec.id),count=c->count;assert(old>=0);
+    assert(ks_register_native(c,&spec)&&c->count==count);
+    KsPage *p=c->pages[old];assert(!p->provider&&p->native_read&&p->fields!=fields);
+    assert(!ks_register_native(c,&spec));
+    assert(ks_refresh_native(p,c)&&p->loaded&&!ks_changed(p));
+    assert(!strcmp(p->fields[0].status,"Ready")&&p->fields[1].draft==1);
+    p->fields[1].draft=0;assert(ks_changed(p));char *args[3]={0};
+    assert(p->native_command(p,-1,args,3)&&!strcmp(args[1],"0")&&!args[2]);
+    assert(ks_refresh_native(p,c)&&!ks_changed(p)&&p->fields[1].draft==1);
+    assert(!ks_refresh_native(p,NULL)&&!p->loaded&&p->failed&&!p->fields[0].status);
+    spec.id="vendor.new";assert(ks_register_native(c,&spec)&&c->count==count+1);
+}
 int main(void){
     char path[]="/tmp/kaarne-settings-XXXXXX";int fd=mkstemp(path);assert(fd>=0);
     FILE *f=fdopen(fd,"w");assert(f);
@@ -80,6 +107,7 @@ int main(void){
     c=ks_discover(NULL,dir,false);assert(c&&c->count==2);
     assert(!strcmp(c->pages[0]->provider,"/bin/true")&&ks_find(c,"vendor.1")>=0);
     state="value\tn\t-2\n";assert(ks_state(c->pages[0],state,strlen(state)));
+    test_native(c);
     ks_free(c);
     for(int i=0;i<3;i++){snprintf(manifest,sizeof manifest,"%s/m%d.tsv",dir,i);unlink(manifest);snprintf(descriptor,sizeof descriptor,"%s/%d.conf",dir,i);unlink(descriptor);}rmdir(dir);
     puts("Native settings schema, localization, state and validation: OK");return 0;
