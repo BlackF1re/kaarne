@@ -1229,3 +1229,9 @@ msgstr "Настройки сохранены. Перезапустить раб
 
 msgid "Restart now"
 msgstr "Перезапустить"
+
+msgid "Disable all widgets"
+msgstr "Отключить все виджеты"
+
+msgid "Some widgets do not fit this grid"
+msgstr "Не все виджеты помещаются в сетку"

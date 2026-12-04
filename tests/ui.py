@@ -163,7 +163,7 @@ def check_ui(size, display, language):
             log.unlink()
             quick = run("xdotool", "search", "--onlyvisible", "--name", "^Kaarne Quick Settings$").splitlines()[0]
             qx, qy, qw, qh = geometry(quick)
-            qcell=(qw-48)//3
+            qcell=(qw-48)//4
             light_x=qx+24+qcell//2;power_x=qx+24+2*qcell+qcell//2
             assert qy==64, "Shutter must attach to status bar"
             # The same disabled target must reject repeated pointer and keyboard activation.
@@ -248,8 +248,8 @@ def check_ui(size, display, language):
             wait(lambda: tether_log.read_text().splitlines().count("status")>=2, "Confirmed tether recheck")
             capture("usb-tether-on")
             open_settings("power")
-            # Battery header and charge line precede Power saving.
-            run("xdotool","mousemove",str(x0+w0//2),str(y0+236),"click","1")
+            # The compact battery header is 72px; the first row follows it.
+            run("xdotool","mousemove",str(x0+w0//2),str(y0+192),"click","1")
             time.sleep(.2)
             capture("sleep-settings-before")
             mode_width=(w0-64)//3

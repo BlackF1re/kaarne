@@ -48,3 +48,6 @@ MIT license in LICENSE. Original geometry unchanged; currentColor replaced with 
 - preferences-desktop: layout
 - document-open: file
 - drive-harddisk-system: database
+
+- kaarne-frontlight-on: bulb
+- kaarne-frontlight-off: bulb-off

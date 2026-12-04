@@ -13,6 +13,8 @@
 #define APP_LIMIT 4096
 #define SLOT_LIMIT 4096
 #define ICON_SIZE 48
+#define KA_BANNER_W 384
+#define KA_BANNER_H 120
 #define ICON_CACHE 64
 #define TARGET_LIMIT 256
 #define INDEX_LIMIT 8192
@@ -57,8 +59,10 @@ typedef struct {
     Job job,settings_job,light_job,lifecycle_job;
     pid_t launch_pid;
     bool settings_return;
+    unsigned char *banner;bool banner_failed;
 } Shell;
 int catalog_start(Shell *);
+int banner_start(Shell *);
 int icons_start(Shell *,const int *,int);
 int ui_icons_start(Shell *,const char *const *,int);
 void job_read(Shell *);
@@ -70,7 +74,7 @@ void settings_job_read(Shell *);
 void light_job_read(Shell *);
 void lifecycle_job_read(Shell *);
 void lifecycle_job_cancel(Shell *);
-enum { KA_LIGHT_LEVEL_JOB=14, KA_LIGHT_TOGGLE_JOB=15, KA_WIFI_JOB=16, KA_LIFECYCLE_JOB=18 };
+enum { KA_LIGHT_LEVEL_JOB=14, KA_LIGHT_TOGGLE_JOB=15, KA_WIFI_JOB=16, KA_LIFECYCLE_JOB=18, KA_BANNER_JOB=19 };
 int app_find(Shell *,const char *);
 void catalog_free(Shell *);
 int watch_apps(void);

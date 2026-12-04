@@ -67,6 +67,11 @@ with tempfile.TemporaryDirectory() as tmp:
     coverage = [value >> 4 for value in named[1:2305]]
     assert min(coverage) == 0 and max(coverage) == 15
     assert sum(value == 15 for value in coverage) == 48 * 24
+    bulbs = subprocess.check_output([helper,"icons","@kaarne-frontlight-on","@kaarne-frontlight-off"],env=env)
+    assert len(bulbs)==2*2305 and bulbs[0]==bulbs[2305]==1
+    assert bulbs[1:2305]!=bulbs[2306:]
+    banner = subprocess.check_output([helper,"banner-gray","assets/banner.svg"],env=env)
+    assert len(banner)==384*120 and min(banner)==0 and max(banner)==15
     localized = subprocess.check_output([helper, "catalog"], env=dict(env, LANGUAGE="ru", LC_ALL="C.UTF-8"), text=True)
     assert "sample.desktop\tПример\t" in localized, localized
     subprocess.run([helper, "launch", "sample.desktop"], env=env, check=True)

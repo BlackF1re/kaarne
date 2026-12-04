@@ -115,3 +115,7 @@ Wi-Fi credentials and power-off image selection use the shared companion dialogs
 The companion integration fixture visits every section and page in both orientations, checks visibility and hit-target bounds, and exports actual screenshots under the CI artifact `kaarne-settings-previews`. Focused deep links are laid out before input is accepted. Modal dialogs restore parent focus and close handling when dismissed.
 
 Settings use the shell's libkaarne-ui controls, palette, typography, symbolic icons and native pagination. Providers are asynchronous bounded one-shot processes with authoritative readback.
+
+### Home, symbolic icons and About
+
+Home uses the configured grid for both application tiles and two-cell horizontal widgets, without permanent action buttons or a separate widget band. Widget preferences default to off. The built-in symbolic UI pack takes precedence over external themes for matching shell glyphs; application icon theming is unchanged. Semantic controls never flash legacy drawings during asynchronous loading. Structural arrows, focus indicators, and measured battery/Wi-Fi status graphics remain native. Frontlight controls use the original Tabler bulb/bulb-off pair. The status bar allocates space only to a lit frontlight. About starts with the installed GitHub banner, rasterized by the existing disposable helper and released on leaving the page.

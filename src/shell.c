@@ -509,21 +509,23 @@ static bool themed_render(Shell *s,KuRect r,const char *name,KuColor ink){
     return true;
 }
 static void themed_icon(Shell *s,KuRect r,const char *name,KuIcon fallback,KuColor bg,KuColor ink){
-    (void)bg;
-    if(!themed_render(s,r,name,ink))ku_icon_native(&s->ui,r,fallback,ink);
+    (void)bg;(void)fallback;
+    /* Never flash a legacy drawing while the real symbolic asset is loading. */
+    (void)themed_render(s,r,name,ink);
 }
 static bool themed_control(void *ctx,KuRect r,KuIcon icon,KuColor ink){
     static const char *const names[]={
         [KU_HOME]="@go-home",[KU_GRID]="@view-app-grid",[KU_WINDOWS]="@preferences-system-windows",
         [KU_SETTINGS]="@preferences-system",[KU_WIFI]="@network-wireless",[KU_BATTERY]="@battery",
-        [KU_SUN]="@display-brightness",[KU_KEYBOARD]="@input-keyboard",[KU_REFRESH]="@view-refresh",
+        [KU_SUN]="@kaarne-frontlight-on",[KU_KEYBOARD]="@input-keyboard",[KU_REFRESH]="@view-refresh",
         [KU_POWER]="@system-shutdown",[KU_FOLDER]="@folder",[KU_TERMINAL]="@utilities-terminal",
         [KU_CLOSE]="@window-close",[KU_CHECK]="@emblem-ok",[KU_PLUS]="@list-add",[KU_MINUS]="@list-remove",
-        [KU_SEARCH]="@system-search",[KU_MOON]="@weather-clear-night",[KU_LOCK]="@system-lock-screen",
+        [KU_SEARCH]="@system-search",[KU_MOON]="@kaarne-frontlight-off",[KU_LOCK]="@system-lock-screen",
         [KU_WIFI_OFF]="@network-wireless-offline"
     };
     if((unsigned)icon>=sizeof names/sizeof names[0]||!names[icon])return false;
-    return themed_render(ctx,r,names[icon],ink);
+    (void)themed_render(ctx,r,names[icon],ink);
+    return true; /* Mapped symbols belong exclusively to the icon pack. */
 }
 /* Prefer the live EWMH icon. Bound the property read, validate every
  * record and reuse the existing 48px XImage; no new resident icon cache. */
@@ -598,7 +600,30 @@ static void folder_tile(Shell *s,KuRect r,int folder,int action,int arg,int sele
     target(s,r,action,arg);
 }
 static int rows(Shell *s,int available){return max(1,min(s->rows,(available+8)/72));}
-static int page_size(Shell *s){int reserve=s->h>680&&s->widget_mask?248:160;return cols(s)*rows(s,s->body_h-reserve);}
+/* One grid for applications, folders and 2x1 widgets. Keep identical
+ * logical capacity in HOME and EDIT; the editor has its own action footer.
+ * Reserve the smallest possible number of cells, never a separate strip. */
+typedef struct {int columns,rows,cells,widgets,apps,owner[30];} HomeGrid;
+static HomeGrid home_grid(Shell *s){
+    HomeGrid g={.columns=cols(s),.rows=rows(s,s->body_h-164)};
+    g.cells=g.columns*g.rows;
+    for(int i=0;i<g.cells;i++)g.owner[i]=-1;
+    int requested=0;for(int i=0;i<6;i++)if(s->widget_mask&(1<<i))requested++;
+    int capacity=min(g.rows*(g.columns/2),(g.cells-1)/2);
+    g.widgets=min(requested,capacity);g.apps=g.cells-2*g.widgets;
+    int remaining=g.widgets;
+    for(int row=g.rows-1;row>=0&&remaining;row--)
+        for(int col=g.columns-2;col>=0&&remaining;col-=2){
+            int cell=row*g.columns+col;g.owner[cell]=-3;g.owner[cell+1]=-2;remaining--;
+        }
+    int widget=0;
+    for(int i=0;i<g.cells;i++)if(g.owner[i]==-3){
+        while(widget<6&&!(s->widget_mask&(1<<widget)))widget++;
+        g.owner[i]=widget++;
+    }
+    return g;
+}
+static int page_size(Shell *s){return home_grid(s).apps;}
 static int page_count(Shell *s){return max(1,(s->slot_count+page_size(s)-1)/page_size(s));}
 static void pagination(Shell *s,int y,int p,int count){
     body_page_max=max(0,count-1);
@@ -613,16 +638,23 @@ static int heading(Shell *s,const char *name,int back){
     return 88;
 }
 /* Home contains user shortcuts and opt-in resource widgets, not a second shutter. */
-static void resource_tile(Shell *s,KuRect r,const char *label,const char *value,int percent){
-    ku_surface(&s->ui,r,16,KU_PAPER,flags(s)?KU_INK:KU_CONTROL,flags(s)?3:2);
-    text(s,(KuRect){r.x+12,r.y+6,r.w-24,28},KU_SECONDARY,KU_MUTED,label);
-    text(s,(KuRect){r.x+12,r.y+34,r.w-24,32},KU_BODY,KU_INK,value);
-    if(percent>=0)ku_progress(&s->ui,(KuRect){r.x+12,r.y+r.h-22,r.w-24,10},percent,100);
-    target(s,r,GO,STATUS);
+static void resource_tile(Shell *s,KuRect r,const char *label,const char *value,int percent,bool interactive){
+    ku_surface(&s->ui,r,16,KU_PAPER,interactive&&flags(s)?KU_INK:KU_CONTROL,interactive&&flags(s)?3:2);
+    int progress=percent>=0&&r.h>=88?14:0;
+    int h=(r.h-12-progress)/2;
+    text(s,(KuRect){r.x+12,r.y+4,r.w-24,h},KU_SECONDARY,KU_MUTED,label);
+    text(s,(KuRect){r.x+12,r.y+4+h,r.w-24,h},KU_BODY,KU_INK,value);
+    if(progress)ku_progress(&s->ui,(KuRect){r.x+12,r.y+r.h-17,r.w-24,8},percent,100);
+    if(interactive)target(s,r,GO,STATUS);
 }
-static void home_tools(Shell *s,int x,int y,int width,int height,int landscape){
-    int top=y;
-    int count=0;
+static void home(Shell *s,int edit){
+    clock_widget=(KuRect){0};
+    HomeGrid g=home_grid(s);int pages=page_count(s),gap=8;
+    int py=s->body_h-(edit?140:68);
+    int bottom=edit||pages>1?py-8:s->body_h-12;
+    int w=(s->w-48-(g.columns-1)*gap)/g.columns;
+    int h=max(64,(bottom-12-(g.rows-1)*gap)/g.rows);
+    s->page=clamp(s->page,0,pages-1);
     char battery[32],frontlight[32],clock[32],windows_count[32];
     time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);
     battery_label(s->battery_state,battery);
@@ -632,52 +664,33 @@ static void home_tools(Shell *s,int x,int y,int width,int height,int landscape){
     const char *names[]={_("Memory"),_("Storage"),_("Battery"),_("Clock"),_("Frontlight"),_("Open windows")};
     const char *data[]={memory_text,storage_text,battery,clock,frontlight,windows_count};
     int percents[]={memory_percent,disk_percent,s->battery,-1,s->light,-1};
-    int cols=landscape?1:2,w=(width-(cols-1)*8)/cols;
-    for(int i=0;i<6;i++)if(s->widget_mask&(1<<i)){
-        KuRect r={x+(count%cols)*(w+8),top+(count/cols)*104,w,96};
-        if(r.y+r.h>y+height)break;
-        resource_tile(s,r,names[i],data[i],percents[i]);
-        if(i==3)clock_widget=r;
-        if(i==5&&s->target_count>0)s->targets[s->target_count-1].arg=WINDOWS;
-        count++;
-    }
-}
-static void home(Shell *s,int edit){
-    clock_widget=(KuRect){0};
-    int columns=cols(s),count=page_size(s),rws=count/columns;
-    int landscape=s->w>s->h&&s->w>=900&&!edit;
-    int width=s->w-48,side=landscape?min(300,width/3):0,grid_width=width-side-(landscape?16:0);
-    int available=s->body_h-(s->widget_mask&&s->h>680?248:160);
-    int grid_height=min(rws*136,available);
-    if(!edit&&!landscape&&s->body_h>=680)grid_height=min(grid_height,max(rws*64+(rws-1)*8,s->body_h-360));
-    int gap=8,w=(grid_width-(columns-1)*gap)/columns,h=max(64,(grid_height-(rws-1)*gap)/rws);
-    s->page=clamp(s->page,0,page_count(s)-1);
-    for(int i=0;i<count;i++){
-        int slot=s->page*count+i;if(slot>=SLOT_LIMIT)break;
-        Slot empty={0};Slot *p=slot<s->slot_count?&s->slots[slot]:&empty;int a=p->id&&!p->state?app_find(s,p->id):-1;
-        KuRect r={24+(i%columns)*(w+gap),12+(i/columns)*(h+gap),w,h};
+    int index=0;
+    for(int i=0;i<g.cells;i++){
+        KuRect r={24+(i%g.columns)*(w+gap),12+(i/g.columns)*(h+gap),w,h};
+        int widget=g.owner[i];
+        if(widget==-2)continue;
+        if(widget>=0){
+            r.w=2*w+gap;
+            resource_tile(s,r,names[widget],data[widget],percents[widget],!edit);
+            if(!edit&&widget==3)clock_widget=r;
+            if(!edit&&widget==5&&s->target_count>0)s->targets[s->target_count-1].arg=WINDOWS;
+            continue;
+        }
+        int slot=s->page*g.apps+index++;if(slot>=SLOT_LIMIT)continue;
+        Slot empty={0};Slot *p=slot<s->slot_count?&s->slots[slot]:&empty;
+        int a=p->id&&!p->state?app_find(s,p->id):-1;
         if(p->state==4&&p->folder>0&&p->folder<=FOLDER_LIMIT&&s->folder_names[p->folder-1]){
             folder_tile(s,r,p->folder,edit?EDIT_PICK:FOLDER_OPEN,edit?slot:p->folder,edit&&s->edit_slot==slot);continue;
         }
         if((a<0&&!edit)||(edit&&p->state!=0))continue;
         tile(s,r,a,edit?EDIT_PICK:APP,edit?slot:a,edit&&s->edit_slot==slot);
     }
-    int py=s->body_h-140;
-    if(!edit){
-        int y=12+rws*h+(rws-1)*gap+12;
-        if(landscape)home_tools(s,24+grid_width+16,12,side,py-20,1);
-        else home_tools(s,24,y,width,py-y-8,0);
-    }
-    pagination(s,py,s->page,page_count(s));
+    if(pages>1)pagination(s,py,s->page,pages);
     if(edit){
         int w2=(s->w-64)/3;
         button(s,(KuRect){24,py+72,w2,64},_("Remove"),KU_SECONDARY_BUTTON,EDIT_REMOVE,0);
         button(s,(KuRect){32+w2,py+72,w2,64},_("Cancel"),KU_SECONDARY_BUTTON,EDIT_CANCEL,0);
         button(s,(KuRect){40+2*w2,py+72,s->w-64-2*w2,64},_("Done"),KU_PRIMARY,EDIT_DONE,0);
-    }else{
-        int half=(s->w-56)/2;
-        button(s,(KuRect){24,py+72,half,64},_("Edit pages"),KU_QUIET,GO,EDIT);
-        button(s,(KuRect){32+half,py+72,s->w-56-half,64},_("Settings"),KU_QUIET,GO,SETTINGS);
     }
 }
 static void keyboard_message(Shell *s,long request){
@@ -980,6 +993,30 @@ static void settings_row(Shell *s,KuRect r,const char *name,const char *tag,KuIc
     target(s,r,a,arg);
 }
 static void provider_section(Shell *,KsPage *);
+static int about_banner(Shell *s,int y,int w){
+    int h=min(160,min(w*KA_BANNER_H/KA_BANNER_W,max(0,s->body_h-y-264)));
+    if(h<48)return y;
+    int bw=h*KA_BANNER_W/KA_BANNER_H,x=24+(w-bw)/2;
+    if(!s->app_page){
+        if(s->banner){
+            int screen=DefaultScreen(s->d);
+            XImage *im=XCreateImage(s->d,DefaultVisual(s->d,screen),(unsigned)DefaultDepth(s->d,screen),ZPixmap,0,NULL,(unsigned)bw,(unsigned)h,32,0);
+            if(im){
+                im->data=calloc((size_t)im->bytes_per_line,(size_t)h);
+                if(im->data){
+                    for(int yy=0;yy<h;yy++)for(int xx=0;xx<bw;xx++){
+                        unsigned value=s->banner[(yy*KA_BANNER_H/h)*KA_BANNER_W+xx*KA_BANNER_W/bw];
+                        if(s->theme==1)value=15-value;else if(s->theme==2)value=value>=8?15:0;
+                        XPutPixel(im,xx,yy,gray[value]);
+                    }
+                    XPutImage(s->d,s->ui.drawable,s->ui.gc,im,0,0,x,y,(unsigned)bw,(unsigned)h);
+                }
+                XDestroyImage(im);
+            }
+        }else if(s->banner_failed)ku_text(&s->ui,(KuRect){x,y,bw,h},KU_TITLE,KU_INK,"Kaarne UI",true);
+    }
+    return y+h+8;
+}
 #include "settings-view.h"
 static bool page_available(Shell *s,const KsPage *p){
     if(!native_settings_available())return false;
@@ -1090,7 +1127,7 @@ static int light_controls(Shell *s,int w,int y){
             KuColor bg=s->light_enabled?(s->theme==2?KU_INK:KU_SURFACE):KU_PAPER;
             KuColor fg=!can?KU_DISABLED:s->light_enabled&&s->theme==2?KU_PAPER:KU_INK;
             ku_surface(&s->ui,toggle,32,bg,KU_CONTROL,flags(s)?3:2);
-            themed_icon(s,(KuRect){toggle.x+12,toggle.y+12,40,40},s->light_enabled?"@display-brightness":"@weather-clear-night",s->light_enabled?KU_SUN:KU_MOON,bg,fg);
+            themed_icon(s,(KuRect){toggle.x+12,toggle.y+12,40,40},s->light_enabled?"@kaarne-frontlight-on":"@kaarne-frontlight-off",s->light_enabled?KU_SUN:KU_MOON,bg,fg);
             target_enabled(s,toggle,LIGHT,101,can);left+=72;
         }
         KuRect minus={left,y,64,64},track={left+72,y,w-96-left-72,64},plus={w-88,y,64,64};
@@ -1516,28 +1553,22 @@ static void input_settings(Shell *s){
 }
 static const char *widget_name(int i){switch(i){case 0:return _("Memory");case 1:return _("Storage");case 2:return _("Battery");case 3:return _("Clock");case 4:return _("Frontlight");default:return _("Open windows");}}
 static void widgets(Shell *s){
-    int y=heading(s,_("Widgets"),1);
-    int cols=s->w>=440?2:1,w=(s->w-48-(cols-1)*8)/cols;
-    const KuIcon icons[]={KU_SETTINGS,KU_FOLDER,KU_BATTERY,KU_SETTINGS,KU_SUN,KU_WINDOWS};
-    char battery[16],light[24],clock[32],windows[24];
-    battery_label(s->battery_state,battery);snprintf(light,sizeof light,"%d%%",max(0,s->light));
-    time_t now=time(NULL);struct tm tm;localtime_r(&now,&tm);strftime(clock,sizeof clock,"%H:%M",&tm);
-    snprintf(windows,sizeof windows,"%d",s->window_count);
-    const char *values[]={memory_text,storage_text,battery,clock,s->light>=0?light:"—",windows};
-    int per=max(1,(s->body_h-y)/104)*cols;
-    if(per<6)per=max(1,(s->body_h-y-72)/104)*cols;
-    int pages=(6+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
-    for(int i=0;i<per&&i+s->app_page*per<6;i++){
-        int n=i+s->app_page*per,xx=24+(i%cols)*(w+8),yy=y+(i/cols)*104;
-        bool on=(s->widget_mask&(1<<n))!=0;
-        KuRect tile={xx,yy,w,96},toggle={xx,yy,w-64,96};
-        ku_surface(&s->ui,tile,12,on?KU_SURFACE:KU_PAPER,flags(s)?KU_INK:KU_LINE,flags(s)?3:2);
-        ku_icon(&s->ui,(KuRect){xx+12,yy+12,24,24},icons[n],on?KU_ACTION:KU_MUTED);
-        text(s,(KuRect){xx+44,yy+4,max(1,w-136),40},KU_SECONDARY,KU_INK,widget_name(n));
-        text(s,(KuRect){xx+12,yy+44,max(1,w-88),40},KU_META,on?KU_INK:KU_MUTED,values[n]);
-        if(on)ku_icon(&s->ui,(KuRect){xx+w-88,yy+8,20,20},KU_CHECK,KU_ACTION);
-        target(s,toggle,WIDGET,n);
-        icon_button(s,(KuRect){xx+w-64,yy+16,64,64},KU_SETTINGS,WIDGET_CONFIG,n);
+    int y=heading(s,_("Widgets"),1),w=s->w-48;
+    HomeGrid g=home_grid(s);int selected=0;
+    for(int i=0;i<6;i++)if(s->widget_mask&(1<<i))selected++;
+    if(selected>g.widgets){
+        text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_MUTED,_("Some widgets do not fit this grid"));y+=40;
+    }
+    int available=s->body_h-y,per=max(1,available/72);
+    if(per<7)per=max(1,(available-72)/72);
+    int pages=(7+per-1)/per;s->app_page=clamp(s->app_page,0,pages-1);
+    for(int i=0;i<per&&i+s->app_page*per<7;i++,y+=72){
+        int n=i+s->app_page*per;
+        if(!n){
+            KuRect r={24,y,w,64};
+            ku_button(&s->ui,r,_("Disable all widgets"),KU_SECONDARY_BUTTON,s->widget_mask?flags(s):KU_UNAVAILABLE);
+            target_enabled(s,r,WIDGET,-1,s->widget_mask!=0);
+        }else check(s,(KuRect){24,y,w,64},widget_name(n-1),s->widget_mask&(1<<(n-1)),WIDGET,n-1);
     }
     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
 }
@@ -1807,8 +1838,8 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
                 strftime(clock,sizeof clock,"%d/%m",&tm);
                 ku_text(&s->ui,(KuRect){0,y,a.width,44},KU_META,KU_INK,clock,true);y+=44;
             }
-            if((s->status_mask&STATUS_LIGHT)&&s->light>=0){
-                ku_icon(&s->ui,(KuRect){(a.width-40)/2,y+8,40,40},s->light>0?KU_SUN:KU_MOON,KU_ACTION);y+=56;
+            if((s->status_mask&STATUS_LIGHT)&&s->light>0){
+                ku_icon(&s->ui,(KuRect){(a.width-40)/2,y+8,40,40},KU_SUN,KU_ACTION);y+=56;
             }
             if((s->status_mask&STATUS_WIFI)&&s->wifi_enabled!=0&&(s->wifi>=0||s->wifi_enabled>0||s->wifi_monitor)){
                 int bars=!s->wifi_dbm?0:s->wifi_dbm>=-55?4:s->wifi_dbm>=-67?3:s->wifi_dbm>=-80?2:1;
@@ -1840,9 +1871,9 @@ static void draw_panels(Shell *s,int redraw_top,int redraw_bottom){
             ku_text(&s->ui,(KuRect){right,sy+38,width,24},KU_META,KU_ACTION,signal,true);}
         right-=8;
     }
-    if((s->status_mask&STATUS_LIGHT)&&s->light>=0){
+    if((s->status_mask&STATUS_LIGHT)&&s->light>0){
         right-=56;
-        ku_icon(&s->ui,(KuRect){right+8,sy+12,40,40},s->light>0?KU_SUN:KU_MOON,KU_ACTION);
+        ku_icon(&s->ui,(KuRect){right+8,sy+12,40,40},KU_SUN,KU_ACTION);
         right-=8;
     }
     if(s->status_mask&STATUS_CLOCK){
@@ -1987,8 +2018,8 @@ static int quick_items(Shell *s,QuickItem out[12]){
     if(s->wifi_enabled>=0&&(custom_platform||has_program("rfkill")))
         out[n++]=(QuickItem){s->wifi_enabled&&wifi_name(s)?wifi_name(s):_("Wi-Fi"),s->wifi_enabled?"@network-wireless":"@network-wireless-offline",s->wifi_enabled?KU_WIFI:KU_WIFI_OFF,WIFI,0,s->wifi_enabled!=0,!wifi_busy};
     if(s->light_enabled>=0&&s->light_can_toggle)
-        out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@display-brightness":"@weather-clear-night",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!light_busy(s)};
-    if(s->light_level>=0&&!s->light_can_toggle)out[n++]=(QuickItem){_("Brightness"),"@display-brightness",KU_SUN,GO,DISPLAY_SETTINGS,false,true};
+        out[n++]=(QuickItem){_("Frontlight"),s->light_enabled?"@kaarne-frontlight-on":"@kaarne-frontlight-off",s->light_enabled?KU_SUN:KU_MOON,LIGHT,101,s->light_enabled!=0,!light_busy(s)};
+    if(s->light_level>=0&&!s->light_can_toggle)out[n++]=(QuickItem){_("Brightness"),"@kaarne-frontlight-on",KU_SUN,GO,DISPLAY_SETTINGS,false,true};
     if(lock_command())out[n++]=(QuickItem){_("Lock"),"@system-lock-screen",KU_LOCK,POWER_ACTION,1,false,true};
     if(capability("KAARNE_REFRESH_COMMAND"))out[n++]=(QuickItem){_("Full refresh"),"@view-refresh",KU_REFRESH,REFRESH,0,false,true};
     out[n++]=(QuickItem){_("Power"),"@system-shutdown",KU_POWER,GO,POWER,false,true};
@@ -2376,7 +2407,7 @@ static void platform(Shell *s,const char *op,const char *value){
         helper="/usr/libexec/kaarne/platform";
     if(!helper||!*helper){snprintf(s->message,sizeof s->message,"%s",_("System action unavailable"));return;}
     if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
-    else if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
+    else if(s->job.kind==2||s->job.kind==10||s->job.kind==11||s->job.kind==KA_BANNER_JOB)job_cancel(s);
     if(!run_command(s,helper,op,value))snprintf(s->message,sizeof s->message,"%s",_("Unable to start system action"));
 }
 static void request_sleep(Shell *s,bool idle){
@@ -2653,7 +2684,7 @@ if(p&&p->loaded&&!extension_busy(s)&&i>=0&&i<p->count&&ks_interactive(p,i)&&ks_v
     case THEME:s->theme=arg;apply_theme(s);panels(s);config_save(s);break;
     case PANEL_KEY:if(arg>=0&&arg<4&&(s->panel_keys^(1<<arg))){s->panel_keys^=1<<arg;panels(s);config_save(s);}break;
     case WIDGET_CONFIG:widget_index=arg;go(s,WIDGET_SETTINGS);break;
-    case WIDGET:if(arg>=0&&arg<6){s->widget_mask^=1<<arg;config_save(s);}break;
+    case WIDGET:if(arg==-1){s->widget_mask=0;config_save(s);}else if(arg>=0&&arg<6){s->widget_mask^=1<<arg;config_save(s);}break;
     case FONT_SCALE:
         if(!arg&&r.w>32){r.x+=16;r.w-=32;}
         commit_slider(s,FONT_SCALE,arg?s->font_percent-85+arg:ku_range_value(r,KU_HORIZONTAL,x,0,35));break;
@@ -3282,7 +3313,7 @@ int main(int argc,char **argv){
         if(*power_key_pending){
             if(!strcmp(power_key_pending,"touch-toggle"))request_touch(s);
             if(s->job.kind==1){job_cancel(s);s->need_catalog=1;}
-            else if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
+            else if(s->job.kind==2||s->job.kind==10||s->job.kind==11||s->job.kind==KA_BANNER_JOB)job_cancel(s);
             /* Locking is independent of the application helper. Other
                power actions are attempted now, not delayed unexpectedly
                until an unrelated privileged operation completes. */
@@ -3297,7 +3328,7 @@ int main(int argc,char **argv){
             power_key_pending[0]=0;
         }
         if(touch_pending&&!session_suspending){
-            if(s->job.kind==2||s->job.kind==10||s->job.kind==11)job_cancel(s);
+            if(s->job.kind==2||s->job.kind==10||s->job.kind==11||s->job.kind==KA_BANNER_JOB)job_cancel(s);
             if(s->job.fd<0){
                 touch_pending=false;
                 if(touch_allowed(s)){
@@ -3338,6 +3369,13 @@ int main(int argc,char **argv){
         if(s->view==EXT_SETTINGS_VIEW&&s->visible&&s->settings_job.fd<0&&!session_suspending){
             KsPage *p=extension_page(s);if(p&&p->refresh){p->refresh=false;p->failed=false;if(!extension_command(s,KS_READ_JOB,s->extensions->current,-1)){p->loaded=false;p->failed=true;s->extensions->restart_pending=0;}s->dirty=1;s->damage=(KuRect){0};}
         }
+        bool about=s->visible&&s->view==EXT_SETTINGS_VIEW&&extension_page(s)&&!strcmp(extension_page(s)->id,"kaarne.about");
+        if(!about){
+            if(s->job.kind==KA_BANNER_JOB)job_cancel(s);
+            free(s->banner);s->banner=NULL;s->banner_failed=false;
+        }else if(!s->banner&&!s->banner_failed&&!s->need_catalog&&s->job.fd<0&&!session_suspending&&!modal&&!s->quick){
+            if(!banner_start(s))s->banner_failed=true;
+        }
         if(s->need_catalog&&s->job.fd<0&&!editing)catalog_start(s);
         if(!panel_mode&&!fullscreen_active&&!session_suspending&&s->wifi==1&&s->wifi_enabled!=0&&!s->wifi_monitor&&
            s->job.fd<0&&!s->quick&&!modal&&*s->wifi_interface&&monotonic_ms()>=connectivity_due){
@@ -3361,7 +3399,7 @@ int main(int argc,char **argv){
             else if(s->dirty&&s->quick){quick_update(s);s->dirty=0;}
             if(!session_suspending&&!s->blank.window&&wants_modal&&(s->visible||s->quick))modal_open(s);
         }
-        if(!s->blank.window&&!modal&&(s->visible||s->quick||tab_count)&&s->job.fd<0&&!s->need_catalog&&ui_wanted_count){
+        if(!s->blank.window&&!modal&&(s->visible||s->quick||tab_count||s->status_visible||s->panel_visible)&&s->job.fd<0&&!s->need_catalog&&ui_wanted_count){
             ui_icons_start(s,ui_wanted,ui_wanted_count);ui_wanted_count=0;
         }
         if(!s->blank.window&&!modal&&s->visible&&s->job.fd<0&&!s->need_catalog&&visible_count)icons_start(s,visible_apps,visible_count);
@@ -3438,7 +3476,7 @@ int main(int argc,char **argv){
     job_cancel(s);settings_job_cancel(s);light_job_cancel(s);lifecycle_job_cancel(s);if(editing)cancel_edit(s);snapshot_clear();
     if(s->watch>=0)close(s->watch);
     if(signal_fd>=0)close(signal_fd);
-    ks_free(s->extensions);catalog_free(s);for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);free(s->slots);
+    free(s->banner);ks_free(s->extensions);catalog_free(s);for(int i=0;i<s->slot_count;i++)free(s->slots[i].id);free(s->slots);
     icon_cache_clear(s);
     for(int i=0;i<s->page_capacity;i++)free(s->page_names[i]);
     free(s->page_names);

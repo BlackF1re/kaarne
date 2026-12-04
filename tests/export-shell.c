@@ -66,6 +66,31 @@ static void audit_targets(Shell *s,const char *name,Target *targets,int count,in
         }
     }
 }
+static void audit_home_grid(Shell *s){
+    int ow=s->w,oh=s->h,ob=s->body_h,oc=s->columns,orr=s->rows,om=s->widget_mask,op=s->page;
+    const int sizes[][2]={{3,4},{4,5},{5,6},{4,3}};
+    for(int compact=0;compact<2;compact++){
+        s->w=compact?max(500,root_w-192):root_w;s->h=s->body_h=compact?root_h-256:root_h-136;
+        for(int grid=0;grid<4;grid++){
+            s->columns=sizes[grid][0];s->rows=sizes[grid][1];
+            for(int mask=0;mask<64;mask++){
+                s->widget_mask=mask;s->page=0;
+                HomeGrid g=home_grid(s);int count=0,apps=0;
+                for(int cell=0;cell<g.cells;cell++){
+                    if(g.owner[cell]==-1)apps++;
+                    if(g.owner[cell]>=0){assert(cell%g.columns+1<g.columns&&g.owner[cell+1]==-2);count++;}
+                }
+                assert(count==g.widgets&&apps==g.apps&&g.apps==g.cells-2*g.widgets&&g.apps>=1);
+                if(!mask)assert(g.apps==g.cells);
+                s->view=HOME;body(s);audit_targets(s,"home grid",s->targets,s->target_count,s->w,s->body_h);
+                for(int i=0;i<s->target_count;i++)assert(!(s->targets[i].action==GO&&(s->targets[i].arg==EDIT||s->targets[i].arg==SETTINGS)));
+                s->view=EDIT;body(s);audit_targets(s,"edit grid",s->targets,s->target_count,s->w,s->body_h);
+            }
+        }
+    }
+    s->w=ow;s->h=oh;s->body_h=ob;s->columns=oc;s->rows=orr;s->widget_mask=om;s->page=op;
+    fprintf(stderr,"UX audit: all 64 widget masks, four grids, compact and normal desktop/edit bounds OK\n");
+}
 static void audit_provider(Shell *s){
     int oldw=s->w,oldh=s->h,oldbody=s->body_h;
     s->w=max(500,root_w-192);s->h=s->body_h=root_h-256;
@@ -295,6 +320,7 @@ int main(int argc,char **argv){
     assert(setup(s));XSync(s->d,False);
     trace_open(argv[1],argv[2]);
     render(s,"Рабочий стол",HOME,0);
+    s->widget_mask=3;render(s,"Рабочий стол — виджеты в сетке",HOME,0);s->widget_mask=0;
     char bg[4096];snprintf(bg,sizeof bg,"%s/%s-backdrop.pgm",argv[1],argv[2]);assert(kv_capture(bg)==0);
     render(s,"Редактор раскладки",EDIT,0);
     s->edit_slot=1;render(s,"Редактор: выбран ярлык",EDIT,0);s->edit_slot=-1;
@@ -350,6 +376,6 @@ int main(int argc,char **argv){
     render(s,"Быстрые настройки",HOME,1);
     s->wifi=s->wifi_enabled=s->light=s->light_level=s->light_enabled=-1;unsetenv("KAARNE_REFRESH_COMMAND");render(s,"Быстрые настройки — без аппаратных функций",HOME,1);
     s->theme=1;apply_theme(s);render(s,"Тёмная тема",HOME,0);s->theme=2;apply_theme(s);render(s,"Монохромная тема",HOME,0);
-    audit_compact(s);audit_provider(s);audit_navigation(s);audit_transients(s);
+    audit_home_grid(s);audit_compact(s);audit_provider(s);audit_navigation(s);audit_transients(s);
     XCloseDisplay(s->d);return 0;
 }

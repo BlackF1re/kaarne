@@ -40,7 +40,7 @@ int pages_reserve(Shell *s,int need){
 }
 const char *page_name(const Shell *s,int page){return page>=0&&page<s->page_capacity?s->page_names[page]:NULL;}
 void config_load(Shell *s){
-    s->columns=4;s->rows=3;s->auto_add=1;s->show_labels=1;s->panel_height=72;s->panel_visible=1;s->widget_mask=3;s->font_percent=100;s->panel_keys=7;s->idle_dim_percent=50;s->battery_label_visible=1;s->wifi_label_visible=1;s->status_mask=STATUS_ALL;s->status_position=-1;s->status_visible=1;s->tabs_height=64;s->tabs_position=1;s->tabs_hold=750;
+    s->columns=4;s->rows=3;s->auto_add=1;s->show_labels=1;s->panel_height=72;s->panel_visible=1;s->widget_mask=0;s->font_percent=100;s->panel_keys=7;s->idle_dim_percent=50;s->battery_label_visible=1;s->wifi_label_visible=1;s->status_mask=STATUS_ALL;s->status_position=-1;s->status_visible=1;s->tabs_height=64;s->tabs_position=1;s->tabs_hold=750;
     const char *base=getenv("XDG_CONFIG_HOME");
     if(base&&base[0]=='/'){
         if(snprintf(s->config,sizeof s->config,"%s/kaarne/desktop.conf",base)>=(int)sizeof s->config)s->config[0]=0;
@@ -57,7 +57,7 @@ void config_load(Shell *s){
             else if(sscanf(line,"auto=%d",&v)==1)s->auto_add=!!v;
             else if(sscanf(line,"labels=%d",&v)==1)s->show_labels=!!v;
             else if(sscanf(line,"theme=%d",&v)==1)s->theme=bounded(v,0,2,0);
-            else if(sscanf(line,"widgets=%d",&v)==1)s->widget_mask=bounded(v,0,63,3);
+            else if(sscanf(line,"widgets=%d",&v)==1)s->widget_mask=bounded(v,0,63,0);
             else if(sscanf(line,"panel=%d",&v)==1)s->panel_height=bounded(v,64,112,72);
             else if(sscanf(line,"visible=%d",&v)==1)s->panel_visible=!!v;
             else if(sscanf(line,"position=%d",&v)==1)s->panel_position=bounded(v,0,3,0);

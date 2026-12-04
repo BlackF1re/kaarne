@@ -67,6 +67,7 @@ static void extension_view(Shell *s){
         return;
     }
     int y=heading(s,p->label,1);
+    if(!strcmp(p->id,"kaarne.about"))y=about_banner(s,y,w);
     if(!p->loaded||busy||p->failed){
         const char *msg=busy?(s->settings_job.kind==KS_WRITE_JOB?_("Applying…"):_("Loading…")):
             p->failed?_("Operation failed"):_("Unavailable");
@@ -158,8 +159,8 @@ static void extension_view(Shell *s){
         }
     }
     int by=s->body_h-144,bw=(w-8)/2;
-    extension_button(s,(KuRect){24,by,p->autosave?w:bw,64},_("Refresh"),KU_SECONDARY_BUTTON,EXT_REFRESH,0,!busy);
     bool writable=false;for(int i=0;i<p->count;i++)if(p->fields[i].type!=KS_STATUS&&p->fields[i].type!=KS_ACTION)writable=true;
+    extension_button(s,(KuRect){24,by,p->autosave||!writable?w:bw,64},_("Refresh"),KU_SECONDARY_BUTTON,EXT_REFRESH,0,!busy);
     if(writable&&!p->autosave)extension_button(s,(KuRect){32+bw,by,w-bw-8,64},_("Apply"),KU_PRIMARY,EXT_APPLY,0,ready&&ks_changed(p));
     if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
     if(!gesture&&!choice)return;

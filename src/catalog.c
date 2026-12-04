@@ -106,6 +106,10 @@ static int start_input(Shell *s,int kind,char **args,const char *input){
     return 1;
 }
 static int start(Shell *s,int kind,char **args){return start_input(s,kind,args,NULL);}
+int banner_start(Shell *s){
+    char *args[]={KAARNE_HELPER,"banner-gray","/usr/share/kaarne/banner.svg",NULL};
+    return start(s,KA_BANNER_JOB,args);
+}
 int catalog_start(Shell *s){
     char *args[]={KAARNE_HELPER,"catalog",NULL};
     if(!start(s,1,args))return 0;
@@ -352,6 +356,12 @@ static void read_slot(Shell *s,Job *j){
     int ok=WIFEXITED(j->status)&&WEXITSTATUS(j->status)==0;
     j->pid=0;
     if(j->kind==KS_READ_JOB||j->kind==KS_WRITE_JOB||j->kind==KS_FILE_JOB){extension_result(s,j->kind,ok?1:(!WIFEXITED(j->status)||WEXITSTATUS(j->status)==3)?-1:0,j->data,j->len);}
+    else if(j->kind==KA_BANNER_JOB){
+        bool valid=ok&&j->data&&j->len==KA_BANNER_W*KA_BANNER_H;
+        for(size_t i=0;valid&&i<j->len;i++)if((unsigned char)j->data[i]>15)valid=false;
+        free(s->banner);s->banner=NULL;s->banner_failed=!valid;
+        if(valid){s->banner=(unsigned char *)j->data;j->data=NULL;}
+    }
     else if(ok&&j->kind==1){
         ku_cancel(&s->input);
         if(j->data){char *compact=realloc(j->data,j->len+1);if(compact)j->data=compact;}
