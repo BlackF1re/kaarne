@@ -154,18 +154,18 @@ static char *find_icon(const char *name,const char *theme){
     }
     return p;
 }
-typedef struct { gboolean valid; } IconDecode;
+typedef struct { gboolean valid; int width,height; } IconDecode;
 static void prepared(GdkPixbufLoader *loader,int w,int h,gpointer data){
     IconDecode *state=data;
     if(w<=0||h<=0||(int64_t)w*h>16000000){
         state->valid=FALSE;gdk_pixbuf_loader_set_size(loader,1,1);return;
     }
-    int width=ICON_SIZE,height=ICON_SIZE;
-    if(w>h)height=MAX(1,(int)((int64_t)h*ICON_SIZE/w));
-    else width=MAX(1,(int)((int64_t)w*ICON_SIZE/h));
+    int width=state->width,height=state->height;
+    if((int64_t)w*height>(int64_t)h*width)height=MAX(1,(int)((int64_t)h*width/w));
+    else width=MAX(1,(int)((int64_t)w*height/h));
     gdk_pixbuf_loader_set_size(loader,width,height);
 }
-static GdkPixbuf *decode_icon(const char *path){
+static GdkPixbuf *decode_scaled(const char *path,int width,int height){
     GStatBuf st;
     if(g_stat(path,&st)||!S_ISREG(st.st_mode)||st.st_size<=0||st.st_size>8*1024*1024)return NULL;
     const char *ext=strrchr(path,'.'),*type=NULL;
@@ -179,7 +179,7 @@ static GdkPixbuf *decode_icon(const char *path){
     GdkPixbufLoader *loader=type?gdk_pixbuf_loader_new_with_type(type,&error):gdk_pixbuf_loader_new();
     GdkPixbuf *result=NULL;
     if(!loader)goto done;
-    IconDecode state={TRUE};
+    IconDecode state={.valid=TRUE,.width=width,.height=height};
     g_signal_connect(loader,"size-prepared",G_CALLBACK(prepared),&state);
     FILE *f=g_fopen(path,"rb");gboolean ok=f!=NULL;
     if(f){
@@ -204,6 +204,7 @@ done:
     }
     return result;
 }
+static GdkPixbuf *decode_icon(const char *path){return decode_scaled(path,ICON_SIZE,ICON_SIZE);}
 static GdkPixbuf *load_icon(const char *id,const char *theme){
     GDesktopAppInfo *a=g_desktop_app_info_new(id);if(!a)return NULL;
     GIcon *icon=g_app_info_get_icon(G_APP_INFO(a));char *path=NULL;
@@ -345,9 +346,10 @@ static int autostart(void){
 int main(int argc,char **argv){
     setlocale(LC_ALL,"");
     if(argc==3&&!strcmp(argv[1],"banner-gray")){
-        GError *error=NULL;
-        GdkPixbuf *p=gdk_pixbuf_new_from_file_at_scale(argv[2],384,120,FALSE,&error);
-        if(!p){if(error){fprintf(stderr,"Banner: %s\n",error->message);g_error_free(error);}return 1;}
+        /* As for SVG icons, select the loader explicitly by extension.
+           Auto-detection is unreliable for SVGs with long embedded data. */
+        GdkPixbuf *p=decode_scaled(argv[2],384,120);
+        if(!p){fprintf(stderr,"Banner: cannot decode %s\n",argv[2]);return 1;}
         int w=gdk_pixbuf_get_width(p),h=gdk_pixbuf_get_height(p),n=gdk_pixbuf_get_n_channels(p),stride=gdk_pixbuf_get_rowstride(p);
         if(w<=0||h<=0||w>1280||h>400||n<3){fprintf(stderr,"Banner: invalid decoded geometry %dx%d\n",w,h);g_object_unref(p);return 1;}
         unsigned char row[384];const guchar *pixels=gdk_pixbuf_read_pixels(p);
@@ -363,8 +365,8 @@ int main(int argc,char **argv){
         g_object_unref(p);return rc;
     }
     if(argc==3&&!strcmp(argv[1],"banner")){
-        GError *error=NULL;GdkPixbuf *p=gdk_pixbuf_new_from_file_at_scale(argv[2],540,160,TRUE,&error);
-        if(!p){if(error)g_error_free(error);return 1;}
+        GError *error=NULL;GdkPixbuf *p=decode_scaled(argv[2],540,160);
+        if(!p)return 1;
         gchar *data=NULL;gsize size=0;gboolean ok=gdk_pixbuf_save_to_buffer(p,&data,&size,"png",&error,NULL);
         g_object_unref(p);
         int rc=ok&&size<=512*1024&&fwrite(data,1,size,stdout)==size?0:1;
