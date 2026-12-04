@@ -1,4 +1,4 @@
-"""Actual dock geometry and native provider navigation under a real WM.
+"""Actual dock geometry and fixed settings navigation under a real WM.
 Run with xvfb-run and the path to openbox or the patched Matchbox binary.
 """
 import os
@@ -59,25 +59,10 @@ try:
                 XDG_DATA_DIRS="/usr/share",KAARNE_PHYSICAL_BUTTONS="1",KAARNE_POWER_KEY_CONTROL="1",
                 KAARNE_SYSFS_ROOT=str(p/"sys"),KAARNE_EXTERNAL_IDLE="1")
             if interaction:
-                manifest=p/"settings.tsv"
-                manifest.write_text("version\t2\npage\ttest.panel\t2\t-\troot\tpreferences-system\tFixture settings\tFixture settings\t\t\nfield\tenabled\tswitch\tEnabled\tEnabled\nend\n")
-                state=p/"state";state.write_text("0\n")
-                log=p/"provider.log"
-                provider=p/"provider"
-                provider.write_text(r"""#!/bin/sh
-set -eu
-printf '%s\n' "$*" >> "$TEST_PROVIDER_LOG"
-case "$*" in
-  'settings-read test.panel') printf 'value\tenabled\t%s\n' "$(cat "$TEST_PROVIDER_STATE")" ;;
-  'settings-write test.panel enabled 1') printf '1\n' > "$TEST_PROVIDER_STATE" ;;
-  *) exit 2 ;;
-esac
-""")
-                provider.chmod(0o755)
-                registry=p/"providers.d";registry.mkdir()
-                (registry/"fixture.conf").write_text(f"version\t1\nmanifest\t{manifest}\nexec\t{provider}\n")
-                child_env.update(KAARNE_PLATFORM=str(provider),KAARNE_PROVIDER_DIR=str(registry),
-                                 TEST_PROVIDER_LOG=str(log),TEST_PROVIDER_STATE=str(state))
+                # Test a real built-in page and its actual unprivileged worker.
+                # A PB626 build includes the additional fixed hardware pages.
+                specialized=subprocess.run(["/usr/libexec/kaarne/settings-backend","--pb626-self-test"],
+                    env=child_env,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0
                 values=run("/usr/libexec/kaarne/settings-backend","settings-read","kaarne.buttons",e=child_env)
                 assert "value\tk0_0\tLeft" in values and "value\thold\t" in values
             child=subprocess.Popen(["kaarne"],env=child_env)
@@ -92,7 +77,8 @@ esac
                 if interaction:
                     wait(lambda:active_name()=="Kaarne","Active desktop")
                     x,y,w,h=geom(win)
-                    groups=[["power","display"],["appearance","lock","home","panels"],["input","fixture","bindings"]]
+                    groups=[["network","power","display","usb"] if specialized else ["power","display"],
+                            ["appearance","lock","home","panels"],["input","bindings"]]
                     def settings_row(name,enter=False):
                         if enter:run("xdotool","key","Menu")
                         run("xdotool","key","Page_Up","Page_Up");time.sleep(.3)
@@ -112,23 +98,28 @@ esac
                     x,y,w,h=geom(win);click(x+56,y+120)
                     wait(lambda:"status_visible=1\n" in (cfg/"desktop.conf").read_text(),"Status restored")
                     wait(lambda:actual()==expected,"Geometry restored after status toggle")
-                    # Open the installed native renderer through its real menu.
+                    # Open the fixed keyboard form, change a real preference, and
+                    # verify persistence and readback using the installed worker.
+                    def open_keyboard():
+                        settings_row("input",enter=True)
+                        time.sleep(.3);x,y,w,h=geom(win)
+                        click(x+w//2,y+192+(72 if specialized else 0))
+                        time.sleep(.7)
                     run("xdotool","key","Escape");time.sleep(.3)
-                    settings_row("fixture",enter=True)
-                    wait(lambda:log.exists() and "settings-read test.panel" in log.read_text(),"Native page read")
-                    time.sleep(.35)
+                    open_keyboard()
                     assert run("xdotool","getactivewindow")==win
                     x,y,w,h=geom(win)
-                    click(x+w//2,y+136)
-                    time.sleep(.2)
+                    click(x+w-56,y+156);time.sleep(.25)
                     click(x+3*w//4,y+h-112)
-                    wait(lambda:state.read_text().strip()=="1","Native page write")
-                    wait(lambda:log.read_text().count("settings-read test.panel")>=2,"Native page readback")
-                    time.sleep(.3)
-                    run("xdotool","key","Escape")
+                    keyboard=cfg/"keyboard.conf"
+                    wait(lambda:keyboard.exists() and keyboard.read_text().split()[0]=="451","Keyboard setting persisted")
+                    values=run("/usr/libexec/kaarne/settings-backend","settings-read","kaarne.keyboard",e=child_env)
+                    assert "value\thold\t451" in values
+                    time.sleep(.4)
+                    run("xdotool","key","Escape","Escape")
                     wait(lambda:run("xdotool","getactivewindow")==win,"Back stays in Kaarne")
-                    settings_row("fixture",enter=True)
-                    wait(lambda:log.read_text().count("settings-read test.panel")>=3,"Reopen native page")
+                    open_keyboard()
+                    assert run("xdotool","getactivewindow")==win
                     assert actual()==expected
                 print("Dock layout verified",nav,tabs,expected,flush=True)
             finally:stop(child)
