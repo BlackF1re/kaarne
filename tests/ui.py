@@ -179,7 +179,9 @@ def check_ui(size, display, language):
             # Both the handle and hardware follow pointer motion before release,
             # even outside the track.
             capture("light-drag-before")
-            bulb_crop=f"56x62+{width-162}+0"
+            bulb_crop=f"56x60+{width-162}+0"
+            off_pixels=subprocess.check_output(["convert",str(PREVIEWS/(size+"-quick-settings.png")),"-crop",bulb_crop,"+repage","-depth","8","gray:-"],env=env)
+            assert off_pixels and all(value==255 for value in off_pixels), "Off frontlight must not paint a status icon"
             assert signature("quick-settings",bulb_crop)!=signature("light-drag-before",bulb_crop),"Frontlight icon did not follow power state"
             track_x=qx+24;track_w=qw-48;track_y=qy+200
             center=track_x+16+round((track_w-33)*.37)

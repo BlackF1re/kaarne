@@ -346,15 +346,15 @@ int main(int argc,char **argv){
     setlocale(LC_ALL,"");
     if(argc==3&&!strcmp(argv[1],"banner-gray")){
         GError *error=NULL;
-        GdkPixbuf *p=gdk_pixbuf_new_from_file_at_scale(argv[2],384,120,TRUE,&error);
-        if(!p){if(error)g_error_free(error);return 1;}
+        GdkPixbuf *p=gdk_pixbuf_new_from_file_at_scale(argv[2],384,120,FALSE,&error);
+        if(!p){if(error){fprintf(stderr,"Banner: %s\n",error->message);g_error_free(error);}return 1;}
         int w=gdk_pixbuf_get_width(p),h=gdk_pixbuf_get_height(p),n=gdk_pixbuf_get_n_channels(p),stride=gdk_pixbuf_get_rowstride(p);
-        if(w!=384||h!=120||n<3){g_object_unref(p);return 1;}
+        if(w<=0||h<=0||w>1280||h>400||n<3){fprintf(stderr,"Banner: invalid decoded geometry %dx%d\n",w,h);g_object_unref(p);return 1;}
         unsigned char row[384];const guchar *pixels=gdk_pixbuf_read_pixels(p);
         int rc=0;
-        for(int y=0;y<h;y++){
-            for(int x=0;x<w;x++){
-                const guchar *v=pixels+y*stride+x*n;unsigned a=n==4?v[3]:255;
+        for(int y=0;y<120;y++){
+            for(int x=0;x<384;x++){
+                const guchar *v=pixels+(y*h/120)*stride+(x*w/384)*n;unsigned a=n==4?v[3]:255;
                 unsigned lum=(77u*v[0]+150u*v[1]+29u*v[2])>>8;
                 row[x]=(unsigned char)(((lum*a+255u*(255u-a)+127u)/255u+8u)/17u);
             }

@@ -8,6 +8,23 @@
 static unsigned fixture_hash(const char *id){
     unsigned h=2166136261u;for(;*id;id++)h=(h^(unsigned char)*id)*16777619u;return h;
 }
+static void fixture_wait_job(Shell *s){
+    for(int i=0;s->job.fd>=0&&i<500;i++){
+        struct pollfd p={s->job.fd,POLLIN|POLLHUP,0};poll(&p,1,20);job_read(s);
+    }
+    assert(s->job.fd<0);
+}
+static void fixture_icons(Shell *s){
+    DIR *dir=opendir("/usr/share/icons/KaarneUI/scalable/actions");assert(dir);
+    const char *names[ICON_CACHE];int n=0;struct dirent *entry;
+    while((entry=readdir(dir))&&n<ICON_CACHE){
+        const char *suffix=strstr(entry->d_name,"-symbolic.svg");if(!suffix||strcmp(suffix,"-symbolic.svg"))continue;
+        size_t len=(size_t)(suffix-entry->d_name);char *tag=malloc(len+2);assert(tag);
+        tag[0]='@';memcpy(tag+1,entry->d_name,len);tag[len+1]=0;names[n++]=tag;
+    }
+    closedir(dir);assert(n>0&&ui_icons_start(s,names,n));fixture_wait_job(s);
+    for(int i=0;i<n;i++){Icon *icon=icon_get(s,names[i]);assert(icon&&icon->found);free((void *)names[i]);}
+}
 static void fixture(Shell *s){
     const char *names[]={"Калькулятор","Файлы","Заметки","Читалка","Настройки","Терминал"};
     const char *ids[]={"calc.desktop","files.desktop","notes.desktop","reader.desktop","settings.desktop","terminal.desktop"};
@@ -318,6 +335,7 @@ int main(int argc,char **argv){
     s->job.fd=s->settings_job.fd=s->light_job.fd=s->lifecycle_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;
     config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
     assert(setup(s));XSync(s->d,False);
+    fixture_icons(s);
     trace_open(argv[1],argv[2]);
     render(s,"Рабочий стол",HOME,0);
     s->widget_mask=3;render(s,"Рабочий стол — виджеты в сетке",HOME,0);s->widget_mask=0;
@@ -349,6 +367,14 @@ int main(int argc,char **argv){
         char name[128];snprintf(name,sizeof name,"Виджет — %s",widget_names[widget_index]);render(s,name,WIDGET_SETTINGS,0);
     }
     render(s,"Системное состояние",STATUS,0);
+    s->extensions=ks_builtin(true);assert(s->extensions);
+    s->extensions->current=ks_find(s->extensions,"kaarne.about");assert(s->extensions->current>=0);
+    KsPage *about=s->extensions->pages[s->extensions->current];
+    const char *about_state="value\tversion\t0.2.1\nvalue\tos\tDebian GNU/Linux\nvalue\tkernel\tLinux\nvalue\tsession\tX11\n";
+    assert(ks_state(about,about_state,strlen(about_state)));
+    assert(banner_start(s));fixture_wait_job(s);assert(s->banner&&!s->banner_failed);
+    render(s,"О системе",EXT_SETTINGS_VIEW,0);
+    free(s->banner);s->banner=NULL;ks_free(s->extensions);s->extensions=NULL;
     strcpy(menu_id,s->apps[3].id);render(s,"Действия приложения",PROPERTIES,0);
     s->folder_names[0]=strdup("Чтение");current_folder=1;
     s->slots[3].state=3;s->slots[3].folder=1;s->slots[6]=(Slot){.state=4,.folder=1};slots_index(s);
