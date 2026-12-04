@@ -108,6 +108,51 @@ static void audit_home_grid(Shell *s){
     s->w=ow;s->h=oh;s->body_h=ob;s->columns=oc;s->rows=orr;s->widget_mask=om;s->page=op;
     fprintf(stderr,"UX audit: all 64 widget masks, four grids, compact and normal desktop/edit bounds OK\n");
 }
+/* Run against the compiled catalog, not a second hardcoded menu model.
+ * A distribution can run the same fixture with its adapted page declarations. */
+static void audit_compiled_pages(Shell *s){
+    int ow=s->w,oh=s->h,ob=s->body_h,of=s->font_percent,ov=s->view;
+    KsCatalog *old=s->extensions,*c=ks_builtin(true);assert(c);s->extensions=c;
+    for(int compact=0;compact<2;compact++){
+        s->w=compact?max(500,root_w-192):root_w;
+        s->h=s->body_h=compact?root_h-256:root_h-136;
+        s->font_percent=compact?120:100;ku_font_scale(&s->ui,s->font_percent);
+        for(int n=0;n<c->count;n++){
+            KsPage *p=c->pages[n];c->current=n;
+            for(int variant=0;variant<2;variant++){
+                char state[32768];size_t used=0;
+                for(int i=0;i<p->count;i++){
+                    KsField *f=&p->fields[i];char number[32];const char *value="Example";
+                    if(f->type==KS_ACTION||f->type==KS_SECRET)continue;
+                    if(f->type==KS_CHOICE){
+                        if(f->dynamic){
+                            int len=snprintf(state+used,sizeof state-used,"option\t%s\ttest\tExample\n",f->id);
+                            assert(len>0&&(size_t)len<sizeof state-used);used+=(size_t)len;value="test";
+                        }else{
+                            assert(f->option_count>0);
+                            value=f->options[variant?f->option_count-1:0].id;
+                        }
+                    }else if(f->type==KS_NUMBER||f->type==KS_SLIDER){
+                        snprintf(number,sizeof number,"%d",f->declared_min);value=number;
+                    }else if(f->type==KS_SWITCH)value=variant?"1":"0";
+                    int len=snprintf(state+used,sizeof state-used,"value\t%s\t%s\n",f->id,value);
+                    assert(len>0&&(size_t)len<sizeof state-used);used+=(size_t)len;
+                }
+                assert(ks_state(p,state,used));
+                s->view=EXT_SETTINGS_VIEW;s->app_page=0;body(s);
+                int last=body_page_max;
+                for(int page=0;page<=last;page++){
+                    s->app_page=page;body(s);
+                    audit_targets(s,p->id,s->targets,s->target_count,s->w,s->body_h);
+                }
+                ks_unload(p);
+            }
+        }
+    }
+    fprintf(stderr,"UX audit: %d actual compiled settings pages, normal and compact work areas, both form states OK\n",c->count);
+    ui_wanted_count=0;ks_free(c);s->extensions=old;s->view=ov;
+    s->w=ow;s->h=oh;s->body_h=ob;s->font_percent=of;ku_font_scale(&s->ui,of);
+}
 static void audit_provider(Shell *s){
     int oldw=s->w,oldh=s->h,oldbody=s->body_h;
     s->w=max(500,root_w-192);s->h=s->body_h=root_h-256;
@@ -329,13 +374,15 @@ static void audit_transients(Shell *s){
     fprintf(stderr,"UX audit: live icon alpha and bounds, real filtered pixels, outside-tap isolation and focus restoration OK\n");
 }
 int main(int argc,char **argv){
-    if(argc!=3)return 2;
+    bool compiled_only=argc==2&&!strcmp(argv[1],"--audit-compiled");
+    if(argc!=3&&!compiled_only)return 2;
     setlocale(LC_ALL,"");bindtextdomain("kaarne",LOCALEDIR);bind_textdomain_codeset("kaarne","UTF-8");textdomain("kaarne");
     Shell *s=calloc(1,sizeof *s);assert(s);
     s->job.fd=s->settings_job.fd=s->light_job.fd=s->lifecycle_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;
     config_load(s);fixture(s);ku_edit_init(&s->edit,s->query,sizeof s->query);
     assert(setup(s));XSync(s->d,False);
     fixture_icons(s);
+    if(compiled_only){audit_compiled_pages(s);XCloseDisplay(s->d);return 0;}
     trace_open(argv[1],argv[2]);
     render(s,"Рабочий стол",HOME,0);
     s->widget_mask=3;render(s,"Рабочий стол — виджеты в сетке",HOME,0);s->widget_mask=0;
@@ -402,6 +449,6 @@ int main(int argc,char **argv){
     render(s,"Быстрые настройки",HOME,1);
     s->wifi=s->wifi_enabled=s->light=s->light_level=s->light_enabled=-1;unsetenv("KAARNE_REFRESH_COMMAND");render(s,"Быстрые настройки — без аппаратных функций",HOME,1);
     s->theme=1;apply_theme(s);render(s,"Тёмная тема",HOME,0);s->theme=2;apply_theme(s);render(s,"Монохромная тема",HOME,0);
-    audit_home_grid(s);audit_compact(s);audit_provider(s);audit_navigation(s);audit_transients(s);
+    audit_home_grid(s);audit_compact(s);audit_compiled_pages(s);audit_provider(s);audit_navigation(s);audit_transients(s);
     XCloseDisplay(s->d);return 0;
 }
