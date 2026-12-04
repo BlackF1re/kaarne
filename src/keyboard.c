@@ -567,7 +567,7 @@ static void focus_changed(AtspiEvent *event, void *data) {
     if (event->detail1 && !k->preview) {
         AtspiStateSet *states = atspi_accessible_get_state_set(event->source);
         AtspiRole role=atspi_accessible_get_role(event->source,NULL);
-        bool editable = role==ATSPI_ROLE_TERMINAL ||
+        bool editable = role==ATSPI_ROLE_TERMINAL || role==ATSPI_ROLE_PASSWORD_TEXT ||
             (states && atspi_state_set_contains(states, ATSPI_STATE_EDITABLE));
         if (states) g_object_unref(states);
         if (editable) {
@@ -591,7 +591,10 @@ static bool is_xterm(Keyboard *k, Window window) {
     while (window && window != k->root) {
         XClassHint hint = {0};
         if (XGetClassHint(k->display, window, &hint)) {
-            bool terminal = hint.res_class && !g_ascii_strcasecmp(hint.res_class, "XTerm");
+            const char *classes[]={"XTerm","UXTerm","URxvt","Rxvt","st","Alacritty","kitty","Konsole","Gnome-terminal","xfce4-terminal","LXTerminal","Tilix","Terminator"};
+            bool terminal=false;
+            for(unsigned i=0;i<sizeof classes/sizeof classes[0];i++)
+                if((hint.res_class&&!g_ascii_strcasecmp(hint.res_class,classes[i]))||(hint.res_name&&!g_ascii_strcasecmp(hint.res_name,classes[i])))terminal=true;
             if (hint.res_name) XFree(hint.res_name);
             if (hint.res_class) XFree(hint.res_class);
             if (terminal) {
@@ -653,6 +656,7 @@ static void pointer_released(Keyboard *k) {
     schedule_hide(k);
 }
 
+static gboolean delayed_pointer(gpointer data){pointer_released(data);return G_SOURCE_REMOVE;}
 static bool same_symbol(KeySym a, KeySym b) {
     if (a == b) return true;
     uint32_t cp = xkb_keysym_to_utf32((xkb_keysym_t)b);
@@ -891,8 +895,9 @@ static void process(Keyboard *k, XEvent *e) {
         draw(k);
     } else if (e->type == GenericEvent && e->xcookie.extension == k->xi_opcode &&
                XGetEventData(k->display, &e->xcookie)) {
-        if (e->xcookie.evtype == XI_RawButtonRelease && ((XIRawEvent *)e->xcookie.data)->detail == Button1)
-            pointer_released(k);
+        if ((e->xcookie.evtype == XI_RawButtonRelease && ((XIRawEvent *)e->xcookie.data)->detail == Button1) ||
+            e->xcookie.evtype==XI_RawTouchEnd)
+            g_timeout_add(70,delayed_pointer,k);
         XFreeEventData(k->display, &e->xcookie);
     } else if (e->type == ClientMessage && e->xclient.window == k->root && e->xclient.message_type == k->command &&
                e->xclient.format == 32) {
@@ -1044,10 +1049,11 @@ int main(int argc, char **argv) {
     XSelectInput(k.display, k.root, StructureNotifyMask | SubstructureNotifyMask | PropertyChangeMask);
     if (XQueryExtension(k.display, "XInputExtension", &k.xi_opcode, &event, &error)) {
         major = 2;
-        minor = 1;
+        minor = 2;
         if (XIQueryVersion(k.display, &major, &minor) == Success) {
-            unsigned char bits[XIMaskLen(XI_RawButtonRelease)] = {0};
+            unsigned char bits[XIMaskLen(XI_RawTouchEnd)] = {0};
             XISetMask(bits, XI_RawButtonRelease);
+            if(major>2||(major==2&&minor>=2))XISetMask(bits,XI_RawTouchEnd);
             XIEventMask mask = {XIAllMasterDevices, sizeof bits, bits};
             XISelectEvents(k.display, k.root, &mask, 1);
         }

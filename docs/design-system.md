@@ -119,3 +119,5 @@ Settings use the shell's libkaarne-ui controls, palette, typography, symbolic ic
 ### Home, symbolic icons and About
 
 Home uses the configured grid for both application tiles and two-cell horizontal widgets, without permanent action buttons or a separate widget band. Widget preferences default to off. The built-in symbolic UI pack takes precedence over external themes for matching shell glyphs; application icon theming is unchanged. Semantic controls never flash legacy drawings during asynchronous loading. Structural arrows, focus indicators, and measured battery/Wi-Fi status graphics remain native. Frontlight controls use the original Tabler bulb/bulb-off pair. The status bar allocates space only to a lit frontlight. About starts with the installed GitHub banner, rasterized by the existing disposable helper and released on leaving the page.
+
+Panels support a 24px minimum; compact paint scales text and icons without shrinking the regular settings forms. Wi-Fi uses a direct network list, scan and disconnect controls; advanced profile settings remain available. Configured PIN/pattern is selected directly by the lock wrapper.

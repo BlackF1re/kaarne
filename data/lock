@@ -65,9 +65,15 @@ export XSECURELOCK_GLOBAL_SAVER=/usr/libexec/kaarne/saver_kaarne
 export XSECURELOCK_BACKGROUND_COLOR=white
 export XSECURELOCK_BLANK_TIMEOUT=-1
 export KAARNE_LOCK_COLD=$cold
-if [ "${KAARNE_TOUCH_LOCK:-0}" = 1 ] && { [ -e "$config" ] || [ -L "$config" ]; }; then
+if [ -s "$config" ] || [ -L "$config" ]; then
     export XSECURELOCK_AUTH=/usr/libexec/kaarne/auth_kaarne
     test -x "$XSECURELOCK_AUTH" || exit 1
+fi
+# Do not silently substitute the unrelated PAM locker for a PIN/pattern.
+if [ -z "${XSECURELOCK_AUTH:-}" ]; then
+    echo 'Kaarne: configure a PIN or pattern first.' >&2
+    if [ "$cold" = 0 ]; then exec /usr/bin/kaarne-lock-settings; fi
+    exit 1
 fi
 # Only allow a post-lock notification command, not arbitrary locker options.
 if [ "${1:-}" = -- ]; then shift; fi

@@ -19,12 +19,54 @@ static int extension_columns(Shell *s,const KsField *f,int width,int height){
     int rows=(f->option_count+cols-1)/cols;
     return 40+rows*68<=height?cols:0;
 }
+/* Common Wi-Fi path: power, scan, disconnect and visible network rows. */
+static bool wifi_page(Shell *s,KsPage *p,bool busy){
+    if(strcmp(p->id,"kaarne.wifi")||p->count!=4)return false;
+    KsField *station=&p->fields[0],*net=&p->fields[1],*secret=&p->fields[2],*op=&p->fields[3];
+    int w=s->w-48,y=heading(s,p->label,1);
+    bool ready=p->loaded&&!busy,radio_busy=s->job.kind==4||s->job.kind==KA_WIFI_JOB;
+    if(s->wifi_enabled>=0){check_enabled(s,(KuRect){24,y,w,64},_("Wi-Fi"),s->wifi_enabled,WIFI,0,!busy&&!radio_busy);y+=72;}
+    int half=(w-8)/2;
+    extension_button(s,(KuRect){24,y,half,64},_("Scan"),KU_SECONDARY_BUTTON,WIFI_UI_OP,2,ready&&!radio_busy&&station->draft>0);
+    extension_button(s,(KuRect){32+half,y,w-half-8,64},_("Disconnect"),KU_SECONDARY_BUTTON,WIFI_UI_OP,3,ready&&!radio_busy&&s->wifi==1);
+    y+=72;
+    if(station->option_count>2&&ready){ku_dropdown(&s->ui,(KuRect){24,y,w,64},station->options[station->draft].label,false,flags(s));target(s,(KuRect){24,y,w,64},EXT_CHOICE,0);y+=72;}
+    if(ready&&op->draft==1&&net->draft>0&&net->draft<net->option_count){
+        text(s,(KuRect){24,y,w,32},KU_SECONDARY,KU_INK,net->options[net->draft].label);y+=36;
+        int pw=w*2/3;
+        ku_field(&s->ui,(KuRect){24,y,pw-8,64},secret->input&&*secret->input?"********":secret->label,flags(s));
+        target(s,(KuRect){24,y,pw-8,64},EXT_TEXT,2);
+        extension_button(s,(KuRect){24+pw,y,w-pw,64},_("Connect"),KU_PRIMARY,WIFI_UI_OP,1,!radio_busy);y+=72;
+    }
+    int ids[KS_PAGES],n=provider_children(s,"network",ids),extra=0;
+    for(int i=0;i<n;i++)if(strcmp(s->extensions->pages[ids[i]]->id,p->id))extra++;
+    int networks=ready?max(0,net->option_count-1):0;
+    int per=max(1,(s->body_h-y-76)/72);
+    if(networks+extra<=max(0,(s->body_h-y)/72))per=max(1,networks+extra);
+    int pages=max(1,(networks+extra+per-1)/per);
+    s->app_page=clamp(s->app_page,0,pages-1);
+    int first=s->app_page*per,last=first+per;
+    for(int i=first;i<last&&i<networks+extra;i++,y+=72){
+        KuRect r={24,y,w,64};
+        if(i<networks){
+            int item=i+1;ku_option(&s->ui,r,net->options[item].label,(net->draft==item?KU_SELECTED:0)|(radio_busy?KU_UNAVAILABLE:flags(s)));
+            target_enabled(s,r,WIFI_UI_PICK,item,!radio_busy&&ks_valid(net,item));
+        }else{
+            int pos=i-networks;
+            for(int j=0;j<n;j++)if(strcmp(s->extensions->pages[ids[j]]->id,p->id)&&pos--==0){provider_row(s,r,ids[j]);break;}
+        }
+    }
+    if(pages>1)pagination(s,s->body_h-68,s->app_page,pages);
+    if(!ready&&y+40<=s->body_h)text(s,(KuRect){24,y,w,32},KU_META,KU_MUTED,busy?_("Loading…"):_("Unknown"));
+    return true;
+}
 static void extension_view(Shell *s){
     KsPage *p=extension_page(s);if(!p)return;
     KsCatalog *c=s->extensions;
     if(p->section){provider_section(s,p);return;}
     int w=s->w-48;
     bool busy=extension_busy(s)||p->refresh,ready=p->loaded&&!busy;
+    if(c->choice<0&&c->edit_field<0&&c->gesture_key<0&&wifi_page(s,p,busy))return;
     bool gesture=c->gesture_key>=0;
     bool choice=c->choice>=0&&c->choice<p->count&&p->fields[c->choice].type==KS_CHOICE;
     int selection_page=s->app_page;

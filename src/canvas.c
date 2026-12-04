@@ -143,7 +143,7 @@ static size_t decode(const unsigned char *s,size_t n,FcChar32 *cp){
     *cp=v;return k;
 }
 void ku_font_scale(KuCanvas *c,int percent){
-    if(!c||percent<85||percent>120||percent==c->font_percent)return;
+    if(!c||percent<40||percent>120||percent==c->font_percent)return;
     for(int i=0;i<KU_FONT_COUNT;i++){
         if(c->fonts[i])XftFontClose(c->display,c->fonts[i]);
         if(c->fallback[i])XftFontClose(c->display,c->fallback[i]);
