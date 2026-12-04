@@ -2,6 +2,8 @@
 
 Based on the v4 design boards and v0.2 shell requirements.
 
+[Download the editable Penpot design](kaarne.penpot) and import it as a file in Penpot. It contains the PocketBook 626 Plus layouts in both orientations and a catalog of core controls.
+
 | Token | RGB |
 |---|---|
 | Paper | #FFFFFF |
