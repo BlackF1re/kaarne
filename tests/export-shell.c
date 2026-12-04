@@ -70,15 +70,23 @@ static void audit_provider(Shell *s){
     int oldw=s->w,oldh=s->h,oldbody=s->body_h;
     s->w=max(500,root_w-192);s->h=s->body_h=root_h-256;
     s->font_percent=120;ku_font_scale(&s->ui,120);
-    char path[]="/tmp/kaarne-provider-layout-XXXXXX";
-    int fd=mkstemp(path);assert(fd>=0);FILE *f=fdopen(fd,"w");assert(f);
-    fputs("version\t2\nsection\ttest.device\t0\t-\tdisplay\tvideo-display\tDevice\tУстройство\t\t\nend\n"
-          "page\ttest.panel\t0\t-\ttest.device\tbattery\tPanel\tПанель\t\t\n"
-          "field\tmode\tchoice\tMode\tРежим\noption\tone\tOne\tОдин\noption\ttwo\tTwo\tДва\n"
-          "field\tlevel\tnumber\tLevel\tУровень\t0\t100\t1\nfield\tswitch\tswitch\tEnable\tВключить\n"
-          "field\tstatus\tstatus\tStatus\tСостояние\nfield\tname\ttext\tName\tИмя\nend\n",f);
-    assert(!fclose(f));
-    KsCatalog *old=s->extensions;s->extensions=ks_load(path,true);unlink(path);
+    KsCatalog *old=s->extensions;s->extensions=calloc(1,sizeof *s->extensions);assert(s->extensions);
+    KsCatalog *c=s->extensions;c->current=c->choice=c->job_page=c->confirm_field=c->edit_field=c->gesture_key=-1;
+    KsPage *section=calloc(1,sizeof *section),*form=calloc(1,sizeof *form);assert(section&&form);
+    c->pages[c->count++]=section;c->pages[c->count++]=form;
+    *section=(KsPage){.id=strdup("test.device"),.label=strdup("Устройство"),.slot=strdup("-"),.parent=strdup("display"),
+        .icon=strdup("video-display"),.confirm=strdup(""),.icon_tag="@video-display",.section=true};
+    *form=(KsPage){.id=strdup("test.panel"),.label=strdup("Панель"),.slot=strdup("-"),.parent=strdup("test.device"),
+        .icon=strdup("battery"),.confirm=strdup(""),.icon_tag="@battery",.count=5,.fields=calloc(5,sizeof(KsField))};
+    assert(form->fields);
+    KsField *fields=form->fields;
+    fields[0]=(KsField){.id=strdup("mode"),.label=strdup("Режим"),.type=KS_CHOICE,.option_count=2,.options=calloc(2,sizeof(KsOption))};
+    assert(fields[0].options);fields[0].options[0]=(KsOption){.id=strdup("one"),.label=strdup("Один")};
+    fields[0].options[1]=(KsOption){.id=strdup("two"),.label=strdup("Два")};
+    fields[1]=(KsField){.id=strdup("level"),.label=strdup("Уровень"),.type=KS_NUMBER,.min=0,.max=100,.step=1,.declared_min=0,.declared_max=100,.declared_step=1};
+    fields[2]=(KsField){.id=strdup("switch"),.label=strdup("Включить"),.type=KS_SWITCH};
+    fields[3]=(KsField){.id=strdup("status"),.label=strdup("Состояние"),.type=KS_STATUS};
+    fields[4]=(KsField){.id=strdup("name"),.label=strdup("Имя"),.type=KS_TEXT};
     assert(s->extensions);
     int group=ks_find(s->extensions,"test.device"),page=ks_find(s->extensions,"test.panel");assert(group>=0&&page>=0);
     assert(!strcmp(s->extensions->pages[group]->icon_tag,"@video-display"));

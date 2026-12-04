@@ -44,7 +44,7 @@ make -j"$(nproc)"
 
 ## Explore
 
-[Design system](docs/design-system.md) · [Architecture](docs/architecture.md) · [Integration](docs/integration.md) · [Settings provider](docs/settings-provider.md) · [Navigation](docs/navigation.md) · [Control API](docs/controls.md) · [Localization](docs/localization.md)
+[Design system](docs/design-system.md) · [Architecture](docs/architecture.md) · [Integration](docs/integration.md) · [Settings](docs/settings.md) · [Navigation](docs/navigation.md) · [Control API](docs/controls.md) · [Localization](docs/localization.md)
 
 Interface previews are available in the `kaarne-ui-previews` and editable layout artifacts of the [Build workflow](https://github.com/BlackF1re/kaarne/actions/workflows/build.yml).
 

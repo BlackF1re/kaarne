@@ -17,15 +17,12 @@ typedef struct {
     KsCondition visible_if,enabled_if;
     char *status, *input; /* Allocated only for applicable types on an open page. */
 } KsField;
-typedef struct KsPage {
-    char *id,*label,*slot,*parent,*icon,*confirm,*provider;
+typedef struct {
+    char *id,*label,*slot,*parent,*icon,*confirm;
     char icon_tag[66];
     int group,count,refresh_field,restart_field; /* Field index + 1, or zero. */
-    bool loaded,refresh,failed,builtin,section,autosave;
+    bool loaded,refresh,failed,section,autosave;
     KsField *fields;
-    /* Optional compiled-in page: quick read in the shell, async command for writes. */
-    bool (*native_read)(struct KsPage *,void *display);
-    bool (*native_command)(const struct KsPage *,int field,char **argv,size_t capacity);
 } KsPage;
 typedef struct {
     KsPage *pages[KS_PAGES]; int count,current,choice,return_page,job_page;
@@ -34,11 +31,9 @@ typedef struct {
     unsigned char gestures[32];
     char filter[KS_VALUE],directory[KS_VALUE],file_directory[KS_VALUE],read_value[KS_VALUE];
 } KsCatalog;
-KsCatalog *ks_load(const char *path,bool russian);
 void ks_free(KsCatalog *);
 int ks_find(const KsCatalog *,const char *);
-KsCatalog *ks_builtin(const char *,bool);
-KsCatalog *ks_discover(KsCatalog *,const char *,bool);
+KsCatalog *ks_builtin(bool russian);
 void ks_clear_input(KsPage *);
 void ks_unload(KsPage *);
 bool ks_file_list(KsField *,const char *);
@@ -46,7 +41,6 @@ bool ks_file_state(KsField *,const char *,size_t);
 void ks_file_close(KsField *);
 bool ks_buttons(KsCatalog *,const char *,bool);
 int ks_slot(const KsCatalog *,const char *);
-bool ks_native_parent(const char *);
 bool ks_has_children(const KsCatalog *,const char *);
 bool ks_state(KsPage *,const char *,size_t);
 bool ks_changed(const KsPage *);
@@ -54,11 +48,5 @@ bool ks_valid(const KsField *,int);
 bool ks_visible(const KsPage *,int);
 bool ks_interactive(const KsPage *,int);
 void ks_apply_conditions(KsPage *);
-/* A module supplies immutable definitions; the catalog owns a deep copy.
- * Initial native API supports status, switch, fixed choice and action fields. */
-bool ks_register_native(KsCatalog *,const KsPage *);
-bool ks_refresh_native(KsPage *,void *display);
-bool ks_native_status(KsField *,const char *);
-void kaarne_platform_register(KsCatalog *,bool russian);
 const char *ks_value(const KsField *,char *,size_t);
 #endif

@@ -73,7 +73,7 @@ static void extension_view(Shell *s){
         text(s,(KuRect){24,y,w,36},KU_SECONDARY,KU_MUTED,msg);y+=40;
     }
     else if(p->autosave)y+=40; /* Stable layout during write/readback. */
-    bool bindings=p->builtin&&!strcmp(p->id,"kaarne.buttons")&&p->count>=5&&(p->count-2)%3==0;
+    bool bindings=!strcmp(p->id,"kaarne.buttons")&&p->count>=5&&(p->count-2)%3==0;
     int keys=bindings?(p->count-2)/3:0,rows=0,field_rows[KS_FIELDS];
     if(bindings)rows=keys+2;
     else for(int i=0;i<p->count;i++)if(ks_visible(p,i))field_rows[rows++]=i;

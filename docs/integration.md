@@ -108,7 +108,7 @@ An optional `KAARNE_TOUCH_POWER_STATE` readable file containing 0 or 1 and a pla
 
 ### UI v7 boundary
 
-Kaarne UI does not identify the board. The USB page is offered only with the existing neutral tether provider; hardware gadget configuration remains external. Device-specific settings belong in independent Settings Provider modules; standalone user applications belong in the XDG catalog. Settings authorization and critical power policies remain with the OS. The named icon lookup uses the same helper and theme selection as application icons; no SVG engine is added to the resident shell.
+Kaarne UI does not identify the board. The USB page is offered only with the existing neutral tether provider; hardware gadget configuration remains external. The settings interface is fixed at compilation. Distributions that need board-specific pages maintain their own adapted source and build; standalone user applications belong in the XDG catalog. Settings authorization and critical power policies remain with the OS. The named icon lookup uses the same helper and theme selection as application icons; no SVG engine is added to the resident shell.
 
 The optional `KAARNE_ICON_THEME` environment override takes precedence over `$XDG_CONFIG_HOME/kaarne/icon-theme` and GTK's icon theme. Unresolved named UI icons fall back to the installed `KaarneUI` symbolic theme, then the native fallback. Assets are decoded only by the disposable helper.
 
@@ -121,4 +121,4 @@ Application DPI changes Xft.dpi for newly opened applications after explicit con
 
 ## Native settings
 
-See [the provider guide](settings-provider.md) for the declarative API. Physical key edges use `_LINUX_DESKTOP_BUTTON` with catalog IDs 0–31 and edge 0/1/2 (release/press/repeat); -1 cancels. `button-bindings.conf` stores `v2 HOLD DOUBLE` followed by `ID SINGLE HOLD DOUBLE` records. There is no legacy loader. `kaarne-poweroff-frame WIDTH HEIGHT` writes a bounded PGM; the platform owns scanout. Wi-Fi uses iwd or NetworkManager via native D-Bus clients.
+See [settings architecture](settings.md) for the fixed interface and asynchronous system operations. Physical key edges use `_LINUX_DESKTOP_BUTTON` with catalog IDs 0–31 and edge 0/1/2 (release/press/repeat); -1 cancels. `button-bindings.conf` stores `v2 HOLD DOUBLE` followed by `ID SINGLE HOLD DOUBLE` records. There is no legacy loader. `kaarne-poweroff-frame WIDTH HEIGHT` writes a bounded PGM; the platform owns scanout. Wi-Fi uses iwd or NetworkManager via native D-Bus clients.

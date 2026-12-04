@@ -982,7 +982,6 @@ static void settings_row(Shell *s,KuRect r,const char *name,const char *tag,KuIc
 static void provider_section(Shell *,KsPage *);
 #include "settings-view.h"
 static bool page_available(Shell *s,const KsPage *p){
-    if(!p->builtin)return true;
     if(!native_settings_available())return false;
     const char *slot=p->slot;
     if(!strcmp(slot,"buttons"))return physical_enabled;
@@ -3224,11 +3223,7 @@ int main(int argc,char **argv){
     if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
        (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne UI 0.2.1");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1\nnative-settings-provider-v2\nnative-builtin-settings-v1");
-#ifdef KAARNE_STATIC_PLATFORM
-        puts("native-platform-settings-v1");
-#endif
-        return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1\nnative-builtin-settings-v1\nmonolithic-settings-v1");return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
@@ -3236,11 +3231,8 @@ int main(int argc,char **argv){
     Shell *s=calloc(1,sizeof *s);if(!s)return 1;
     const char *lang=getenv("LANGUAGE");if(!lang||!*lang)lang=setlocale(LC_MESSAGES,NULL);
     bool russian=lang&&!strncmp(lang,"ru",2);
-    const char *provider_dir=getenv("KAARNE_PROVIDER_DIR");
-    s->extensions=ks_discover(ks_builtin("/usr/share/kaarne/builtin-settings.tsv",russian),provider_dir?provider_dir:"/usr/share/kaarne/providers.d",russian);
-#ifdef KAARNE_STATIC_PLATFORM
-    if(s->extensions)kaarne_platform_register(s->extensions,russian);
-#endif
+    s->extensions=ks_builtin(russian);
+    if(!s->extensions){free(s);return 1;}
     (void)ks_buttons(s->extensions,getenv("KAARNE_BUTTON_CATALOG"),russian);
     s->tether_state=-1;s->job.fd=s->settings_job.fd=s->light_job.fd=s->lifecycle_job.fd=-1;s->watch=-1;s->edit_slot=-1;s->view=HOME;s->running=1;s->dirty=1;
     config_load(s);s->page=s->start_page;ku_edit_init(&s->edit,s->query,sizeof s->query);

@@ -162,23 +162,7 @@ int run_command(Shell *s,const char *file,const char *op,const char *value){
 int extension_command(Shell *s,int kind,int page,int field){
     if(!s->extensions||page<0||page>=s->extensions->count)return 0;
     KsPage *p=s->extensions->pages[page];
-    if(p->native_read){
-        if(s->settings_job.fd>=0)return 0;
-        if(kind==KS_READ_JOB){(void)ks_refresh_native(p,s->d);return 1;}
-        if(kind!=KS_WRITE_JOB||!p->native_command||!p->loaded||
-           s->light_job.fd>=0||s->lifecycle_job.fd>=0||s->job.kind==4||
-           s->job.kind==7||s->job.kind==8||s->job.kind==9||s->job.kind==KA_WIFI_JOB)return 0;
-        if(field>=0&&(field>=p->count||p->fields[field].type!=KS_ACTION))return 0;
-        char *native_args[2*KS_FIELDS+4]={0};
-        if(!p->native_command(p,field,native_args,sizeof native_args/sizeof native_args[0])||
-           !native_args[0]||native_args[0][0]!='/'||
-           native_args[sizeof native_args/sizeof native_args[0]-1])return 0;
-        if(!start(s,kind,native_args))return 0;
-        s->extensions->job_page=page;s->extensions->job_field=field;
-        s->settings_job.deadline=now_ms()+120000;return 1;
-    }
-    const char *helper=p->builtin?"/usr/libexec/kaarne/settings-backend":p->provider;
-    if(!helper||helper[0]!='/')return 0;
+    const char *helper="/usr/libexec/kaarne/settings-backend";
     char *args[2*KS_FIELDS+4]={(char *)helper,kind==KS_READ_JOB?"settings-read":field<0?"settings-write":"settings-invoke",p->id};
     char values[KS_FIELDS][32];int n=3;const char *secret=NULL;
     if(kind==KS_WRITE_JOB){
@@ -234,7 +218,7 @@ static void extension_result(Shell *s,int kind,int result,const char *data,size_
             if(v)snprintf(c->read_value,sizeof c->read_value,"%s",v);
         }
     }
-    else{if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)c->restart_pending=c->current+1;p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&p->builtin&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
+    else{if(ok&&c->job_field<0&&p->restart_field&&c->current>=0&&c->pages[c->current]==p)c->restart_pending=c->current+1;p->loaded=false;p->refresh=true;p->failed=!ok;if(ok&&(!strcmp(p->id,"kaarne.icons")||!strcmp(p->id,"kaarne.font")))s->settings_return=true;if(!ok)snprintf(s->message,sizeof s->message,"%s",result<0?_("Operation outcome uncertain; re-reading actual values"):_("Settings action failed; re-reading actual values"));}
 }
 int idle_light_command(Shell *s,const char *file,bool restore,const char *value){
     if(!file||!*file||s->settings_job.kind==KS_WRITE_JOB)return 0;

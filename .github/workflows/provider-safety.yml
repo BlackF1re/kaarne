@@ -1,4 +1,4 @@
-name: Provider safety
+name: Settings state safety
 on:
   pull_request:
   push:
@@ -13,11 +13,10 @@ jobs:
           cc -std=c11 -g -O1 -Wall -Wextra -Wpedantic -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tests/settings-provider.c src/settings-provider.c -o /tmp/provider-test
           /tmp/provider-test
 
-      - name: Fuzz manifest and provider state
+      - name: Fuzz internal settings state
         run: |
           clang -std=c11 -g -O1 -fsanitize=fuzzer,address,undefined -fno-omit-frame-pointer tests/fuzz-provider.c src/settings-provider.c -o /tmp/provider-fuzz
           mkdir -p /tmp/provider-corpus
-          cp data/builtin-settings.tsv /tmp/provider-corpus/manifest
           printf 'value\tn\t10\noption\tc\tx\tX\nvalue\tc\tx\nvalue\ts\ttest\n' > /tmp/provider-corpus/state
           /tmp/provider-fuzz -runs=5000 -max_len=65536 /tmp/provider-corpus 2> /tmp/provider-fuzz.log || { tail -150 /tmp/provider-fuzz.log; exit 1; }
           tail -5 /tmp/provider-fuzz.log

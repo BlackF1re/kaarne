@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Verify every shipped manifest menu icon resolves to a bundled symbolic SVG."""
+"""Check fixed C settings page icons against the bundled symbolic SVGs."""
 from pathlib import Path
+import re
 import sys
-
 root = Path(__file__).resolve().parents[1]
 icons = root / "data/icons/KaarneUI/scalable/actions"
-for name in sys.argv[1:] or [str(root / "data/builtin-settings.tsv")]:
-    for n, line in enumerate(Path(name).read_text(encoding="utf-8").splitlines(), 1):
-        row = line.split("\t")
-        if row[0] in ("page", "section"):
-            assert len(row) == 10 and (icons / (row[5] + "-symbolic.svg")).is_file(), f"{name}:{n}: missing icon: {row[5]}"
-print("Provider icons: OK")
+for name in sys.argv[1:] or [str(root / "src/settings-pages.inc")]:
+    page_icons = re.findall(r'\.icon="([^"]+)"', Path(name).read_text(encoding="utf-8"))
+    assert page_icons, name
+    for icon in page_icons:
+        assert (icons / (icon + "-symbolic.svg")).is_file(), f"{name}: missing icon: {icon}"
+print("Compiled settings icons: OK")
