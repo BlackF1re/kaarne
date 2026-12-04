@@ -119,7 +119,7 @@
           }, },
       } },
 
-    { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="network", .icon="network-wireless",
+    { .id="kaarne.profiles", .group=0, .slot="profiles", .parent="kaarne.wifi", .icon="network-wireless",
       .en="Saved networks", .ru="Сохранённые сети", .confirm_en="Apply this profile operation? Address changes apply on reconnect.", .confirm_ru="Выполнить операцию с профилем? Адреса изменятся после переподключения.", .refresh_field=1,
       .count=7, .fields=(const FieldDef[]){
         { .id="profile", .type=KS_CHOICE, .en="Saved network", .ru="Сохранённая сеть", .dynamic=true, },

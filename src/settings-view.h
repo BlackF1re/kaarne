@@ -23,8 +23,10 @@ static int extension_columns(Shell *s,const KsField *f,int width,int height){
 static bool wifi_page(Shell *s,KsPage *p,bool busy){
     if(strcmp(p->id,"kaarne.wifi")||p->count!=4)return false;
     KsField *station=&p->fields[0],*net=&p->fields[1],*secret=&p->fields[2],*op=&p->fields[3];
-    int w=s->w-48,y=heading(s,p->label,1);
     bool ready=p->loaded&&!busy,radio_busy=s->job.kind==4||s->job.kind==KA_WIFI_JOB;
+    int required=88+72+(s->wifi_enabled>=0?72:0)+(station->option_count>2&&ready?72:0)+(ready&&op->draft==1&&net->draft>0?108:0);
+    if(s->body_h<required+148)return false;
+    int w=s->w-48,y=heading(s,p->label,1);
     if(s->wifi_enabled>=0){check_enabled(s,(KuRect){24,y,w,64},_("Wi-Fi"),s->wifi_enabled,WIFI,0,!busy&&!radio_busy);y+=72;}
     int half=(w-8)/2;
     extension_button(s,(KuRect){24,y,half,64},_("Scan"),KU_SECONDARY_BUTTON,WIFI_UI_OP,2,ready&&!radio_busy&&station->draft>0);
@@ -38,7 +40,7 @@ static bool wifi_page(Shell *s,KsPage *p,bool busy){
         target(s,(KuRect){24,y,pw-8,64},EXT_TEXT,2);
         extension_button(s,(KuRect){24+pw,y,w-pw,64},_("Connect"),KU_PRIMARY,WIFI_UI_OP,1,!radio_busy);y+=72;
     }
-    int ids[KS_PAGES],n=provider_children(s,"network",ids),extra=0;
+    int ids[KS_PAGES],n=provider_children(s,"kaarne.wifi",ids),extra=0;
     for(int i=0;i<n;i++)if(strcmp(s->extensions->pages[ids[i]]->id,p->id))extra++;
     int networks=ready?max(0,net->option_count-1):0;
     int per=max(1,(s->body_h-y-76)/72);

@@ -22,6 +22,7 @@ case ${1:-} in
         running && kill -USR2 "$pid"
         exit ;;
     --request)
+        [ -s "${XDG_CONFIG_HOME:-${HOME:?}/.config}/kaarne/lock.conf" ] || exit 1
         [ -n "$state" ] || exit 1
         if ! running; then
             "$0" </dev/null >/dev/null 2>&1 &
@@ -65,6 +66,7 @@ export XSECURELOCK_GLOBAL_SAVER=/usr/libexec/kaarne/saver_kaarne
 export XSECURELOCK_BACKGROUND_COLOR=white
 export XSECURELOCK_BLANK_TIMEOUT=-1
 export KAARNE_LOCK_COLD=$cold
+unset XSECURELOCK_AUTH
 if [ -s "$config" ] || [ -L "$config" ]; then
     export XSECURELOCK_AUTH=/usr/libexec/kaarne/auth_kaarne
     test -x "$XSECURELOCK_AUTH" || exit 1
@@ -72,7 +74,7 @@ fi
 # Do not silently substitute the unrelated PAM locker for a PIN/pattern.
 if [ -z "${XSECURELOCK_AUTH:-}" ]; then
     echo 'Kaarne: configure a PIN or pattern first.' >&2
-    if [ "$cold" = 0 ]; then exec /usr/bin/kaarne-lock-settings; fi
+    if [ "$cold" = 0 ]; then /usr/bin/kaarne-lock-settings; exit $?; fi
     exit 1
 fi
 # Only allow a post-lock notification command, not arbitrary locker options.

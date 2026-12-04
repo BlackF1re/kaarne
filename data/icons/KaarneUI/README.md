@@ -51,3 +51,6 @@ MIT license in LICENSE. Original geometry unchanged; currentColor replaced with 
 
 - kaarne-frontlight-on: bulb
 - kaarne-frontlight-off: bulb-off
+
+- kaarne-orientation-portrait: device-mobile
+- kaarne-orientation-landscape: device-mobile-rotated

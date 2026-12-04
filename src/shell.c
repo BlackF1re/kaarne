@@ -48,8 +48,8 @@ enum {
     PAGE_RENAME, PAGE_UP, PAGE_DOWN, PAGE_OPEN, ADD_HOME, KEY_DONE,
     FORM_TERMINAL, WIDGET_CONFIG, PANEL_KEY, FONT_SCALE, LOCK_SETTINGS, IDLE_MINUTES, SLEEP_MODE, IDLE_DIM_MINUTES, IDLE_DIM_PERCENT, IDLE_BLANK_MINUTES, IDLE_OFF_MINUTES, TETHER_ACTION, NETWORK_REFRESH, PANEL_EDGE, TAB_SIZE, TAB_HOLD, NAV_SIZE, SYSTEM_LANGUAGE, STATUS_SIZE, EXT_OPEN, EXT_CHOICE, EXT_OPTION, EXT_NUMBER, EXT_SWITCH, EXT_APPLY, EXT_REFRESH, EXT_INVOKE, EXT_TEXT, EXT_TEXT_DONE, EXT_FILTER, EXT_GESTURE, EXT_GESTURE_PICK, EXT_FILE, EXT_SLIDER, EXT_DIRECT_OPTION
 };
-enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 enum { WIFI_UI_OP=1000,WIFI_UI_PICK };
+enum { CFG_AUTO, CFG_LABELS, CFG_PANEL, CFG_MEMORY, CFG_DISK };
 static Window overlay,quick_backdrop,quick_previous_focus,modal,modal_previous_focus,sleep_cover,tabs_dock;
 static uint32_t quick_previous_target;
 static bool quick_outside_pressed;
@@ -994,6 +994,8 @@ static void settings_row(Shell *s,KuRect r,const char *name,const char *tag,KuIc
     target(s,r,a,arg);
 }
 static void provider_section(Shell *,KsPage *);
+static int provider_children(Shell *,const char *,int *);
+static void provider_row(Shell *,KuRect,int);
 static int about_banner(Shell *s,int y,int w){
     int h=min(160,min(w*KA_BANNER_H/KA_BANNER_W,max(0,s->body_h-y-264)));
     if(h<48)return y;
@@ -1795,7 +1797,6 @@ static void draw_status_separator(Shell *s,KuRect r,int offset,bool vertical){
     ku_surface(&s->ui,r,0,KU_LINE,KU_LINE,0);
 }
 static bool status_battery(Shell *s){return (s->status_mask&STATUS_BATTERY)&&s->battery>=0;}
-static void draw_panels(Shell *,int,int);
 static void draw_battery(Shell *s){
     if(panel_mode||fullscreen_active||!s->status_visible||!status_battery(s))return;
     ku_target(&s->ui,s->top);
@@ -2398,6 +2399,7 @@ static void back_to(Shell *s,int fallback){
         if(parent>=0){
             if((s->settings_job.kind==KS_READ_JOB||s->settings_job.kind==KS_FILE_JOB))settings_job_cancel(s);
             ks_unload(p);s->extensions->read_value[0]=0;s->extensions->current=parent;s->extensions->edit_field=s->extensions->choice=s->extensions->gesture_key=-1;
+            s->extensions->pages[parent]->refresh=!s->extensions->pages[parent]->section;
             s->app_page=s->extensions->parent_pages[parent];s->input=(KuInput){0};s->dirty=1;s->damage=(KuRect){0};return;
         }
     }
@@ -2575,8 +2577,7 @@ static void action(Shell *s,int a,int arg,KuRect r,int x){
             f->draft=(int)n;
         }
         s->extensions->edit_field=-1;edit_keyboard(s,0);s->input=(KuInput){0};
-        if(i==2&&p&&!strcmp(p->id,"kaarne.wifi"))extension_submit(s,-1);
-        else if(i>=0)extension_save(s);
+        if(i>=0)extension_save(s);
     }break;
     case EXT_FILE:{
         KsPage *p=extension_page(s);KsCatalog *c=s->extensions;
@@ -3498,7 +3499,7 @@ int main(int argc,char **argv){
             }
         }
         if((p[2].revents&(POLLIN|POLLHUP|POLLERR))||(s->job.eof&&s->job.reaped)){
-            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==KA_WIFI_JOB||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
+            int kind=s->job.kind;bool named=kind==2&&s->job.count&&s->job.ids[0]&&s->job.ids[0][0]=='@';uint64_t epoch=s->catalog_epoch;job_read(s);if(named&&s->job.fd<0)draw_panels(s,1,1);if((kind==2||epoch!=s->catalog_epoch)&&s->job.fd<0)draw_tabs(s);if(epoch!=s->catalog_epoch){ku_cancel(&s->input);pressed_window=None;}if(kind==10&&s->job.fd<0)draw_panels(s,1,0);if((kind==4||kind==KA_WIFI_JOB||kind==7||kind==8||kind==9)&&s->job.fd<0){sample(s);draw_panels(s,1,0);if(s->quick&&!modal)quick_update(s);if(kind==4&&s->view==USB_SETTINGS)query_tether(s,"status");if(kind==KA_WIFI_JOB&&s->view==EXT_SETTINGS_VIEW){KsPage *page=extension_page(s);if(page&&!strcmp(page->id,"kaarne.wifi"))page->refresh=true;}if(kind==7&&s->view==USB_SETTINGS&&s->tether_state==2&&monotonic_ms()<tether_retry_until)tether_retry_at=monotonic_ms()+1000ul;}
         }
         if((p[5].revents&(POLLIN|POLLHUP|POLLERR))||(s->settings_job.eof&&s->settings_job.reaped)){
             settings_job_read(s);

@@ -5,7 +5,7 @@ config=${XDG_CONFIG_HOME:-${HOME:?}/.config}/kaarne
 # Explicit opt-in until the authentication integration is qualified.
 enabled() {
     [ "${KAARNE_SESSION_LOCK:-0}" = 1 ] ||
-    [ -s "$config/lock.conf" ]
+    { [ -f "$config/touch-lock-enabled" ] && [ -s "$config/lock.conf" ]; }
 }
 case "${1:-}" in
     startup)
@@ -16,7 +16,7 @@ case "${1:-}" in
         [ "$#" -eq 2 ] || exit 2
         case "$2" in 1|2) exec kaarne --session-transition power-tap "$2" ;; *) exit 2 ;; esac ;;
     toggle)
-        if ! enabled; then exec kaarne-lock-settings; fi
+        if [ ! -s "$config/lock.conf" ]; then exec kaarne-lock-settings; fi
         kaarne --session-transition release
         kaarne-lock --wake || exec kaarne-lock --request ;;
     sleep|idle)
