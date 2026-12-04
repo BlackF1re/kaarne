@@ -3224,7 +3224,11 @@ int main(int argc,char **argv){
     if(argc==4&&!strcmp(argv[1],"--session-transition")&&!strcmp(argv[2],"power-tap")&&
        (!strcmp(argv[3],"1")||!strcmp(argv[3],"2")))return lifecycle_request(argv[2],argv[3][0]-'0');
     if(argc>1&&!strcmp(argv[1],"--version")){puts("Kaarne UI 0.2.1");return 0;}
-    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1\nnative-settings-provider-v2\nnative-builtin-settings-v1");return 0;}
+    if(argc>1&&!strcmp(argv[1],"--features")){puts("idle-suspend-v1\ndisplay-settings-v1\nnetwork-settings-v1\nsleep-mode-v1\nidle-dim-v1\nidle-blank-v1\nidle-poweroff-v1\nsystem-settings-v1\niwd-settings-v1\nsession-lifecycle-v1\npower-key-v1\nphysical-buttons-v1\nbutton-catalog-v1\nnative-settings-provider-v2\nnative-builtin-settings-v1");
+#ifdef KAARNE_STATIC_PLATFORM
+        puts("native-platform-settings-v1");
+#endif
+        return 0;}
     if(argc>1&&!strcmp(argv[1],"--external-panels"))panel_mode=1;
     setenv("XDG_CURRENT_DESKTOP","Kaarne",0);
     custom_platform=getenv("KAARNE_PLATFORM")&&*getenv("KAARNE_PLATFORM");
